@@ -3591,7 +3591,8 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
         """POST /api/lr_score -> one pair, scored spatially, on demand.
 
         Body: {dataset, ligand, receptor, statistic?, k?, radius?,
-        section_filter?}. `statistic` is "morans" (bivariate Moran's R, with a
+        section_filter?, atlas_composition?} (an atlas: the shown sections,
+        every cell). `statistic` is "morans" (bivariate Moran's R, with a
         closed-form p-value) or "exposure" (share of receptor+ cells with a
         ligand+ cell within `radius`). Returns the number, a sender x receiver
         matrix and one value per cell for painting. Never precomputed: see the

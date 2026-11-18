@@ -13,10 +13,11 @@
              whole database would be slow and large, and would be invalidated
              by any change to k, the section filter or the atlas composition.
 
-   In an atlas the pairs are ranked over the sections shown, every cell of
-   them, whatever Detail the viewer draws (the request carries ATLAS.tag), and
-   the status line says which sections; a change of the sections shown drops
-   the ranking and asks again (onCompositionChanged).
+   In an atlas the pairs are ranked, and a pair scored, over the sections
+   shown, every cell of them, whatever Detail the viewer draws (the requests
+   carry ATLAS.tag), and the status line says which sections; the map paints
+   the drawn cells (_buildPaint). A change of the sections shown drops the
+   ranking and the score and asks again (onCompositionChanged).
 
    Two statistics, because they answer different questions — see backend/lr.py.
    The switch between them is a re-request, not a recompute here: this file owns
@@ -583,12 +584,25 @@
     // One value per cell over the FULL cell index (lr.py ships them as a
     // base64 float32 array of length meta.n_cells, NaN where the cell took no
     // part), so a cell with no coordinates stays unpainted rather than being
-    // drawn at an invented value.
+    // drawn at an invented value. In an atlas drawn at less than full detail
+    // the arrays hold every row of the sections shown, and `view_b64` gives
+    // each drawn cell's place in them: the colour scale and every proximity
+    // number come from the full arrays; what is painted, hovered and
+    // exported is read through the view.
     _buildPaint(res) {
       const cells = (res && res.cells) || {};
-      const vals = (typeof SCALE_SCRUB !== "undefined" && typeof cells.values_b64 === "string")
+      const full = (typeof SCALE_SCRUB !== "undefined" && typeof cells.values_b64 === "string")
         ? SCALE_SCRUB.f32(cells.values_b64) : new Float32Array(0);
-      const n = vals.length;
+      const view = (typeof SCALE_SCRUB !== "undefined" && typeof cells.view_b64 === "string")
+        ? SCALE_SCRUB.u32(cells.view_b64) : null;
+      const drawn = (arr) => {
+        if (!view) return arr;
+        const out = new arr.constructor(view.length);
+        for (let i = 0; i < view.length; i++) out[i] = arr[view[i]];
+        return out;
+      };
+      const vals = drawn(full);
+      const n = full.length;
       this._cellValues = vals;
       this._paintScale = null; this._prox = null; this._live = null; this._cats = null;
       if (res.statistic === "morans") {
@@ -596,7 +610,7 @@
         const scale = res.scale || { signed: true, bounds: null };
         if (typeof cells.cats_b64 === "string" && typeof SCALE_SCRUB !== "undefined") {
           const u8 = SCALE_SCRUB.bytes(cells.cats_b64);
-          this._cats = new Int8Array(u8.buffer, u8.byteOffset, u8.byteLength);
+          this._cats = drawn(new Int8Array(u8.buffer, u8.byteOffset, u8.byteLength));
         } else {
           this._cats = null;
         }
@@ -633,7 +647,7 @@
         // saturate. Pairs that do not need the floor, every broadly expressed
         // one among them, keep their scale exactly.
         const absv = [];
-        for (let i = 0; i < n; i++) if (Number.isFinite(vals[i])) absv.push(Math.abs(vals[i]));
+        for (let i = 0; i < n; i++) if (Number.isFinite(full[i])) absv.push(Math.abs(full[i]));
         if (!absv.length) { this._paintFn = null; return; }
         absv.sort((a, b) => a - b);
         const at = (p) => absv[Math.min(absv.length - 1, Math.floor(p * (absv.length - 1)))];
@@ -656,8 +670,13 @@
         || (typeof VIEWER !== "undefined" && VIEWER.fields) || {};
       const source = typeof cells.source_b64 === "string"
         ? SCALE_SCRUB.u16(cells.source_b64) : new Uint16Array(n).fill(65535);
+      // Each receiver's own type: the viewer's field holds the drawn cells
+      // only, so under a view lr.py sends it for every row.
+      const recv = view
+        ? (typeof cells.recv_b64 === "string" ? SCALE_SCRUB.u16(cells.recv_b64) : null)
+        : (fields[prox.field] || null);
       const model = SCALE_SCRUB.proximityModel({
-        dist: vals, source, recv: fields[prox.field] || null, K,
+        dist: full, source, recv, K,
         noSource: prox.no_source == null ? 65535 : prox.no_source,
       });
       this._prox = model;

@@ -9,18 +9,26 @@ POST /api/lr_pairs
               pct_r, low_expression}, ...]}
 
 POST /api/lr_score
-    {dataset, ligand, receptor, statistic?, k?, radius?, section_filter?}
-    (refused on an atlas: its per-cell values would be painted by a cell order
-    this request does not carry)
+    {dataset, ligand, receptor, statistic?, k?, radius?, section_filter?,
+     atlas_composition?}
   -> {status:"ok", ligand, receptor, statistic, summary:{...},
       matrix:{cell_types, values},
-      cells:{n, values_b64[, source_b64]},       # one value per cell, binary
+      cells:{n, values_b64[, source_b64][, cats_b64]
+             [, view_b64, n_view[, recv_b64]]},  # one value per cell, binary
       proximity:{...}}                            # exposure only
 
   `cells` is indexed by the FULL dataset (n = meta.n_cells), little-endian
   base64: `values_b64` is float32 (NaN where the cell has no value), and for
   exposure `source_b64` is uint16 -- the category code of each receiver's
-  nearest ligand+ cell, 65535 where there is none.
+  nearest ligand+ cell in its own section, 65535 where there is none.
+
+  On an atlas the full dataset is the sections the request shows, every row of
+  each, as for `lr_pairs`; the caches key on those rows. When the browser draws
+  them at less than full detail, `view_b64` (uint32, n_view long) gives, for
+  each cell it draws, in its order, that cell's position in `cells`, so every
+  number a client derives from the arrays stays the full-detail one and only
+  the painting reads through the view. Exposure then also carries `recv_b64`
+  (uint16): each cell's own code in `proximity.field`, 65535 where it has none.
 
 TWO TIERS, AND THE SPLIT IS THE WHOLE DESIGN
 --------------------------------------------
@@ -30,10 +38,10 @@ expression per cell type, and fraction expressing per cell type. Both are
 computed once per (dataset, composition) and cached, after which scoring every
 pair in the resource is a gather and a multiply.
 
-On an atlas `lr_pairs` reads the sections the request shows, every row of each
-(atlas.statistics_meta), whatever level of detail the browser draws them at;
-every section when the request names none. Its caches key on those rows
-(atlas.composition_key).
+On an atlas `lr_pairs` and `lr_score` read the sections the request shows,
+every row of each (atlas.statistics_meta), whatever level of detail the browser
+draws them at; every section when the request names none. Their caches key on
+those rows (atlas.composition_key).
 
 `lr_score` then computes a SPATIAL statistic for ONE pair, on demand. Nothing
 here is ever precomputed per pair: the whole usable database would be slow to
@@ -108,13 +116,14 @@ null.
 Exposure is scored ONCE, for every radius
 ------------------------------------------
 Nothing expensive in exposure depends on the radius. The nearest ligand+ cell
-of every cell, and its distance, are one tree query; the radius only enters at
-`distance <= radius`. So the payload carries that per-cell distance and the
-nearest source's category code, and ANY radius -- the share reached (an
-empirical CDF), the sender x receiver matrix, the painted map -- is a threshold
-over those two arrays. The client scrubs the radius against them with no
-request per tick (frontend/js/scaleScrub.js), and the cache key has no radius
-in it: one file answers every radius.
+of every cell, and its distance, are one tree query per section (a source is
+always in the cell's own section, as the neighbour graph never joins two);
+the radius only enters at `distance <= radius`. So the payload carries that
+per-cell distance and the nearest source's category code, and ANY radius --
+the share reached (an empirical CDF), the sender x receiver matrix, the
+painted map -- is a threshold over those two arrays. The client scrubs the
+radius against them with no request per tick (frontend/js/scaleScrub.js), and
+the cache key has no radius in it: one file answers every radius.
 
 Distances travel as float32, so every threshold here is applied to the SAME
 float32 values the browser holds (promoted to float64, compared with the
@@ -182,9 +191,8 @@ from typing import Optional
 import numpy as np
 
 from backend.diffexp import (
-    DiffExpError, _gene_index, _load_cells_bin, _load_meta,
+    DiffExpError, _gene_index, _load_cells_bin,
     _read_gene, _size_factors, _total_counts, benjamini_hochberg, gene_panels,
-    refuse_atlas_percell,
 )
 # The cache helpers are deliberately moran's, not copies: annotation_match.py
 # and similar_genes.py already share them the same way, and one implementation
@@ -236,7 +244,7 @@ LOCAL_SCORES = {
     "norm_product": ("Normalised product", False, (0.0, 1.0)),
 }
 
-LR_CACHE_VERSION = 6         # bump on any payload-shape change
+LR_CACHE_VERSION = 7         # bump on any payload-shape or meaning change
 MAX_SCORE_CACHE = 64         # per-cell score_* files kept per dataset
 
 
@@ -397,6 +405,23 @@ def _celltype_field(meta: dict, fields: dict, want: str = None) -> tuple[str, li
         "pairs cannot be resolved to sender and receiver populations.")
 
 
+def _rows_of(meta: dict) -> str:
+    """The key of the rows an atlas meta reads (atlas.composition_key), "" for
+    other datasets: part of every in-memory cache key here, so two sets of
+    sections never share an entry, even with as many cells."""
+    comp = meta.get("_composition") if meta.get("atlas") else None
+    if not comp:
+        return ""
+    from backend.atlas import composition_key
+    return composition_key(comp)
+
+
+def _section_ids(meta: dict) -> dict:
+    """{"section_ids": [...]} on an atlas: the sections read, in the order
+    their rows follow one another in a per-cell payload. {} otherwise."""
+    return {"section_ids": list(meta.get("section_levels") or [])} if meta.get("atlas") else {}
+
+
 def _group_stats(dataset_dir: str, meta: dict, rows: np.ndarray, field: str = None) -> dict:
     """K x G mean expression and fraction expressing, over `rows` only.
 
@@ -404,13 +429,9 @@ def _group_stats(dataset_dir: str, meta: dict, rows: np.ndarray, field: str = No
     and by every request until the composition changes. This is the only thing
     worth precomputing on the non-spatial side; see the module docstring.
     """
-    comp = meta.get("_composition") if meta.get("atlas") else None
-    if comp:
-        from backend.atlas import composition_key
-        comp = composition_key(comp)
     key = (dataset_dir, meta.get("n_cells"), int(rows.size), field,
            hashlib.sha1(rows[:: max(1, rows.size // 512)].tobytes()).hexdigest(),
-           comp or "")
+           _rows_of(meta))
     hit = _stats_cache.get(key)
     if hit is not None:
         return hit
@@ -603,8 +624,7 @@ def lr_pairs(dataset_dir: str, body: dict) -> dict:
             "min_pct": min_pct,
             "n_cells": int(g["n"]),
             "n_sections": int(g["n_sections"]),
-            **({"section_ids": list(meta.get("section_levels") or [])}
-               if meta.get("atlas") else {}),
+            **_section_ids(meta),
             "cell_types": int(keep_types.sum()),
             "panel_genes": len(genes),
             "score_label": "NATMI expression specificity",
@@ -874,7 +894,7 @@ def _default_bandwidth(dataset_dir: str, meta: dict, g: dict, section_filter) ->
     """The distance within which a cell has BANDWIDTH_NEIGHBOURS other cells
     on average (li.pp.query_bandwidth's neighbour count), over a sample of at
     most 20,000 cells, within each cell's own section."""
-    key = (dataset_dir, meta.get("n_cells"), section_filter, g["n"])
+    key = (dataset_dir, meta.get("n_cells"), _rows_of(meta), section_filter, g["n"])
     hit = _bandwidth_cache.get(key)
     if hit is not None:
         return hit
@@ -904,7 +924,8 @@ def _kernel_weights(dataset_dir: str, meta: dict, g: dict, kernel: str,
     """li.pp.spatial_neighbors(bandwidth, cutoff, max_neighbours=MAX_NEIGHBOURS,
     kernel, set_diag=False) as a sparse matrix over the graph's cells, built
     within each section (no edge joins two sections, as in the kNN graph)."""
-    key = (dataset_dir, meta.get("n_cells"), section_filter, g["n"], kernel, bandwidth, cutoff)
+    key = (dataset_dir, meta.get("n_cells"), _rows_of(meta), section_filter, g["n"],
+           kernel, bandwidth, cutoff)
     hit = _kernel_cache.get(key)
     if hit is not None:
         return hit
@@ -963,7 +984,8 @@ def _pair_vectors_cached(dataset_dir: str, meta: dict, st: dict, g: dict,
                          ligand: str, receptor: str, section_filter):
     """_pair_vectors, kept for the pairs used most recently: every graph and
     every score of a pair read the same two vectors."""
-    key = (dataset_dir, meta.get("n_cells"), section_filter, g["n"], ligand, receptor)
+    key = (dataset_dir, meta.get("n_cells"), _rows_of(meta), section_filter, g["n"],
+           ligand, receptor)
     hit = _vec_cache.get(key)
     if hit is None:
         hit = _remember(_vec_cache, key,
@@ -1253,7 +1275,7 @@ def _covary_payload(dataset_dir: str, meta: dict, params: dict, g, W) -> dict:
             f"The {low} is non-zero in {props[low] * 100:.1f}% of the cells, "
             f"below the {nz * 100:g}% minimum set for scoring.")
     wst = _weight_stats(W)
-    gkey = (dataset_dir, meta.get("n_cells"), section_filter, ligand, receptor,
+    gkey = (dataset_dir, meta.get("n_cells"), _rows_of(meta), section_filter, ligand, receptor,
             params["graph"], params.get("k"), params.get("kernel"),
             params.get("bandwidth"), params.get("cutoff"))
     one_sided = params["mask_negatives"]
@@ -1288,6 +1310,7 @@ def _covary_payload(dataset_dir: str, meta: dict, params: dict, g, W) -> dict:
     label, signed, bounds = LOCAL_SCORES[params["local"]]
     summary = {
         "n_cells": int(n),
+        **_section_ids(meta),
         "units": (meta.get("spatial") or {}).get("units") or "px",
         "graph": params["graph"],
         "mean_neighbours": round(float(W.nnz) / max(1, n), 2),
@@ -1328,38 +1351,56 @@ def _covary_payload(dataset_dir: str, meta: dict, params: dict, g, W) -> dict:
 
 def _exposure(g: dict, coords: np.ndarray, lig: np.ndarray, rec: np.ndarray,
               thresh: float) -> dict:
-    """Distance from every cell to its nearest ligand+ cell, and which one.
+    """Distance from every cell to the nearest ligand+ cell of its own
+    section, and which one.
 
     The exposure metric, WITHOUT a radius: the radius is only ever a
     threshold over `dist` (see the module docstring), applied later by
     _exposure_at here or by the client while it scrubs. Cells with no
     eligible source get inf and are reported as misses rather than dropped.
+
+    One tree per section of the graph (`g["sec"]`; one section when the graph
+    names none), as moran._build_graph builds the neighbour graph: a ligand+
+    cell of another section is another specimen, however close the layout
+    draws it, so a cell's distance never depends on which other sections are
+    read with it.
     """
     try:
         from scipy.spatial import cKDTree
     except ImportError:
         raise DiffExpError("no_scipy", "scipy is required for spatial analysis.")
     n = g["n"]
-    lig_pos = np.flatnonzero(lig > thresh)
+    is_lig = lig > thresh
+    lig_pos = np.flatnonzero(is_lig)
     rec_pos = np.flatnonzero(rec > thresh)
     if lig_pos.size == 0 or rec_pos.size == 0:
         raise DiffExpError(
             "no_positive_cells",
             "No cell expresses one side of this pair here, so there is no "
             "exposure to measure.")
-    tree = cKDTree(coords[lig_pos])
-    k = 2 if lig_pos.size > 1 else 1
-    d, nn = tree.query(coords, k=k, workers=-1)
-    if k == 1:
-        d, nn = d[:, None], nn[:, None]
-    # A ligand+ cell must not find ITSELF at distance zero.
-    is_self = lig_pos[nn[:, 0]] == np.arange(n)
-    if k == 1:
-        dist = np.where(is_self, np.inf, d[:, 0])
-        src = nn[:, 0]
-    else:
-        dist = np.where(is_self, d[:, 1], d[:, 0])
-        src = np.where(is_self, nn[:, 1], nn[:, 0])
+    sec = g.get("sec")
+    groups = ([np.arange(n)] if sec is None
+              else [np.flatnonzero(sec == s) for s in range(int(g["n_sections"]))])
+    dist = np.full(n, np.inf)
+    source = np.zeros(n, dtype=np.int64)       # read only where dist is finite
+    for members in groups:
+        lp = members[is_lig[members]]
+        if not lp.size:
+            continue                             # no source in this section
+        tree = cKDTree(coords[lp])
+        k = 2 if lp.size > 1 else 1
+        d, nn = tree.query(coords[members], k=k, workers=-1)
+        if k == 1:
+            d, nn = d[:, None], nn[:, None]
+        # A ligand+ cell must not find ITSELF at distance zero.
+        is_self = lp[nn[:, 0]] == members
+        if k == 1:
+            dist[members] = np.where(is_self, np.inf, d[:, 0])
+            src = nn[:, 0]
+        else:
+            dist[members] = np.where(is_self, d[:, 1], d[:, 0])
+            src = np.where(is_self, nn[:, 1], nn[:, 0])
+        source[members] = lp[src]
     # float32 is what travels to the client, so it is what every threshold
     # and the median are taken over -- server and client then agree exactly.
     d32 = dist.astype(np.float32)
@@ -1368,7 +1409,7 @@ def _exposure(g: dict, coords: np.ndarray, lig: np.ndarray, rec: np.ndarray,
             "median_dist": float(np.median(finite)) if finite.size else None,
             "n_receptor_pos": int(rec_pos.size), "n_ligand_pos": int(lig_pos.size),
             "n_with_source": int(finite.size),
-            "d32": d32, "source": lig_pos[src], "rec_pos": rec_pos}
+            "d32": d32, "source": source, "rec_pos": rec_pos}
 
 
 def _exposure_at(d32: np.ndarray, source: np.ndarray, recv: np.ndarray,
@@ -1430,12 +1471,13 @@ def _radius_of(body: dict) -> float:
 
 
 def lr_score(dataset_dir: str, body: dict) -> dict:
-    meta = _load_meta(dataset_dir)
-    # Per-cell scores painted by composed index — see refuse_atlas_percell.
-    # This guard MUST stay ahead of any cache I/O: an atlas request is refused
-    # entirely, and refused requests must not leave lr_cache files behind for
-    # the ledger to present as computed results.
-    refuse_atlas_percell(meta, "The spatial ligand-receptor score")
+    # The cells of the request's view: on an atlas the shown sections, every
+    # row of each (moran._scope), whatever level of detail the browser draws.
+    meta, rows_key = _scope(dataset_dir, body)
+    # Where the browser's cells sit among those rows, checked before any
+    # computing or cache I/O, so a request that cannot be painted leaves
+    # nothing behind.
+    view = _view_index(meta, body)
     ligand = str(body.get("ligand") or "").strip()
     receptor = str(body.get("receptor") or "").strip()
     if not ligand or not receptor:
@@ -1449,6 +1491,8 @@ def lr_score(dataset_dir: str, body: dict) -> dict:
     params = {"ligand": ligand, "receptor": receptor, "statistic": statistic,
               "section_filter": section_filter,
               "version": LR_CACHE_VERSION}
+    if rows_key:
+        params["rows"] = rows_key        # an atlas: the rows read
     field = _cell_type_grouping(body)
     if field:
         params["field"] = field
@@ -1487,7 +1531,44 @@ def lr_score(dataset_dir: str, body: dict) -> dict:
         _prune_score_cache(dataset_dir)
     if statistic == "exposure":
         result = _exposure_view(dataset_dir, meta, result, radius)
+    if view is not None:
+        result = _with_view(dataset_dir, meta, result, view)
     return result
+
+
+def _view_index(meta: dict, body: dict) -> Optional[np.ndarray]:
+    """On an atlas drawn at less than full detail: for each cell the browser
+    draws (`body["atlas_composition"]`, its sections, order and row counts),
+    its position among the rows a statistic reads (`meta["_composition"]`).
+    None when the two are the same cells in the same order: outside an atlas,
+    or with every row of each shown section drawn."""
+    loaded = body.get("atlas_composition")
+    full = meta.get("_composition") if meta.get("atlas") else None
+    if not loaded or not full:
+        return None
+    if [int(c.get("count") or 0) for c in loaded] == [int(c["count"]) for c in full]:
+        return None
+    from backend.atlas import loaded_to_full_indices
+    n_view = int(sum(int(c.get("count") or 0) for c in loaded))
+    return loaded_to_full_indices(np.arange(n_view), loaded, full)
+
+
+def _with_view(dataset_dir: str, meta: dict, result: dict,
+               view: np.ndarray) -> dict:
+    """The payload with the browser's view of its per-cell arrays (module
+    docstring): `view_b64`, and for exposure every cell's own code in the
+    proximity field, which the browser holds only for the cells it draws."""
+    cells = dict(result["cells"])
+    cells["view_b64"] = _b64(view, "<u4")
+    cells["n_view"] = int(view.size)
+    if result.get("statistic") == "exposure":
+        prox = result["proximity"]
+        codes = np.asarray(_load_cells_bin(dataset_dir, meta)[prox["field"]], dtype=np.int64)
+        K = len(prox["levels"])
+        cells["recv_b64"] = _b64(np.where((codes >= 0) & (codes < K), codes, NO_SOURCE), "<u2")
+    out = dict(result)
+    out["cells"] = cells
+    return out
 
 
 def _score_evidence(dataset_dir: str, meta: dict, params: dict) -> dict:
@@ -1515,7 +1596,7 @@ def _score_evidence(dataset_dir: str, meta: dict, params: dict) -> dict:
     codes = np.where(labelled, codes, 0)
     counts = st["counts"]
     eligible = np.flatnonzero(counts >= MIN_TYPE_CELLS)
-    summary = {"n_cells": int(g["n"]), "k": k,
+    summary = {"n_cells": int(g["n"]), "k": k, **_section_ids(meta),
                "units": (meta.get("spatial") or {}).get("units") or "px"}
 
     parts = [np.asarray(fields["x"], dtype=np.float64),

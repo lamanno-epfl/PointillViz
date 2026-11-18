@@ -734,7 +734,7 @@ their own space, and without the key every layer stays in the file's coordinates
 | POST   | `/api/region_summary`            | Body: `{dataset, cell_indices: [...], geometry?, atlas_composition?}` — structured summary (composition, top genes, continuous stats) for one cell selection, rendered into the lasso region panel. `geometry` = `{kind: "polygon", points}` in viewer coordinates: in an atlas every cell of the shown sections inside it is read, at full detail, after checking that the indices lie inside it; without it (or when it disagrees) the indices are read over the composition they were drawn in. Adds `reference` (`{sections, stratified}`: the sections compared with, `[]` = the whole dataset), `detail` (`full` / `sample`), `selection` (`geometry` / `indices`), `sampled`, `sample_fraction`, `n_cells_loaded`, `geometry_rejected`. `frac_tissue` is the level's share in the region's own sections, stratified (Σ_s n_region,s · share_s / n_region); a gene's `mean_other` / `pct_other` are over the same sections' cells outside the region, each section weighted by the region's cells in it; `tissue_mean` is the column's mean over those sections, weighted the same way (backend/region.py). |
 | POST   | `/api/region_compare`            | Body: `{dataset, a: {cell_indices, geometry?}, b: {cell_indices, geometry?}, part: "groups" \| "genes", atlas_composition?}` — region A vs region B, read like `/api/region_summary` (full detail in an atlas when both have a shape). `groups`: `n_a`, `n_b`, `n_overlap`, per categorical column the count of each level in A and in B, per continuous column each region's mean. `genes`: the payload of `/api/diffexp` (`compute_diffexp`) over every gene detected in A or B; a cell in both regions is in both groups (`region._diffexp_overlapping` when they share cells). 400 `empty_region`, `too_few_cells`, `scaled_values`. |
 | POST   | `/api/lr_pairs`                  | Body: `{dataset, resource?, min_pct?, include_low?, k?, section_filter?, atlas_composition?}` — ranks EVERY ligand-receptor pair measurable on the panel, non-spatially; on an atlas over the shown sections, every cell. One call per dataset and composition; see below. |
-| POST   | `/api/lr_score`                  | Body: `{dataset, ligand, receptor, statistic?, k?, radius?}` — one pair, scored spatially, on demand. Returns the number, a sender × receiver matrix and one value per cell (base64 float32 over every cell). For `exposure` the per-cell payload is radius-free — each receiver's nearest-ligand distance and that source's type code — so the client scrubs the radius itself; `radius` only sets the summary and matrix this response also carries. Refused on an atlas (`atlas_percell_unsupported`). |
+| POST   | `/api/lr_score`                  | Body: `{dataset, ligand, receptor, statistic?, k?, radius?, atlas_composition?}` — one pair, scored spatially, on demand. Returns the number, a sender × receiver matrix and one value per cell (base64 float32 over every cell). For `exposure` the per-cell payload is radius-free — each receiver's nearest-ligand distance and that source's type code — so the client scrubs the radius itself; `radius` only sets the summary and matrix this response also carries. On an atlas: scored over every row of the shown sections; below full detail `view_b64` gives each drawn cell's place in the per-cell arrays (and, for `exposure`, `recv_b64` every row's type code). |
 | POST   | `/api/moran`                     | Body: `{dataset, k?, min_pct?, section_filter?, atlas_composition?}` — Global Moran's I of every eligible gene, centred per section (backend/moran.py); on an atlas over the shown sections, every cell. |
 | POST   | `/api/annotation_match`          | Body: `{dataset, gene, k?, min_pct?, alpha?, metric?, atlas_composition?}` — the annotation levels that match the gene's hotspot (backend/annotation_match.py), over the same cells. |
 | POST   | `/api/similar_genes`             | Body: `{dataset, gene, k?, min_pct?, alpha?, candidates?, metric?, atlas_composition?}` — genes whose hotspot overlaps this one's (backend/similar_genes.py), over the same cells. |
@@ -1082,7 +1082,9 @@ variance is Σ_s a_s² Var[R_s] with a_s = |l_s| |r_s| / (|l| |r|), each Var[R_s
 SpatialDM's formula over section s's graph; one section gives SpatialDM's
 formula itself. `/api/lr_pairs` reads the shown sections of an atlas at full detail
 (`moran._scope`); `_group_stats` and the disk cache key on the rows read.
-`/api/lr_score` is refused on an atlas (`atlas_percell_unsupported`).
+`/api/lr_score` reads the same rows and keys its cache on them; its per-cell
+arrays cover those rows, and the browser paints the cells it draws through
+`view_b64` (below full detail), so every number stays the full-detail one.
 
 The LR picker requests `include_low: true` so measurable pairs below the
 expression gate remain searchable, with `low_expression` explicitly marked.
@@ -1572,8 +1574,9 @@ The rules both follow:
 
 ### Cell Communication Proximity: nothing expensive depends on the radius
 
-The nearest ligand+ cell of every receiver, and its distance, are one tree
-query; the radius only ever enters at `distance <= radius`. So `/api/lr_score`
+The nearest ligand+ cell of every receiver in its own section, and its
+distance, are one tree query per section; the radius only ever enters at
+`distance <= radius`. So `/api/lr_score`
 returns, per cell, the float32 distance (NaN = not a receiver, +inf = no
 source) and the uint16 category code of that nearest source, and the client
 sorts the receivers by distance once: the state at any radius is a prefix of

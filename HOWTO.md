@@ -261,8 +261,9 @@ genuinely full detail, select fewer sections.
 **What the numbers count.** Every analysis works on the sections you show; a
 hidden section never enters. Statistics computed on the server read every cell
 of those sections, whatever Detail draws, so Detail never changes their numbers:
-differential expression, spatial gene patterns, Cell Communication's ranking,
-the Colocalization Matrix, niche enrichment, the pathway score's control genes,
+differential expression, spatial gene patterns, Cell Communication (the
+ranking, and a pair's score and map, painted on the cells drawn), the
+Colocalization Matrix, niche enrichment, the pathway score's control genes,
 the summary and comparison of a region drawn on the tissue, and community tools.
 Each says which cells it read ("3 of 9 sections, all cells"). Plots counted in
 the browser — violins, ridgelines, the marker dot plot, gating, the cell-type
@@ -477,8 +478,8 @@ icon — that's the one driving the canvas colors.
        p-value. With several sections each is centred on its own mean, so a
        difference between sections is no co-variation.
      - **Proximity** — of the cells expressing the receptor, what share has
-       a ligand-expressing cell within a radius you set with the slider,
-       and how far is the nearest one.
+       a ligand-expressing cell of the same section within a radius you
+       set with the slider, and how far is the nearest one.
 
   Once a pair is picked the list folds into one line — the pair and
   **Change** — so the slider, its curve, the readout and the heatmap fit the

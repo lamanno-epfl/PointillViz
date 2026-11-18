@@ -42,6 +42,8 @@ const QCADATAMODEL = {
   _token: 0,
   _cleanup: [],
   _datasetName: null,
+  _section: null,         // an atlas: the section whose source is shown
+  _loadSeq: 0,            // the structure request that may still render
   _structure: null,       // parsed /api/qc/adata_structure response
   _hovered: null,          // transient category under pointer/focus
   _pinned: null,           // sticky selected category
@@ -169,7 +171,10 @@ const QCADATAMODEL = {
     sec.innerHTML = `
       <article class="pv-data-panel qc-card adm-card">
         <div class="adm-card-head">
-          <h2 class="qc-card-title">ANNDATA CONTENTS</h2>
+          <div class="adm-card-title-row">
+            <h2 class="qc-card-title">ANNDATA CONTENTS</h2>
+            <label class="adm-section-pick" hidden><span>Section</span><select class="input"></select></label>
+          </div>
           <span class="adm-card-sub">Structure and available data in the source .h5ad</span>
         </div>
         <div class="adm-status" hidden></div>
@@ -190,11 +195,52 @@ const QCADATAMODEL = {
     this._wireDiagramEvents();
     this._wireEntriesEvents();
     this._wireStatsEvents();
+    this._wireSectionPick();
     this._renderEntries(null);
+    await this._loadStructure(token);
+  },
 
+  // The request body: the dataset, and on an atlas the section shown.
+  _body(extra) {
+    return { dataset: this._datasetName, ...(this._section ? { section: this._section } : {}), ...extra };
+  },
+
+  // An atlas's sources are its sections' files: the picker chooses whose,
+  // and everything the panel shows is read again from that one.
+  _wireSectionPick() {
+    const sel = this.el.querySelector(".adm-section-pick select");
+    const onChange = () => {
+      this._section = sel.value || null;
+      this._pinned = null; this._hovered = null;
+      this._statsInflight = new Map();
+      this._renderEntries(null);
+      this._updateVisuals();
+      this._loadStructure(this._token);
+    };
+    sel.addEventListener("change", onChange);
+    this._cleanup.push(() => sel.removeEventListener("change", onChange));
+  },
+
+  _applySections(res) {
+    const pick = this.el.querySelector(".adm-section-pick");
+    const sub = this.el.querySelector(".adm-card-sub");
+    const secs = (res && Array.isArray(res.sections)) ? res.sections : [];
+    pick.hidden = !secs.length;
+    if (!secs.length) return;
+    const sel = pick.querySelector("select");
+    sel.innerHTML = secs.map(s => `<option value="${escapeHtml(s.section_id)}">${escapeHtml(s.label || s.section_id)}` +
+      (Number.isFinite(s.n_cells) ? ` · ${this._fmtInt(s.n_cells)} cells` : "") + `</option>`).join("");
+    if (res.section) { sel.value = res.section; this._section = res.section; }
+    const split = res.split;
+    sub.textContent = `Structure and available data in section ${res.section || ""}'s source .h5ad` +
+      (split ? `: its cells where ${split.obs} = ${split.value}` : "");
+  },
+
+  async _loadStructure(token) {
+    const seq = ++this._loadSeq;
     let res;
     try {
-      res = await apiJSON("/api/qc/adata_structure", { dataset: datasetName });
+      res = await apiJSON("/api/qc/adata_structure", this._body({}));
     } catch (e) {
       // A thrown apiJSON error means the REQUEST itself failed (bad/unknown
       // dataset name, missing anndata dependency, dataset not converted) —
@@ -205,8 +251,9 @@ const QCADATAMODEL = {
       const detail = (e && e.payload && e.payload.error) || (e && e.message) || String(e);
       res = { available: false, reason: "request_failed", detail };
     }
-    if (token !== this._token) return;              // dataset switched mid-flight
+    if (token !== this._token || seq !== this._loadSeq) return;   // switched mid-flight
     this._structure = res;
+    this._applySections(res);
     this._renderAvailability(res);
   },
 
@@ -217,6 +264,7 @@ const QCADATAMODEL = {
     if (this.el && this.el.parentNode) this.el.parentNode.removeChild(this.el);
     this.el = null; this._structure = null; this._hovered = null;
     this._pinned = null; this._entrySel = null; this._entriesCat = null; this._datasetName = null;
+    this._section = null;
     this._statsInflight = null;
   },
 
@@ -426,6 +474,7 @@ const QCADATAMODEL = {
       // The REQUEST failed (unknown/rejected dataset, missing dependency,
       // dataset not converted) — distinct from a problem with the AnnData
       // file itself, which the two reasons above describe.
+      unknown_section: `This atlas has no such section.`,
       request_failed: `AnnData structure could not be loaded for this dataset` +
         (detail ? `: ${escapeHtml(String(detail))}` : "."),
     };
@@ -595,10 +644,10 @@ const QCADATAMODEL = {
     btn.disabled = true;
     this._statsBtnLabel(btn, "Calculating…", "please wait");
 
-    const dedupKey = `${category}::${key == null ? "" : key}`;
+    const dedupKey = `${this._section || ""}::${category}::${key == null ? "" : key}`;
     let promise = this._statsInflight && this._statsInflight.get(dedupKey);
     if (!promise) {
-      promise = apiJSON("/api/qc/adata_stats", { dataset: this._datasetName, category, key })
+      promise = apiJSON("/api/qc/adata_stats", this._body({ category, key }))
         .finally(() => { if (this._statsInflight) this._statsInflight.delete(dedupKey); });
       if (this._statsInflight) this._statsInflight.set(dedupKey, promise);
     }
@@ -767,16 +816,18 @@ const QCADATAMODEL = {
     const c0 = content();
     if (c0) c0.innerHTML = `<p class="adm-preview-loading">Loading preview…</p>`;
     let data;
+    const section = this._section;
     try {
-      data = await apiJSON("/api/qc/adata_preview",
-        { dataset: this._datasetName, category, key, limit: 10 });
+      data = await apiJSON("/api/qc/adata_preview", this._body({ category, key, limit: 10 }));
     } catch (e) {
+      if (section !== this._section) return;
       if (!this._entrySel || this._entrySel.category !== category || this._entrySel.key !== key) return;
       const c1 = content();
       if (c1) c1.innerHTML = `<p class="adm-unavailable">Preview unavailable — ${escapeHtml(
         (e && e.payload && e.payload.error) || String(e))}</p>`;
       return;
     }
+    if (section !== this._section) return;
     if (!this._entrySel || this._entrySel.category !== category || this._entrySel.key !== key) return; // superseded
     const c2 = content();
     if (c2) c2.innerHTML = this._previewHtml(category, key, data);
@@ -797,16 +848,18 @@ const QCADATAMODEL = {
     const host = this.el.querySelector(".adm-preview");
     if (!silent) host.innerHTML = `<p class="adm-preview-loading">Loading preview…</p>`;
     let data;
+    const section = this._section;
     try {
-      data = await apiJSON("/api/qc/adata_preview",
-        { dataset: this._datasetName, category, key, limit: 10 });
+      data = await apiJSON("/api/qc/adata_preview", this._body({ category, key, limit: 10 }));
     } catch (e) {
+      if (section !== this._section) return;
       if (!silent) {
         host.innerHTML = `<p class="adm-unavailable">Preview unavailable — ${escapeHtml(
           (e && e.payload && e.payload.error) || String(e))}</p>`;
       }
       return;
     }
+    if (section !== this._section) return;
     if (!this._entrySel || this._entrySel.category !== category || this._entrySel.key !== key) return; // superseded
     if (silent) {
       const entries = this.el.querySelector(".adm-entries");

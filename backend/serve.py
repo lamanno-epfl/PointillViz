@@ -41,10 +41,10 @@ Routes:
     POST /api/examples/download              → {slug} → {job}: download, verify, extract and convert one example
     GET  /api/examples/job?id=…[&brief=1]    → {job}: phase, bytes, total, fraction, speed, message, describe, dataset
     POST /api/examples/cancel                → {job} → {job}: a download stops; a conversion ends first
-    POST /api/qc/adata_structure             → {dataset} → AnnData category listing
-    POST /api/qc/adata_preview               → {dataset, category, key?, limit?} → bounded preview
+    POST /api/qc/adata_structure             → {dataset, section?} → AnnData category listing
+    POST /api/qc/adata_preview               → {dataset, section?, category, key?, limit?} → bounded preview
     POST /api/wizard/adata_preview           → {h5ad_path, category, key?, limit?} → bounded preview of the wizard's file
-    POST /api/qc/adata_stats                 → {dataset, category, key?} → on-demand field statistics
+    POST /api/qc/adata_stats                 → {dataset, section?, category, key?} → on-demand field statistics
     GET  /api/plugins?dataset=…              → installed community tools
     GET  /api/plugins/system                 → GPU, pixi, whether tools can share our env
     GET  /api/plugins/source?id=…            → one tool's manifest + source
@@ -2848,6 +2848,16 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
         must end in .h5ad and must resolve inside exports/."""
         name = body.get("export_file")
         if not name:
+            # An atlas: one section's file, and its rows when the file held
+            # several (adata_model.resolve_atlas_section); `section` picks it.
+            try:
+                with open(os.path.join(dataset_dir, "meta.json")) as fh:
+                    meta = json.load(fh)
+            except (OSError, ValueError):
+                meta = {}
+            if meta.get("atlas"):
+                from backend import adata_model
+                return adata_model.resolve_atlas_section(meta, body.get("section"))
             return adata_model_resolve(dataset_dir)
         if not isinstance(name, str) or "/" in name or "\\" in name or not name.endswith(".h5ad") \
                 or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._-]*\.h5ad", name):
@@ -2885,16 +2895,20 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
             return self._json(
                 {"error": f"AnnData structure preview requires anndata ({exc})"}, 503)
         src = self._adata_source(dataset_dir, body)
+        # An atlas: its sections and the one shown, for the panel's picker.
+        about = {k: src[k] for k in ("sections", "section", "split") if k in src}
         if not src["ok"]:
             return self._json({"available": False, "reason": src["reason"],
-                               "source_h5ad": src.get("path")})
+                               "source_h5ad": src.get("path"), **about,
+                               **({"detail": src["detail"]} if src.get("detail") else {})})
         try:
-            structure = adata_model.get_structure(src["path"])
+            structure = adata_model.get_structure(src["path"], rows=src.get("rows"))
         except Exception as exc:
             return self._json({"available": False, "reason": "open_failed",
-                               "source_h5ad": src["path"], "detail": str(exc)})
+                               "source_h5ad": src["path"], "detail": str(exc), **about})
         structure["available"] = True
         structure["source_h5ad"] = src["path"]
+        structure.update(about)
         return self._json(structure)
 
     def _handle_wizard_adata_preview(self):
@@ -2977,7 +2991,7 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
             return self._json({"available": False, "reason": src["reason"],
                                "source_h5ad": src.get("path")})
         try:
-            result = adata_model.get_preview(src["path"], category, key, limit)
+            result = adata_model.get_preview(src["path"], category, key, limit, rows=src.get("rows"))
         except (KeyError, ValueError) as exc:
             return self._json({"error": str(exc)}, 400)
         except Exception as exc:
@@ -2986,12 +3000,13 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
         result["available"] = True
         return self._json(result)
 
-    def _adata_stats_cached(self, h5ad_path: str, category: str, key):
+    def _adata_stats_cached(self, h5ad_path: str, category: str, key, rows=None, rows_key=None):
         """Cache + in-flight dedup wrapper around adata_model.get_stats — see
         _ADATA_STATS_CACHE's comment for the invalidation/dedup contract.
         Raises exactly what get_stats raises (ValueError/KeyError/other);
         only a SUCCESSFUL result is cached, so a failed scan is retried
-        (never permanently poisoned) the next time it is requested."""
+        (never permanently poisoned) the next time it is requested. `rows`
+        (one atlas section's rows) is keyed by `rows_key`, the section."""
         from backend import adata_model
 
         real = os.path.realpath(h5ad_path)
@@ -3000,7 +3015,7 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
         except OSError:
             st = None
         cache_key = (real, st.st_size if st else None, st.st_mtime_ns if st else None,
-                     category, key)
+                     category, key, rows_key if rows is not None else None)
 
         while True:
             with _ADATA_STATS_LOCK:
@@ -3021,7 +3036,7 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
                 continue  # loop back — the owner's result is now in the cache
 
             try:
-                result = adata_model.get_stats(h5ad_path, category, key)
+                result = adata_model.get_stats(h5ad_path, category, key, rows=rows)
                 with _ADATA_STATS_LOCK:
                     _ADATA_STATS_CACHE[cache_key] = (True, result)
                 return result
@@ -3064,7 +3079,9 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
             return self._json({"available": False, "reason": src["reason"],
                                "source_h5ad": src.get("path")})
         try:
-            result = self._adata_stats_cached(src["path"], category, key)
+            result = self._adata_stats_cached(
+                src["path"], category, key, src.get("rows"),
+                json.dumps(src.get("split"), sort_keys=True) if src.get("split") else None)
         except (KeyError, ValueError) as exc:
             return self._json({"error": str(exc)}, 400)
         except Exception as exc:

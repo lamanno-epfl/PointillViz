@@ -17,6 +17,10 @@ can be stale (file moved/deleted, converted on a different machine).
 `resolve_source_h5ad` is the single place that checks this and reports a
 typed reason rather than raising, so callers can render a calm "not
 available" state instead of an error for something the user didn't cause.
+An atlas's sections each name the file they were read from
+(`resolve_atlas_section`); a section that is one value of an .obs column of
+a shared file is that file seen through its rows — every reader below takes
+`rows`, and reads only those.
 
 I/O strategy — three tiers, each strictly more expensive and strictly
 opt-in over the last:
@@ -121,6 +125,53 @@ def resolve_source_h5ad(dataset_dir: str) -> dict:
     return {"ok": True, "path": path}
 
 
+def resolve_atlas_section(meta: dict, section: Optional[str] = None) -> dict:
+    """resolve_source_h5ad for one section of an atlas: the file the section
+    was read from (meta.sections[].source_file) and, when that file held
+    several sections, the section's rows in it (its `source_split`).
+
+    Every answer names the atlas's sections and the one it is about, for a
+    client to choose among: {"sections": [{section_id, label, n_cells}],
+    "section", ...}. `section` None is the first. A SpatialData store is
+    read through the .h5ad copy its import read (backend/spatialstore.py).
+    Reasons as resolve_source_h5ad's, plus "unknown_section" and
+    "open_failed" (the section's rows could not be found in the file)."""
+    secs = [s for s in meta.get("sections") or [] if s.get("section_id")]
+    out: dict = {"sections": [{"section_id": s["section_id"], "label": s.get("label") or s["section_id"],
+                               "n_cells": s.get("n_cells")} for s in secs], "rows": None}
+    if not secs:
+        return {**out, "ok": False, "reason": "no_provenance", "path": None}
+    pick = secs[0] if not section else next((s for s in secs if s["section_id"] == section), None)
+    if pick is None:
+        return {**out, "ok": False, "reason": "unknown_section", "path": None}
+    out["section"] = pick["section_id"]
+    src = pick.get("source_file")
+    if not src:
+        return {**out, "ok": False, "reason": "no_provenance", "path": None}
+    path = src
+    if os.path.isdir(src):
+        from backend import spatialstore
+        given = meta.get("schema_input") or {}
+        store = next((f.get("store") for f in given.get("files") or []
+                      if f.get("section_id") == pick["section_id"] and f.get("store")), None) or {}
+        try:
+            path = spatialstore.materialize(
+                src, store.get("table") or given.get("table"),
+                store.get("coordinate_system") or given.get("coordinate_system"))
+        except spatialstore.StoreError:
+            return {**out, "ok": False, "reason": "source_missing", "path": src}
+    elif not os.path.isfile(src):
+        return {**out, "ok": False, "reason": "source_missing", "path": src}
+    split = pick.get("source_split")
+    if split:
+        out["split"] = split
+        try:
+            out["rows"] = section_rows(path, split)
+        except Exception as exc:                            # noqa: BLE001
+            return {**out, "ok": False, "reason": "open_failed", "path": path, "detail": str(exc)[:200]}
+    return {**out, "ok": True, "path": path}
+
+
 # =============================================================================
 # h5ad-on-h5py primitives — the on-disk encoding this module reads directly.
 #
@@ -176,16 +227,97 @@ def _n_rows(group, index_key: str) -> int:
     return int(idx.shape[0]) if idx is not None else 0
 
 
-def _bounded_labels(idx_node, n: int) -> list:
+def _bounded_labels(idx_node, n: int, rows=None) -> list:
     """First `n` index labels — bounded to exactly what a preview shows,
     never the full obs_names/var_names column (which itself can be millions
-    of strings on an atlas-scale dataset)."""
+    of strings on an atlas-scale dataset). Of the rows `rows` (see
+    _rows_slice) when given."""
     if n <= 0:
         return []
     values = _index_values_node(idx_node)
     if values is None:
-        return [str(i) for i in range(n)]
-    return [_h5_decode(v) for v in values[:n].tolist()]
+        return [str(int(i)) for i in (rows[:n] if rows is not None else range(n))]
+    return [_h5_decode(v) for v in _rows_slice(values, rows, 0, n).tolist()]
+
+
+# =============================================================================
+# One section of a file: an atlas built from one file split by an .obs column
+# reads only that section's rows. `rows` is the ascending file rows of the
+# section, or None for every row; every reader below takes it.
+# =============================================================================
+_SECTION_ROWS: dict = {}
+_SECTION_ROWS_MAX = 8
+
+
+def section_rows(h5ad_path: str, split: dict) -> np.ndarray:
+    """The ascending rows of the cells whose `split["obs"]` is
+    `split["value"]` (backend/atlas.py's own reading), kept for the last few
+    files: a panel asks for one section many times."""
+    import h5py
+
+    from backend.atlas import _section_rows
+
+    st = os.stat(h5ad_path)
+    key = (os.path.realpath(h5ad_path), st.st_size, st.st_mtime_ns,
+           str(split.get("obs")), str(split.get("value")))
+    hit = _SECTION_ROWS.get(key)
+    if hit is None:
+        with h5py.File(h5ad_path, "r") as f:
+            hit = np.asarray(_section_rows(f["obs"], split), dtype=np.int64)
+        _SECTION_ROWS[key] = hit
+        while len(_SECTION_ROWS) > _SECTION_ROWS_MAX:
+            _SECTION_ROWS.pop(next(iter(_SECTION_ROWS)))
+    return hit
+
+
+def _rows_slice(ds, rows, start: int, stop: int, cols=None):
+    """Positions start:stop along `ds`'s first axis: of its own rows, or of
+    the subset `rows` when given — one window read where the subset is dense
+    in it, else the rows themselves (h5py's point selection). `cols`, a
+    slice, bounds a 2-D read's columns."""
+    tail = () if cols is None else (cols,)
+    if rows is None:
+        return np.asarray(ds[(slice(start, stop),) + tail])
+    sel = rows[start:stop]
+    if not sel.size:
+        return np.asarray(ds[(slice(0, 0),) + tail])
+    a, b = int(sel[0]), int(sel[-1]) + 1
+    if b - a <= 4 * sel.size:
+        return np.asarray(ds[(slice(a, b),) + tail])[sel - a]
+    return np.asarray(ds[(sel,) + tail])
+
+
+def _n_first(ds, rows) -> int:
+    """The length of `ds`'s first axis, or of the subset."""
+    return int(rows.size) if rows is not None else int(ds.shape[0])
+
+
+def _csr_rows_nnz(group, rows) -> int:
+    """Stored values in the subset's rows of a CSR matrix: its indptr only."""
+    ip = group["indptr"]
+    a, b = int(rows[0]), int(rows[-1]) + 2
+    if b - a <= 4 * rows.size + 2:
+        w = np.asarray(ip[a:b], dtype=np.int64)
+        return int((w[rows - a + 1] - w[rows - a]).sum())
+    return int((np.asarray(ip[rows + 1], dtype=np.int64) - np.asarray(ip[rows], dtype=np.int64)).sum())
+
+
+def _csr_row_windows(group, rows, max_rows: int):
+    """(data, local row of each value) for the subset's rows of a CSR matrix,
+    one window of at most `max_rows` consecutive file rows at a time, only
+    windows that hold a subset row."""
+    ip_ds, data_ds = group["indptr"], group["data"]
+    keep = np.zeros(int(rows[-1]) + 1, dtype=bool)
+    keep[rows] = True
+    i = 0
+    while i < rows.size:
+        a = int(rows[i])
+        b = min(int(rows[-1]) + 1, a + max_rows)
+        ip = np.asarray(ip_ds[a:b + 1], dtype=np.int64)
+        data = np.asarray(data_ds[int(ip[0]):int(ip[-1])])
+        row_of = np.repeat(np.arange(a, b), np.diff(ip))
+        yield data[keep[row_of]]
+        i = int(np.searchsorted(rows, b, side="left"))
 
 
 def _get_index_node(f, category: str):
@@ -391,10 +523,42 @@ def _list_group_h5(group, describe_fn: Callable[[str, Any], dict]) -> dict:
     return {"count": total, "entries": entries, "truncated": total > len(limited)}
 
 
-def get_structure(h5ad_path: str) -> dict:
+def _section_structure(f, out: dict, rows) -> dict:
+    """A file's structure as the subset `rows` sees it: every size along the
+    cell axis is the subset's, and a CSR matrix's stored values are counted
+    over its rows (its indptr only). A CSC matrix's count would need every
+    stored value read, so it is left out."""
+    n = int(rows.size)
+    out["n_cells"] = n
+    cats = out["categories"]
+
+    def resize(d, node):
+        if not d or not d.get("shape"):
+            return
+        d["shape"] = [n] + list(d["shape"][1:])
+        if d.get("sparse"):
+            if d.get("sparse_format") == "csr" and node is not None:
+                d["nnz"] = _csr_rows_nnz(node, rows)
+            else:
+                d.pop("nnz", None)
+
+    if cats["X"].get("available"):
+        resize(cats["X"], f.get("X"))
+    for e in cats["obs"]["entries"]:
+        if "n_total" in e:
+            e["n_total"] = n
+    for cat in ("obsm", "layers"):
+        grp = f.get(cat)
+        for e in cats[cat]["entries"]:
+            resize(e, grp.get(e["name"]) if grp is not None and e.get("name") else None)
+    return out
+
+
+def get_structure(h5ad_path: str, rows=None) -> dict:
     """Lightweight, h5py-only structural listing — dtypes/shapes/counts/
     encoding from HDF5 headers, never `anndata.read_h5ad()`/`read_lazy()`
-    and never a per-cell/per-column read. See module docstring."""
+    and never a per-cell/per-column read. See module docstring. Of one
+    section's rows when `rows` is given (_section_structure)."""
     import h5py
 
     with h5py.File(h5ad_path, "r") as f:
@@ -420,15 +584,16 @@ def get_structure(h5ad_path: str) -> dict:
             keys = list(g.keys()) if isinstance(g, h5py.Group) else []
             categories[cat] = {"count": len(keys), "entries": [], "detail_available": False}
 
-        return {"n_cells": int(n_cells), "n_genes": int(n_genes), "categories": categories}
+        out = {"n_cells": int(n_cells), "n_genes": int(n_genes), "categories": categories}
+        return _section_structure(f, out, rows) if rows is not None else out
 
 
 # =============================================================================
 # Preview — bounded, per-category dispatch (allowlisted, re-checked live)
 # =============================================================================
-def _preview_dense_h5(node, row_labels: list, col_labels: list, rn: int, cn: int) -> dict:
-    n_rows, n_cols = node.shape
-    sub = np.asarray(node[:rn, :cn])
+def _preview_dense_h5(node, row_labels: list, col_labels: list, rn: int, cn: int, rows=None) -> dict:
+    n_rows, n_cols = _n_first(node, rows), node.shape[1]
+    sub = _rows_slice(node, rows, 0, rn, slice(0, cn))
     is_int = np.issubdtype(sub.dtype, np.integer)
     values = [[int(v) if is_int else _safe_float(v) for v in row] for row in sub.tolist()]
     return {
@@ -440,17 +605,25 @@ def _preview_dense_h5(node, row_labels: list, col_labels: list, rn: int, cn: int
 
 
 def _preview_sparse_h5(group, sparse_format: str, row_labels: list, col_labels: list,
-                        rn: int, cn: int) -> dict:
+                        rn: int, cn: int, rows=None) -> dict:
     """CSR/CSC bounded preview — only `indptr[:rn+1]` (or `[:cn+1]`) plus the
     slice of `indices`/`data` those entries actually span gets read, never
-    the full nnz."""
+    the full nnz. Of the subset `rows` when given: a CSR reads each of its
+    first rn rows' own slice; a CSC keeps, from its first cn columns, the
+    values those rows hold."""
     shape = [int(v) for v in group.attrs.get("shape", [])]
     n_rows, n_cols = shape
     data_ds = group["data"]
     dtype = data_ds.dtype
     out = np.zeros((rn, cn), dtype=dtype)
     indptr_ds = group["indptr"]
-    if sparse_format == "csr":
+    if sparse_format == "csr" and rows is not None:
+        for i, r in enumerate(rows[:rn].tolist()):
+            a, b = (int(v) for v in indptr_ds[r:r + 2])
+            row_idx, row_dat = np.asarray(group["indices"][a:b]), np.asarray(data_ds[a:b])
+            mask = row_idx < cn
+            out[i, row_idx[mask]] = row_dat[mask]
+    elif sparse_format == "csr":
         indptr = np.asarray(indptr_ds[: rn + 1]) if rn else np.zeros(1, dtype=np.int64)
         start, end = int(indptr[0]), int(indptr[-1])
         indices = np.asarray(group["indices"][start:end])
@@ -467,68 +640,86 @@ def _preview_sparse_h5(group, sparse_format: str, row_labels: list, col_labels: 
         indices = np.asarray(group["indices"][start:end])
         data = np.asarray(data_ds[start:end])
         local = indptr - start
+        want = rows[:rn] if rows is not None else None
         for j in range(cn):
             a, b = int(local[j]), int(local[j + 1])
             col_idx, col_dat = indices[a:b], data[a:b]
-            mask = col_idx < rn
-            out[col_idx[mask], j] = col_dat[mask]
+            if want is None:
+                mask = col_idx < rn
+                out[col_idx[mask], j] = col_dat[mask]
+            elif want.size:
+                pos = np.searchsorted(want, col_idx)
+                hit = (pos < want.size) & (want[np.minimum(pos, want.size - 1)] == col_idx)
+                out[pos[hit], j] = col_dat[hit]
     is_int = np.issubdtype(out.dtype, np.integer)
     values = [[int(v) if is_int else _safe_float(v) for v in row] for row in out.tolist()]
-    return {
-        "kind": "matrix", "shape": [int(n_rows), int(n_cols)], "dtype": str(dtype),
+    n_sel = n_rows if rows is None else int(rows.size)
+    res = {
+        "kind": "matrix", "shape": [int(n_sel), int(n_cols)], "dtype": str(dtype),
         "sparse": True,
         "sample": {"row_labels": row_labels, "col_labels": col_labels, "values": values},
-        "clipped": {"rows": rn < n_rows, "cols": cn < n_cols},
-        "nnz": int(data_ds.shape[0]),
+        "clipped": {"rows": rn < n_sel, "cols": cn < n_cols},
     }
+    if rows is None:
+        res["nnz"] = int(data_ds.shape[0])
+    elif sparse_format == "csr":
+        res["nnz"] = _csr_rows_nnz(group, rows)
+    return res
 
 
-def _preview_matrixlike_bounded(node, obs_idx_node, var_idx_node, limit: int) -> dict:
+def _preview_matrixlike_bounded(node, obs_idx_node, var_idx_node, limit: int, rows=None) -> dict:
     import h5py
 
     enc = _encoding_type(node)
     if isinstance(node, h5py.Group) and enc in _SPARSE_ENCODINGS:
         n_rows, n_cols = [int(v) for v in node.attrs.get("shape", [])]
+        if rows is not None:
+            n_rows = int(rows.size)
         rn = min(int(limit), MAX_PREVIEW_ROWS, n_rows)
         cn = min(int(limit), MAX_PREVIEW_COLS, n_cols)
         return _preview_sparse_h5(node, enc.replace("_matrix", ""),
-                                   _bounded_labels(obs_idx_node, rn),
-                                   _bounded_labels(var_idx_node, cn), rn, cn)
-    n_rows, n_cols = node.shape
+                                   _bounded_labels(obs_idx_node, rn, rows),
+                                   _bounded_labels(var_idx_node, cn), rn, cn, rows)
+    n_rows, n_cols = _n_first(node, rows), node.shape[1]
     rn = min(int(limit), MAX_PREVIEW_ROWS, int(n_rows))
     cn = min(int(limit), MAX_PREVIEW_COLS, int(n_cols))
-    return _preview_dense_h5(node, _bounded_labels(obs_idx_node, rn),
-                              _bounded_labels(var_idx_node, cn), rn, cn)
+    return _preview_dense_h5(node, _bounded_labels(obs_idx_node, rn, rows),
+                              _bounded_labels(var_idx_node, cn), rn, cn, rows)
 
 
-def _preview_obsm_bounded(node, obs_idx_node, limit: int) -> dict:
+def _preview_obsm_bounded(node, obs_idx_node, limit: int, rows=None) -> dict:
     import h5py
 
     enc = _encoding_type(node)
     if isinstance(node, h5py.Group) and enc in _SPARSE_ENCODINGS:
         n_rows, n_cols = [int(v) for v in node.attrs.get("shape", [])]
+        if rows is not None:
+            n_rows = int(rows.size)
         rn = min(int(limit), MAX_PREVIEW_ROWS, n_rows)
         cn = min(int(limit), MAX_PREVIEW_COLS, n_cols)
         out = _preview_sparse_h5(node, enc.replace("_matrix", ""),
-                                  _bounded_labels(obs_idx_node, rn),
-                                  [str(i) for i in range(cn)], rn, cn)
+                                  _bounded_labels(obs_idx_node, rn, rows),
+                                  [str(i) for i in range(cn)], rn, cn, rows)
         out["kind"] = "array"
         return out
     if getattr(node, "ndim", 2) != 2:
         # Rare (e.g. a 3-D obsm blob) — report shape/dtype only, no densify.
-        return {"kind": "array", "shape": [int(v) for v in node.shape], "dtype": str(node.dtype),
+        shape = [int(v) for v in node.shape]
+        if rows is not None and shape:
+            shape[0] = int(rows.size)
+        return {"kind": "array", "shape": shape, "dtype": str(node.dtype),
                 "sample": None, "clipped": {"rows": False, "cols": False},
                 "note": "only 2-D obsm entries are sampled in this version"}
-    n_rows, n_cols = node.shape
+    n_rows, n_cols = _n_first(node, rows), node.shape[1]
     rn = min(int(limit), MAX_PREVIEW_ROWS, int(n_rows))
     cn = min(int(limit), MAX_PREVIEW_COLS, int(n_cols))
-    out = _preview_dense_h5(node, _bounded_labels(obs_idx_node, rn),
-                             [str(i) for i in range(cn)], rn, cn)
+    out = _preview_dense_h5(node, _bounded_labels(obs_idx_node, rn, rows),
+                             [str(i) for i in range(cn)], rn, cn, rows)
     out["kind"] = "array"
     return out
 
 
-def _preview_column_h5(name: str, node_or_group, idx_node, limit: int) -> dict:
+def _preview_column_h5(name: str, node_or_group, idx_node, limit: int, rows=None) -> dict:
     import h5py
 
     enc = _encoding_type(node_or_group)
@@ -537,9 +728,9 @@ def _preview_column_h5(name: str, node_or_group, idx_node, limit: int) -> dict:
 
     if isinstance(node_or_group, h5py.Group) and enc == "categorical":
         cats_ds, codes_ds = node_or_group["categories"], node_or_group["codes"]
-        n_total = int(codes_ds.shape[0])
+        n_total = _n_first(codes_ds, rows)
         rn = min(int(limit), MAX_PREVIEW_ROWS, n_total)
-        codes = codes_ds[:rn].tolist()
+        codes = _rows_slice(codes_ds, rows, 0, rn).tolist()
         cardinality = int(cats_ds.shape[0])
         # Decode only the categories these rows use — never the whole
         # categories array, which for an ID-like categorical column can be as
@@ -551,10 +742,10 @@ def _preview_column_h5(name: str, node_or_group, idx_node, limit: int) -> dict:
 
     elif isinstance(node_or_group, h5py.Group) and enc in _NULLABLE_ENCODINGS:
         values_ds, mask_ds = node_or_group["values"], node_or_group["mask"]
-        n_total = int(values_ds.shape[0])
+        n_total = _n_first(values_ds, rows)
         rn = min(int(limit), MAX_PREVIEW_ROWS, n_total)
-        raw = values_ds[:rn].tolist()
-        mask = mask_ds[:rn].tolist()
+        raw = _rows_slice(values_ds, rows, 0, rn).tolist()
+        mask = _rows_slice(mask_ds, rows, 0, rn).tolist()
         kind = values_ds.dtype.kind
         if _is_string_kind(values_ds.dtype):
             head = [None if m else _h5_decode(v) for v, m in zip(raw, mask)]
@@ -570,9 +761,9 @@ def _preview_column_h5(name: str, node_or_group, idx_node, limit: int) -> dict:
 
     else:
         node = node_or_group
-        n_total = int(node.shape[0])
+        n_total = _n_first(node, rows)
         rn = min(int(limit), MAX_PREVIEW_ROWS, n_total)
-        raw = node[:rn]
+        raw = _rows_slice(node, rows, 0, rn)
         kind = node.dtype.kind
         if _is_string_kind(node.dtype):
             head = [_h5_decode(v) for v in raw.tolist()]
@@ -592,15 +783,18 @@ def _preview_column_h5(name: str, node_or_group, idx_node, limit: int) -> dict:
         "kind": "column", "name": name, "dtype": dtype_label,
         "is_categorical_like": is_cat, "is_numeric": is_numeric, "nullable": nullable,
         "n_total": n_total, "head": head,
-        "head_row_labels": _bounded_labels(idx_node, len(head)),
+        "head_row_labels": _bounded_labels(idx_node, len(head), rows),
     }
-    if cardinality is not None:
+    # The categories a column defines, which the panel shows as its distinct
+    # values: for one section of a shared file they are the file's, so the
+    # section's own count is left to its statistics.
+    if cardinality is not None and rows is None:
         out["cardinality"] = cardinality
     return out
 
 
 def get_preview(h5ad_path: str, category: str, key: Optional[str] = None,
-                 limit: int = 10) -> dict:
+                 limit: int = 10, rows=None) -> dict:
     """category in {"X","obs","var","obsm","layers","uns"} — varm/obsp/varp
     raise ValueError (not offered). Unknown key -> KeyError.
     `limit` is clamped server-side regardless of what the client sent.
@@ -622,27 +816,28 @@ def get_preview(h5ad_path: str, category: str, key: Optional[str] = None,
             if node is None:
                 raise KeyError("no X in this AnnData")
             return _preview_matrixlike_bounded(
-                node, _get_index_node(f, "obs"), _get_index_node(f, "var"), limit)
+                node, _get_index_node(f, "obs"), _get_index_node(f, "var"), limit, rows)
 
         if category in ("obs", "var"):
             grp = f.get(category)
             idx_key = _index_key(grp) if grp is not None else "_index"
             if grp is None or not key or key == idx_key or key not in grp:
                 raise KeyError(f"unknown {category} column {key!r}")
-            return _preview_column_h5(key, grp[key], grp.get(idx_key), limit)
+            return _preview_column_h5(key, grp[key], grp.get(idx_key), limit,
+                                      rows if category == "obs" else None)
 
         if category == "obsm":
             grp = f.get("obsm")
             if grp is None or not key or key not in grp:
                 raise KeyError(f"unknown obsm key {key!r}")
-            return _preview_obsm_bounded(grp[key], _get_index_node(f, "obs"), limit)
+            return _preview_obsm_bounded(grp[key], _get_index_node(f, "obs"), limit, rows)
 
         if category == "layers":
             grp = f.get("layers")
             if grp is None or not key or key not in grp:
                 raise KeyError(f"unknown layer {key!r}")
             return _preview_matrixlike_bounded(
-                grp[key], _get_index_node(f, "obs"), _get_index_node(f, "var"), limit)
+                grp[key], _get_index_node(f, "obs"), _get_index_node(f, "var"), limit, rows)
 
         # category == "uns" (only remaining allowlisted value)
         grp = f.get("uns")
@@ -780,14 +975,14 @@ def get_wizard_preview(h5ad_path: str, category: str, key: Optional[str] = None,
 # the explorer, a preview, or a dataset switch. Every scan below is chunked
 # with running aggregates — see module docstring for the memory contract.
 # =============================================================================
-def _stats_numeric_column_h5(node) -> dict:
-    n = int(node.shape[0])
+def _stats_numeric_column_h5(node, rows=None) -> dict:
+    n = _n_first(node, rows)
     n_missing = 0
     n_valid = 0
     mn = mx = None
     total = 0.0
     for start in range(0, n, STATS_CHUNK_ELEMENTS):
-        chunk = np.asarray(node[start:start + STATS_CHUNK_ELEMENTS], dtype=np.float64)
+        chunk = np.asarray(_rows_slice(node, rows, start, start + STATS_CHUNK_ELEMENTS), dtype=np.float64)
         finite = np.isfinite(chunk)
         n_missing += int((~finite).sum())
         vals = chunk[finite]
@@ -801,16 +996,16 @@ def _stats_numeric_column_h5(node) -> dict:
             "min": mn, "max": mx, "mean": (total / n_valid) if n_valid else None}
 
 
-def _stats_nullable_numeric_h5(values_ds, mask_ds) -> dict:
-    n = int(values_ds.shape[0])
+def _stats_nullable_numeric_h5(values_ds, mask_ds, rows=None) -> dict:
+    n = _n_first(values_ds, rows)
     n_missing = 0
     n_valid = 0
     mn = mx = None
     total = 0.0
     for start in range(0, n, STATS_CHUNK_ELEMENTS):
         end = start + STATS_CHUNK_ELEMENTS
-        vals = np.asarray(values_ds[start:end], dtype=np.float64)
-        mask = np.asarray(mask_ds[start:end], dtype=bool)     # True = missing
+        vals = np.asarray(_rows_slice(values_ds, rows, start, end), dtype=np.float64)
+        mask = np.asarray(_rows_slice(mask_ds, rows, start, end), dtype=bool)     # True = missing
         n_missing += int(mask.sum())
         present = vals[~mask]
         if present.size:
@@ -823,11 +1018,11 @@ def _stats_nullable_numeric_h5(values_ds, mask_ds) -> dict:
             "min": mn, "max": mx, "mean": (total / n_valid) if n_valid else None}
 
 
-def _stats_bool_column_h5(node) -> dict:
-    n = int(node.shape[0])
+def _stats_bool_column_h5(node, rows=None) -> dict:
+    n = _n_first(node, rows)
     counts = np.zeros(2, dtype=np.int64)
     for start in range(0, n, STATS_CHUNK_ELEMENTS):
-        chunk = np.asarray(node[start:start + STATS_CHUNK_ELEMENTS], dtype=bool)
+        chunk = np.asarray(_rows_slice(node, rows, start, start + STATS_CHUNK_ELEMENTS), dtype=bool)
         counts[1] += int(chunk.sum())
         counts[0] += chunk.size - int(chunk.sum())
     top = sorted([["false", int(counts[0])], ["true", int(counts[1])]], key=lambda kv: -kv[1])
@@ -836,14 +1031,14 @@ def _stats_bool_column_h5(node) -> dict:
             "n_distinct": int((counts > 0).sum()), "top_values": top}
 
 
-def _stats_nullable_bool_h5(values_ds, mask_ds) -> dict:
-    n = int(values_ds.shape[0])
+def _stats_nullable_bool_h5(values_ds, mask_ds, rows=None) -> dict:
+    n = _n_first(values_ds, rows)
     counts = np.zeros(2, dtype=np.int64)
     n_missing = 0
     for start in range(0, n, STATS_CHUNK_ELEMENTS):
         end = start + STATS_CHUNK_ELEMENTS
-        vals = np.asarray(values_ds[start:end], dtype=bool)
-        mask = np.asarray(mask_ds[start:end], dtype=bool)
+        vals = np.asarray(_rows_slice(values_ds, rows, start, end), dtype=bool)
+        mask = np.asarray(_rows_slice(mask_ds, rows, start, end), dtype=bool)
         n_missing += int(mask.sum())
         present = vals[~mask]
         counts[1] += int(present.sum())
@@ -854,16 +1049,16 @@ def _stats_nullable_bool_h5(values_ds, mask_ds) -> dict:
             "n_distinct": int((counts > 0).sum()), "top_values": top}
 
 
-def _stats_categorical_h5(cats_ds, codes_ds) -> dict:
+def _stats_categorical_h5(cats_ds, codes_ds, rows=None) -> dict:
     """Per-code counts via chunked `np.bincount` — accumulates one
     n_categories-length int array (bounded by cardinality, not row count),
     never the decoded per-cell label column."""
     n_cats = int(cats_ds.shape[0])
-    n = int(codes_ds.shape[0])
+    n = _n_first(codes_ds, rows)
     counts = np.zeros(max(n_cats, 1), dtype=np.int64)
     n_missing = 0
     for start in range(0, n, STATS_CHUNK_ELEMENTS):
-        codes = np.asarray(codes_ds[start:start + STATS_CHUNK_ELEMENTS])
+        codes = _rows_slice(codes_ds, rows, start, start + STATS_CHUNK_ELEMENTS)
         neg = codes < 0
         n_missing += int(neg.sum())
         valid = codes[~neg]
@@ -876,15 +1071,15 @@ def _stats_categorical_h5(cats_ds, codes_ds) -> dict:
             "n_distinct": int((counts > 0).sum()), "top_values": top_values}
 
 
-def _stats_text_column_h5(node) -> dict:
+def _stats_text_column_h5(node, rows=None) -> dict:
     """Free-text/object column with no categorical encoding — a chunked
     `Counter` (one dataset chunk resident at a time; the counter itself
     scales with DISTINCT values, which is what "n_distinct" asks for)."""
-    n = int(node.shape[0])
+    n = _n_first(node, rows)
     counter: Counter = Counter()
     n_missing = 0
     for start in range(0, n, STATS_CHUNK_ELEMENTS):
-        raw = node[start:start + STATS_CHUNK_ELEMENTS]
+        raw = _rows_slice(node, rows, start, start + STATS_CHUNK_ELEMENTS)
         for v in raw.tolist():
             s = _h5_decode(v)
             if s is None or (isinstance(s, float) and not np.isfinite(s)):
@@ -896,14 +1091,14 @@ def _stats_text_column_h5(node) -> dict:
             "top_values": [[k, c] for k, c in counter.most_common(STATS_TOP_N)]}
 
 
-def _stats_text_column_nullable_h5(values_ds, mask_ds) -> dict:
-    n = int(values_ds.shape[0])
+def _stats_text_column_nullable_h5(values_ds, mask_ds, rows=None) -> dict:
+    n = _n_first(values_ds, rows)
     counter: Counter = Counter()
     n_missing = 0
     for start in range(0, n, STATS_CHUNK_ELEMENTS):
         end = start + STATS_CHUNK_ELEMENTS
-        vals = values_ds[start:end].tolist()
-        mask = mask_ds[start:end].tolist()
+        vals = _rows_slice(values_ds, rows, start, end).tolist()
+        mask = _rows_slice(mask_ds, rows, start, end).tolist()
         for v, m in zip(vals, mask):
             if m:
                 n_missing += 1
@@ -914,7 +1109,7 @@ def _stats_text_column_nullable_h5(values_ds, mask_ds) -> dict:
             "top_values": [[k, c] for k, c in counter.most_common(STATS_TOP_N)]}
 
 
-def _stats_dense_matrix_h5(node) -> dict:
+def _stats_dense_matrix_h5(node, rows=None) -> dict:
     """NaN/±Inf-aware like _stats_numeric_column_h5 — a dense obsm/layers
     entry can genuinely be partial (e.g. a UMAP that only covers a subset
     of cells, the same case introspect.py's _describe_obsm docstring notes
@@ -924,14 +1119,14 @@ def _stats_dense_matrix_h5(node) -> dict:
     nonzero MEASUREMENT) nor the mean's denominator (unlike a sparse
     matrix's structural zero, which is a genuine value, NaN represents a
     genuinely MISSING one)."""
-    n_rows, n_cols = node.shape
+    n_rows, n_cols = _n_first(node, rows), node.shape[1]
     total_cells = int(n_rows) * int(n_cols)
     nnz = 0
     n_finite = 0
     mn = mx = None
     total = 0.0
     for start in range(0, n_rows, STATS_CHUNK_ROWS):
-        chunk = np.asarray(node[start:start + STATS_CHUNK_ROWS], dtype=np.float64)
+        chunk = np.asarray(_rows_slice(node, rows, start, start + STATS_CHUNK_ROWS), dtype=np.float64)
         if chunk.size:
             finite = np.isfinite(chunk)
             vals = chunk[finite]
@@ -950,19 +1145,46 @@ def _stats_dense_matrix_h5(node) -> dict:
     }
 
 
-def _stats_sparse_matrix_h5(group, sparse_format: str) -> dict:
-    """Chunks straight over `data` (already just the stored nonzeros, so its
-    size is bounded by nnz, not shape[0]×shape[1]) — a matrix that is mostly
-    zero costs proportionally little to scan this way."""
-    shape = [int(v) for v in group.attrs.get("shape", [])]
-    n_rows, n_cols = shape
-    total_cells = int(n_rows) * int(n_cols)
+def _sparse_value_chunks(group, sparse_format: str, rows=None):
+    """The stored values of a sparse matrix in bounded chunks: all of them, or
+    those of the subset `rows`."""
     data_ds = group["data"]
     nnz = int(data_ds.shape[0])
+    if rows is None:
+        for start in range(0, nnz, STATS_CHUNK_ELEMENTS):
+            yield data_ds[start:start + STATS_CHUNK_ELEMENTS]
+        return
+    if sparse_format == "csr":
+        yield from _csr_row_windows(group, rows, STATS_CHUNK_ROWS)
+        return
+    keep = np.zeros(int(rows[-1]) + 1, dtype=bool)
+    keep[rows] = True
+    idx_ds = group["indices"]
+    for start in range(0, nnz, STATS_CHUNK_ELEMENTS):
+        idx = np.asarray(idx_ds[start:start + STATS_CHUNK_ELEMENTS], dtype=np.int64)
+        hit = idx < keep.size
+        hit[hit] = keep[idx[hit]]
+        yield np.asarray(data_ds[start:start + STATS_CHUNK_ELEMENTS])[hit]
+
+
+def _stats_sparse_matrix_h5(group, sparse_format: str, rows=None) -> dict:
+    """Chunks straight over `data` (already just the stored nonzeros, so its
+    size is bounded by nnz, not shape[0]×shape[1]) — a matrix that is mostly
+    zero costs proportionally little to scan this way. Of the subset `rows`
+    when given: a CSR's windows of consecutive rows that hold one of them, a
+    CSC's values whose row is one of them."""
+    shape = [int(v) for v in group.attrs.get("shape", [])]
+    n_rows, n_cols = shape
+    if rows is not None:
+        n_rows = int(rows.size)
+    total_cells = int(n_rows) * int(n_cols)
+    data_ds = group["data"]
+    nnz = 0
     mn = mx = None
     total = 0.0
-    for start in range(0, nnz, STATS_CHUNK_ELEMENTS):
-        chunk = np.asarray(data_ds[start:start + STATS_CHUNK_ELEMENTS], dtype=np.float64)
+    for chunk in _sparse_value_chunks(group, sparse_format, rows):
+        chunk = np.asarray(chunk, dtype=np.float64)
+        nnz += int(chunk.size)
         if chunk.size:
             # Sparse storage means every element here is a genuine stored
             # value (never a filler for a missing cell), but guard against a
@@ -988,45 +1210,46 @@ def _stats_sparse_matrix_h5(group, sparse_format: str) -> dict:
     }
 
 
-def _stats_matrixlike_h5(node) -> dict:
+def _stats_matrixlike_h5(node, rows=None) -> dict:
     import h5py
 
     enc = _encoding_type(node)
     if isinstance(node, h5py.Group) and enc in _SPARSE_ENCODINGS:
-        return _stats_sparse_matrix_h5(node, enc.replace("_matrix", ""))
+        return _stats_sparse_matrix_h5(node, enc.replace("_matrix", ""), rows)
     if getattr(node, "ndim", 2) != 2:
         raise ValueError("statistics are only available for 2-D matrices")
-    return _stats_dense_matrix_h5(node)
+    return _stats_dense_matrix_h5(node, rows)
 
 
-def _stats_column_h5(node_or_group) -> dict:
+def _stats_column_h5(node_or_group, rows=None) -> dict:
     import h5py
 
     enc = _encoding_type(node_or_group)
     if isinstance(node_or_group, h5py.Group) and enc == "categorical":
-        return _stats_categorical_h5(node_or_group["categories"], node_or_group["codes"])
+        return _stats_categorical_h5(node_or_group["categories"], node_or_group["codes"], rows)
     if isinstance(node_or_group, h5py.Group) and enc in _NULLABLE_ENCODINGS:
         values_ds, mask_ds = node_or_group["values"], node_or_group["mask"]
         kind = values_ds.dtype.kind
         if kind in "iuf":
-            return _stats_nullable_numeric_h5(values_ds, mask_ds)
+            return _stats_nullable_numeric_h5(values_ds, mask_ds, rows)
         if kind == "b":
-            return _stats_nullable_bool_h5(values_ds, mask_ds)
-        return _stats_text_column_nullable_h5(values_ds, mask_ds)
+            return _stats_nullable_bool_h5(values_ds, mask_ds, rows)
+        return _stats_text_column_nullable_h5(values_ds, mask_ds, rows)
     node = node_or_group
     kind = node.dtype.kind
     if kind == "b":
-        return _stats_bool_column_h5(node)
+        return _stats_bool_column_h5(node, rows)
     if kind in "iuf":
-        return _stats_numeric_column_h5(node)
-    return _stats_text_column_h5(node)
+        return _stats_numeric_column_h5(node, rows)
+    return _stats_text_column_h5(node, rows)
 
 
-def get_stats(h5ad_path: str, category: str, key: Optional[str] = None) -> dict:
+def get_stats(h5ad_path: str, category: str, key: Optional[str] = None, rows=None) -> dict:
     """Exact, chunked statistics for ONE field the user explicitly asked
     for. `category` in {"X","obs","var","obsm","layers"} (ValueError
     otherwise); unknown `key` -> KeyError. Never reads any field besides the
-    one requested."""
+    one requested. Of one section's rows when `rows` is given (var: every
+    gene, whatever the rows)."""
     if category not in _STATS_CATEGORIES:
         raise ValueError(f"statistics not available for category {category!r}")
 
@@ -1037,17 +1260,17 @@ def get_stats(h5ad_path: str, category: str, key: Optional[str] = None) -> dict:
             node = f.get("X")
             if node is None:
                 raise KeyError("no X in this AnnData")
-            return _stats_matrixlike_h5(node)
+            return _stats_matrixlike_h5(node, rows)
 
         if category in ("obs", "var"):
             grp = f.get(category)
             idx_key = _index_key(grp) if grp is not None else "_index"
             if grp is None or not key or key == idx_key or key not in grp:
                 raise KeyError(f"unknown {category} column {key!r}")
-            return _stats_column_h5(grp[key])
+            return _stats_column_h5(grp[key], rows if category == "obs" else None)
 
         # obsm | layers
         grp = f.get(category)
         if grp is None or not key or key not in grp:
             raise KeyError(f"unknown {category} key {key!r}")
-        return _stats_matrixlike_h5(grp[key])
+        return _stats_matrixlike_h5(grp[key], rows)

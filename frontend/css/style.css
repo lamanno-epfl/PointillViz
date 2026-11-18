@@ -3322,6 +3322,11 @@ body.theme-light .adm-card {
    columns, sits above the diagram/detail row) rather than above it. */
 .adm-card-head { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 2px; margin-bottom: 4px; }
 .adm-card-sub { font-family: var(--font-mono); font-size: var(--fs-11); letter-spacing: var(--tracking-cap); color: var(--text-muted); }
+/* An atlas: whose source .h5ad the panel shows, beside the title. */
+.adm-card-title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.adm-section-pick { display: inline-flex; align-items: center; gap: 8px; font-family: var(--font-mono); font-size: var(--fs-11); letter-spacing: var(--tracking-cap); color: var(--text-muted); text-transform: uppercase; }
+.adm-section-pick[hidden] { display: none; }
+.adm-section-pick select { min-width: 12rem; max-width: 22rem; text-transform: none; }
 .adm-unavailable { font-family: var(--font-mono); font-size: var(--fs-12); color: var(--text-muted); margin: 0 0 10px; }
 .adm-unavailable code { color: var(--text-secondary); word-break: break-all; }
 .adm-diagram { width: 100%; height: auto; }

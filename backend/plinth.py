@@ -80,7 +80,7 @@ from backend.thumbnail import (
 
 # Bump when the output of any builder below changes: every stored sidecar then
 # reads back as stale and is rebuilt on its next request.
-GENERATOR_VERSION = 2
+GENERATOR_VERSION = 3
 
 ASSET_DIR = "plinth"
 SIDECAR = "plinth.json"
@@ -101,6 +101,8 @@ NN_TAPS = 60_000_000           # distances one spacing measurement may cost
 NN_BLOCK = 4_000_000           # distances held in memory at once while measuring
 MARK_MAX_SPAN = 1 / 12         # a disc's radius, at most this share of the long side
 MARK_TAPS = 120_000_000        # kernel taps one decal's discs may cost
+SPLAT_PER_SPACING = 1.8        # atlas slide: a splat's radius per nearest-neighbour distance
+SPLAT_MAX_PX = 6.0             # atlas slide: a splat's radius, at most (px)
 
 SCALE_BAR_CHOICES = [(100, "100 µm"), (200, "200 µm"), (500, "500 µm"),
                      (1000, "1 mm"), (2000, "2 mm"), (5000, "5 mm"),
@@ -809,6 +811,14 @@ def _build_atlas(ddir: str, meta: dict, out: str, progress) -> dict:
         n_drawn += int(x.shape[0])
         floor = 0.95 if x.shape[0] > 20_000 else 1.4
         fr, px, py, mark = _lay_out(meta, x, y, xr, yr, cell - 2 * gutter, 0.0, floor)
+        spacing = _nn_spacing(px, py) if mark["shape"] != "disc" else None
+        if spacing:
+            # Too close together to resolve at this size: splats as wide as the
+            # drawn cells' spacing asks, so they merge into tissue as densely as
+            # a single section's decal does, however small the sheet cell and
+            # however few of the section's cells are drawn.
+            mark = {**mark, "radius_px": float(max(floor, min(SPLAT_PER_SPACING * spacing, SPLAT_MAX_PX))),
+                    "from": "the drawn cells' spacing: closer together than the slide resolves"}
         c, r = i % cols, i // cols
         ox = c * cell + gutter + (cell - 2 * gutter - fr["width"]) // 2
         oy = r * cell + gutter + (cell - 2 * gutter - fr["height"]) // 2
@@ -842,7 +852,9 @@ def _build_atlas(ddir: str, meta: dict, out: str, progress) -> dict:
                        "shard, a uniform sample (backend/atlas.py) — each drawn to fill an "
                        "identical sheet cell at its own scale; palette = meta.cell_type_colors. "
                        "A section whose cells the sheet resolves is stamped as discs of "
-                       "their own radius (cells[].mark), the rest splatted. "
+                       "their own radius (cells[].mark), the rest splatted with a radius "
+                       f"of {SPLAT_PER_SPACING} times the drawn cells' median nearest-"
+                       "neighbour distance, so they merge into tissue at any sheet cell size. "
                        "Relative section size is therefore not preserved on the sheet; "
                        "cells[].w/h carry each section's real extent."),
         },

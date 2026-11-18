@@ -97,7 +97,9 @@ backend/plinth.py                 GET /api/datasets/<name>/plinth
                                      palette) + coverage, 2048 px
     shadow-{soft,crisp}.png      2D: baked from the coverage
     points.bin + footprint.png   3D: ≤80k u16 records (x, y, z, type)
-    tray-{color,alpha}.png       atlas: one identical cell per section
+    tray-{color,alpha}.png       atlas: one identical cell per section; a section
+                                 too dense to resolve is splatted at 1.8× its
+                                 drawn cells' spacing, as dense as a 2D decal
         │
 frontend/js/plinthAssets.js   polls the route, recombines colour + coverage on
         │                     a canvas, shares textures by reference count

@@ -48,6 +48,8 @@ pixi install
 pixi run serve                                 # the viewer, on http://localhost:8090
 ```
 
+Or, with the repository cloned or downloaded as a ZIP, install it without typing commands from **[installers/](installers/)**: `PointillViz-Installer.dmg` on a Mac, `bash installers/install.sh` on Linux. Both add a PointillViz app that starts it.
+
 Windows, `wget` instead of `curl`, the AI assistant and running without pixi: see the **[installation guide](https://docs.pointillviz.com/installation/)**.
 
 ## Tutorials

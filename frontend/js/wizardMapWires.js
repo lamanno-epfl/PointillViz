@@ -5,10 +5,11 @@
 // header, strip and action bar stay. The tiles are only hidden from view: every native control still
 // lives in them, or in their sheets, and stays the only truth.
 //
-//   The switch    Tiles | Wires on the strip, remembered in localStorage (pv-wizard-map-view)
+//   The switch    Tiles | Wires on the strip (PB.viewSwitch): one remembered choice with the
+//                 atlas import's (PB.savedView), followed here when it changes there
 //   Patching      click a port then a port, drag between them, or the keyboard: Enter on a
-//                 port, arrows, Enter. Each is one write to the native control, with a real
-//                 change event; the board then redraws from what the model says.
+//                 port, arrows, Enter (PB.patchbay). Each is one write to the native control,
+//                 with a real change event; the board then redraws from what the model says.
 //   Sinks         the ways an entry can be patched, read from the controls' real options, so
 //                 a patch can never produce what a control could not hold
 //   Unpatching    click a wire, or the two ends again
@@ -18,8 +19,6 @@
 //   PB.routes     the current assignments, for Step 3, in either view
 const WIZ_MAP_WIRES = (() => {
   "use strict";
-
-  const STORE_KEY = "pv-wizard-map-view";
 
   // ==========================================================================
   // Destinations, in the order of the file's containers, so wires run parallel.
@@ -67,13 +66,10 @@ const WIZ_MAP_WIRES = (() => {
     model: null,
     intro: null,       // the file the rows were built for
     board: null,
+    bay: null,         // the patching on the board (PB.patchbay)
     rows: new Map(),   // path -> row element
     groups: new Map(), // view key -> group element
     unfolded: new Set(),
-    armed: null,       // { kind: "src"|"dst", path|key, port, keyboard }
-    press: null,       // a pointer held down on a port
-    ghost: null,       // the rubber band while patching
-    pt: { clientX: 0, clientY: 0 },
     drawIn: true,      // the next set of wires draws itself in
     previewHome: null, // where the preview card lives when it is not under a row
   };
@@ -395,7 +391,6 @@ const WIZ_MAP_WIRES = (() => {
     }
     return out;
   }
-  const sinkOf = (r, dst) => sinks(r).find((s) => s.dst === dst) || null;
 
   // ==========================================================================
   // What a destination row says
@@ -543,51 +538,24 @@ const WIZ_MAP_WIRES = (() => {
 
   function buildSwitch() {
     const end = document.querySelector("#wstep-map .bn2-strip .bn-tile-end");
-    if (!end || $id("wiz-view-seg")) return;
-    const seg = elem("div", "bn-seg wiz-view-seg");
-    seg.id = "wiz-view-seg";
-    seg.setAttribute("role", "radiogroup");
-    seg.setAttribute("aria-label", "View of the mapping");
-    for (const [v, label, ic] of [["tiles", "Tiles", "dashboard"], ["wires", "Wires", "conversion_path"]]) {
-      const b = elem("button", "bn-seg-opt");
-      b.type = "button";
-      b.setAttribute("role", "radio");
-      b.dataset.mapView = v;
-      b.append(iconEl(ic), label);
-      seg.append(b);
-    }
-    seg.addEventListener("click", (e) => {
-      const b = e.target.closest(".bn-seg-opt");
-      if (b) setView(b.dataset.mapView);
-    });
-    seg.addEventListener("keydown", (e) => {
-      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-      e.preventDefault();
-      const next = isOn() ? "tiles" : "wires";
-      setView(next);
-      seg.querySelector(`[data-map-view="${next}"]`).focus();
-    });
+    const P = PBX();
+    if (!end || !P || $id("wiz-view-seg")) return;
+    const seg = P.viewSwitch({ id: "wiz-view-seg", get: () => S.view, set: setView });
     // Last on the strip: "Your file" leaves in Wires, and the switch must not move under the pointer.
     end.append(seg);
-    syncSwitch();
   }
 
   function syncSwitch() {
     const seg = $id("wiz-view-seg");
-    if (!seg) return;
-    for (const b of seg.querySelectorAll(".bn-seg-opt")) {
-      const on = b.dataset.mapView === S.view;
-      b.setAttribute("aria-checked", String(on));
-      b.tabIndex = on ? 0 : -1;
-    }
+    if (seg && seg.sync) seg.sync();
   }
 
   // ==========================================================================
   // The view
   // ==========================================================================
-  function readSaved() {
-    try { return localStorage.getItem(STORE_KEY) === "wires" ? "wires" : "tiles"; } catch { return "tiles"; }
-  }
+  // The choice the atlas import shares: Tiles until Wires is picked.
+  const readSaved = () => { const P = PBX(); return P ? P.savedView() : "tiles"; };
+  const disarm = () => { if (S.bay) S.bay.disarm(); };
 
   function setView(v) {
     const next = v === "wires" ? "wires" : "tiles";
@@ -596,8 +564,9 @@ const WIZ_MAP_WIRES = (() => {
     const B = bench();
     if (B && B.pop.isOpen()) B.pop.close("view");
     if (details() && details().openId) details().close();
-    try { localStorage.setItem(STORE_KEY, next); } catch { /* the choice lasts this session only */ }
     apply(next, true);
+    const P = PBX();
+    if (P) P.saveView(next);
   }
 
   function apply(next, animate) {
@@ -906,315 +875,63 @@ const WIZ_MAP_WIRES = (() => {
     return out;
   }
 
+  // The board, and patching on it (PB.patchbay): the rows, their sinks and what a
+  // destination opens are this view's.
   function ensureBoard() {
     const P = PBX(), h = host();
     if (S.board || !P || !h || typeof ResizeObserver === "undefined") return S.board;
-    S.board = P.board(h, { interactive: true, onWireClick });
-    // While a port is armed it stays lit. With a rubber band in hand nothing else lights up, so
-    // the band stays the brightest thing on the board; from the keyboard, the port in focus does.
-    const orig = S.board.highlight.bind(S.board);
-    S.board.highlight = (t) => orig(S.armed && S.ghost ? S.armed.port : (t || restingLight()));
-    const svg = S.board.svg;
-    svg.addEventListener("pointermove", (e) => {
-      if (S.armed || !e.target.classList || !e.target.classList.contains("pb-wire-hit")) return;
-      if (e.target.parentElement.classList.contains("is-fixed")) { wireMark(null); return; }
-      wireMark(e);
+    S.bay = P.patchbay(h, {
+      srcRows: () => allRows().map((r) => [r.path, srcEl(r.path)]).filter((x) => x[1]),
+      dstRows: () => DST.map((d) => [d.key, dstEl(d.key)]).filter((x) => x[1]),
+      sinks: (path) => { const r = rowByPath(path); return r ? sinks(r) : []; },
+      open: openDst,
+      armed: offer,
+      disarmed: unoffer,
+      live: () => isOn() && !(PBX() && PBX().step() !== "map") && !(details() && details().openId),
+      click: onClick,
     });
-    svg.addEventListener("pointerout", () => wireMark(null));
+    S.board = S.bay.board;
     return S.board;
   }
-
-  function restingLight() {
-    return S.armed ? S.armed.port : null;
-  }
-  const relight = () => { if (S.board) S.board.highlight(S.board._hoverRow || null); };
 
   function syncWires(ctx) {
     const b = ensureBoard();
     if (!b) return;
-    const list = ctx.wires.map((w) => Object.assign({ animate: true }, w));
-    if (S.ghost) list.push({ id: "__ghost", from: S.ghost.from, to: S.ghost.to, state: "live" });
-    b.sync(list, { animate: true, stagger: S.drawIn ? 24 : 0 });
+    S.bay.sync(ctx.wires.map((w) => Object.assign({ animate: true }, w)), { animate: true, stagger: S.drawIn ? 24 : 0 });
     S.drawIn = false;
-    for (const w of b.wires()) {
-      if (!w.data) continue;
-      const r = rowByPath(w.data.path), sink = r && sinkOf(r, w.data.dst);
-      w.g.classList.toggle("is-fixed", !(sink && sink.clear));
-    }
-    relight();
   }
 
-  // The small x that says a click on this wire takes it out.
-  function wireMark(e) {
-    const h = host();
-    let m = $id("wires-x");
-    if (!e) { if (m) m.hidden = true; return; }
-    if (!m) {
-      m = elem("span", "wires-x");
-      m.id = "wires-x";
-      m.setAttribute("aria-hidden", "true");
-      m.append(iconEl("close"));
-      h.append(m);
-    }
-    const b = h.getBoundingClientRect();
-    m.hidden = false;
-    m.style.left = `${e.clientX - b.left}px`;
-    m.style.top = `${e.clientY - b.top}px`;
-  }
-
-  function onWireClick(w) {
-    if (S.armed || !w.data) return;
-    const r = rowByPath(w.data.path);
-    const s = r && sinkOf(r, w.data.dst);
-    wireMark(null);
-    if (s && s.clear) s.clear();
-    else openDst(w.data.dst);       // a locked field: its wire leads to its settings
-  }
-
-  // ==========================================================================
-  // Patching: a state, then one write
-  // ==========================================================================
-  function endOf(el) {
-    const src = el.closest(".pb-src[data-path]");
-    if (src) return { kind: "src", path: src.dataset.path };
-    const dst = el.closest(".pb-dst[data-dst]");
-    if (dst) return { kind: "dst", key: dst.dataset.dst };
-    return null;
-  }
-
-  function arm(end, port, opts) {
-    disarm();
-    const h = host();
-    S.armed = Object.assign({}, end, { port, keyboard: !!(opts && opts.keyboard) });
-    port.classList.add("is-armed");
-    port.setAttribute("aria-pressed", "true");
-    h.classList.add("is-patching");
-    const mark = (rowEl, s) => {
-      const on = !!s && s.on();
-      rowEl.classList.toggle("is-target", !!s && !on);
-      rowEl.classList.toggle("is-unplug", !!s && on && !!s.clear);
-      rowEl.classList.toggle("is-off", !s || (on && !s.clear));
-      const p = rowEl.port;
-      if (p) {
-        p.classList.toggle("is-target", !!s && !on);
-        p.classList.toggle("is-unplug", !!s && on && !!s.clear);
-        p.classList.toggle("is-off", !s || (on && !s.clear));
-        if (!s) p.tabIndex = -1;
-      }
-    };
-    let first = null;
+  // While a patch is in hand: a second port under its parent shows where the patch could
+  // plug in, and a valid source folded under "+24" shows for as long as the patch lasts.
+  function offer(end, marked) {
     if (end.kind === "src") {
-      const r = rowByPath(end.path);
-      const ss = r ? sinks(r) : [];
       for (const d of DST) {
+        if (!d.parent) continue;
         const el = dstEl(d.key);
-        if (!el) continue;
-        const s = ss.find((x) => x.dst === d.key) || null;
-        mark(el, s);
-        if (d.parent) { el.classList.toggle("is-offered", !!s); subShow(el); }
-        if (s && !first) first = el.port;
+        if (el) { el.classList.toggle("is-offered", !!marked.get(d.key)); subShow(el); }
       }
-      for (const [path, row] of S.rows) {
-        if (path === end.path) continue;
-        row.classList.add("is-off");
-        if (row.port) { row.port.classList.add("is-off"); row.port.tabIndex = -1; }
-      }
-    } else {
-      for (const r of allRows()) {
-        const el = srcEl(r.path);
-        if (!el) continue;
-        const s = sinkOf(r, end.key);
-        mark(el, s);
-        if (s && !first) first = el.port;
-        // A valid source folded under "+24" shows for as long as the patch lasts.
-        if (s && el.classList.contains("is-folded")) {
-          const g = el.closest(".pb-group");
-          if (g && !g.classList.contains("is-unfolded")) { g.classList.add("is-unfolded"); g.dataset.tempOpen = "1"; }
-        }
-      }
-      for (const d of DST) {
-        if (d.key === end.key) continue;
-        const el = dstEl(d.key);
-        if (!el) continue;
-        el.classList.add("is-off");
-        if (el.port) { el.port.classList.add("is-off"); el.port.tabIndex = -1; }
-      }
+      return;
     }
-    if (S.armed.keyboard) {
-      if (first) first.focus({ preventScroll: true });
-    } else if (S.board) {
-      const from = () => S.armed && S.armed.port;
-      const to = () => S.pt;
-      S.ghost = { from, to };
-      const w = S.board.connect(from, to, { id: "__ghost", state: "live" });
-      w.g.classList.add("is-ghost");
+    for (const [path, s] of marked) {
+      const el = srcEl(path);
+      if (!s || !el || !el.classList.contains("is-folded")) continue;
+      const g = el.closest(".pb-group");
+      if (g && !g.classList.contains("is-unfolded")) { g.classList.add("is-unfolded"); g.dataset.tempOpen = "1"; }
     }
-    relight();
   }
-
-  function disarm() {
-    const h = host();
-    if (S.ghost && S.board) {
-      const g = S.board.get("__ghost");
-      if (g) g.remove();
-    }
-    S.ghost = null;
-    if (!S.armed) return;
-    const port = S.armed.port;
-    S.armed = null;
-    port.classList.remove("is-armed");
-    port.removeAttribute("aria-pressed");
-    if (h) {
-      h.classList.remove("is-patching");
-      for (const el of h.querySelectorAll(".pb-src, .pb-dst")) {
-        el.classList.remove("is-target", "is-unplug", "is-off", "is-offered", "is-hover-target");
-        if (el.port) { el.port.classList.remove("is-target", "is-unplug", "is-off"); el.port.removeAttribute("tabindex"); }
-      }
-    }
+  function unoffer() {
     for (const d of DST) if (d.parent) { const el = dstEl(d.key); if (el) subShow(el); }
     for (const [key, g] of S.groups) {
       if (g.dataset.tempOpen !== "1") continue;
       delete g.dataset.tempOpen;
       if (!S.unfolded.has(key)) g.classList.remove("is-unfolded");
     }
-    relight();
   }
 
-  // The write: one source, one destination, on or off.
-  function connect(a, b) {
-    const src = a.kind === "src" ? a : b, dst = a.kind === "dst" ? a : b;
-    const r = rowByPath(src.path);
-    const s = r && sinkOf(r, dst.key);
-    const keyboard = S.armed && S.armed.keyboard;
-    const back = S.armed && S.armed.port;
-    disarm();
-    if (!s) return false;
-    const on = s.on();
-    if (on && !s.clear) return false;
-    if (on) s.clear();
-    else {
-      s.set();
-      const w = S.board && S.board.get(`${src.path}>${dst.key}`);
-      if (w) w.fire({ duration: 700 });
-    }
-    if (keyboard && back && back.isConnected) back.focus({ preventScroll: true });
-    return true;
-  }
-
-  function portPressed(port, opts) {
-    const end = endOf(port);
-    if (!end) return;
-    const a = S.armed;
-    if (!a) { arm(end, port, opts); return; }
-    if (a.port === port) { disarm(); return; }
-    if (end.kind !== a.kind) { connect(a, end); return; }
-    arm(end, port, opts);
-  }
-
-  function targetUnder(x, y) {
-    const el = document.elementFromPoint(x, y);
-    if (!el) return null;
-    const row = el.closest(".pb-dst[data-dst], .pb-src[data-path]");
-    if (!row || !S.armed) return null;
-    const end = endOf(row);
-    if (!end || end.kind === S.armed.kind) return null;
-    if (!row.classList.contains("is-target") && !row.classList.contains("is-unplug")) return null;
-    return { row, end };
-  }
-
-  function movePointer(e) {
-    if (!S.armed) return;
-    const hit = targetUnder(e.clientX, e.clientY);
-    const h = host();
-    for (const el of h.querySelectorAll(".is-hover-target")) if (!hit || el !== hit.row) el.classList.remove("is-hover-target");
-    if (hit) {
-      hit.row.classList.add("is-hover-target");
-      // The rubber band snaps to the port it would plug into.
-      const b = hit.row.port.getBoundingClientRect();
-      S.pt.clientX = b.left + b.width / 2;
-      S.pt.clientY = b.top + b.height / 2;
-    } else {
-      S.pt.clientX = e.clientX;
-      S.pt.clientY = e.clientY;
-    }
-    if (S.board) S.board.redraw();
-    edgeScroll(e);
-  }
-
-  // A long column scrolls by itself while a wire is dragged near its edge.
-  function edgeScroll(e) {
-    if (!S.press || !S.press.moved) return;
-    const el = document.elementFromPoint(e.clientX, e.clientY);
-    const col = el && el.closest(".pb-col-scroll");
-    if (!col) return;
-    const r = col.getBoundingClientRect(), zone = 28;
-    if (e.clientY < r.top + zone) col.scrollTop -= 8;
-    else if (e.clientY > r.bottom - zone) col.scrollTop += 8;
-  }
-
-  function onPointerDown(e) {
-    if (e.button !== 0) return;
-    const port = e.target.closest && e.target.closest("button.pb-port");
-    if (!port) return;
-    e.preventDefault();
-    if (document.activeElement !== port) port.focus({ preventScroll: true });
-    S.press = { port, x: e.clientX, y: e.clientY, moved: false };
-    S.pt.clientX = e.clientX;
-    S.pt.clientY = e.clientY;
-    window.addEventListener("pointermove", onPressMove);
-    window.addEventListener("pointerup", onPressUp);
-    window.addEventListener("pointercancel", onPressCancel);
-  }
-  function onPressMove(e) {
-    const p = S.press;
-    if (!p) return;
-    if (!p.moved && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 4) {
-      p.moved = true;
-      if (!S.armed || S.armed.port !== p.port) {
-        const end = endOf(p.port);
-        if (end) arm(end, p.port);
-      }
-    }
-    if (p.moved) movePointer(e);
-  }
-  function onPressUp(e) {
-    const p = S.press;
-    endPress();
-    if (!p) return;
-    if (!p.moved) { portPressed(p.port); return; }
-    const hit = targetUnder(e.clientX, e.clientY);
-    if (hit && S.armed) connect(S.armed, hit.end);
-    else disarm();
-  }
-  function onPressCancel() { endPress(); disarm(); }
-  function endPress() {
-    S.press = null;
-    window.removeEventListener("pointermove", onPressMove);
-    window.removeEventListener("pointerup", onPressUp);
-    window.removeEventListener("pointercancel", onPressCancel);
-  }
-
-  // Everything a click can mean on the board, in one place, ahead of the row's own.
+  // The board's own clicks, when no patch is in hand (a port, or anything while a patch is
+  // in hand, is PB.patchbay's).
   function onClick(e) {
     const t = e.target;
-    if (!t.closest) return;
-    const port = t.closest("button.pb-port");
-    if (port) {
-      e.preventDefault();
-      e.stopPropagation();
-      // detail 0: Enter or Space. A pointer already did its work on pointer up.
-      if (e.detail === 0) portPressed(port, { keyboard: true });
-      return;
-    }
-    if (S.armed) {
-      e.preventDefault();
-      e.stopPropagation();
-      const row = t.closest(".pb-dst[data-dst], .pb-src[data-path]");
-      const end = row && endOf(row);
-      if (end && end.kind !== S.armed.kind && (row.classList.contains("is-target") || row.classList.contains("is-unplug"))) connect(S.armed, end);
-      else disarm();
-      return;
-    }
     const help = t.closest(".wires-help");
     if (help) {
       e.preventDefault();
@@ -1250,35 +967,6 @@ const WIZ_MAP_WIRES = (() => {
         WIZ_ADATA_PREVIEW.open(r.path, r.preview);
       }
     }
-  }
-
-  function onKey(e) {
-    const onPort = e.target.closest && e.target.closest("button.pb-port");
-    if (S.armed && onPort && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
-      // Up and down walk the ports a patch could reach.
-      const ports = [...host().querySelectorAll("button.pb-port.is-target, button.pb-port.is-unplug")].filter((p) => p.getClientRects().length);
-      if (ports.length) {
-        e.preventDefault();
-        const i = ports.indexOf(onPort);
-        const n = (i + (e.key === "ArrowDown" ? 1 : -1) + ports.length) % ports.length;
-        ports[n].focus();
-      }
-    }
-  }
-
-  // Escape puts away a patch in hand. The picker, a "?", a sheet and a field's card are ahead of it.
-  function onDocKey(e) {
-    if (e.key !== "Escape" || !isOn() || (PBX() && PBX().step() !== "map")) return;
-    const B = bench();
-    if (B && B.pop.isOpen()) return;
-    if (typeof PARAM_HELP !== "undefined" && PARAM_HELP.isOpen()) return;
-    if (details() && details().openId) return;
-    if (S.armed) { e.stopPropagation(); e.preventDefault(); const p = S.armed.port; disarm(); p.focus({ preventScroll: true }); }
-  }
-
-  function onDocPointer(e) {
-    const t = e.target;
-    if (S.armed && S.ghost && !S.press && !(t.closest && t.closest("#wiz-board"))) disarm();
   }
 
   // ==========================================================================
@@ -1418,12 +1106,6 @@ const WIZ_MAP_WIRES = (() => {
     const h = host();
     if (S.wired || !h) return;
     S.wired = true;
-    h.addEventListener("pointerdown", onPointerDown);
-    h.addEventListener("click", onClick, true);
-    h.addEventListener("keydown", onKey, true);
-    document.addEventListener("keydown", onDocKey, true);
-    document.addEventListener("pointerdown", onDocPointer, true);
-    window.addEventListener("pointermove", (e) => { if (S.armed && !S.press) movePointer(e); });
     // A verdict from the server arrives after the change: the row's glyph follows.
     if (typeof MutationObserver === "function") {
       const mo = new MutationObserver(() => refresh());
@@ -1480,7 +1162,7 @@ const WIZ_MAP_WIRES = (() => {
     const ctx = context(model);
     renderDst(ctx);
     syncWires(ctx);
-    if (S.armed) disarm();
+    if (S.bay && S.bay.armed()) disarm();
   }
 
   // The destinations' own words changed without a model change (a table inspected, a verdict).
@@ -1498,6 +1180,8 @@ const WIZ_MAP_WIRES = (() => {
         if (step !== "map") disarm();
         else if (isOn() && S.board) S.board.redraw();
       });
+      // The atlas import's switch changed the choice: this step is in that view when it shows.
+      P.on("view", ({ view }) => { if (view !== S.view) { disarm(); apply(view, false); } });
     }
   }
 

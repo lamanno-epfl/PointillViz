@@ -178,14 +178,18 @@ the browser.
    One file split into sections starts at Shared, a folder of files at Per
    section. **Expression from** picks X or a layer; a layer of counts is
    chosen when X holds normalised values. Conversion runs as a
-   background job with a live log.
+   background job, on the **Convert** step a single file's conversion uses:
+   wires run from the file's entries to the tabs they feed, with the sections'
+   tissue at the end, the job's progress below, and a tick on each tab once the
+   atlas is written. **Back to mapping** returns to the report.
    On the **Cell types** tile, **Cell Type Hierarchy** takes up to 4 coarser annotations,
    exactly as in the wizard; the nesting is checked across *every* section, so
    one file that breaks it is named in the verdict, and a category under more
    than one parent is split by parent or has its cells dropped, as chosen there.
    **Tiles | Wires**, above the report, shows the same choices as a board, as in the
-   single-file wizard and with the same remembered choice; in Wires the import runs on the board.
-4. **Open atlas →**, or find it on the home grid.
+   single-file wizard and with the same remembered choice.
+4. **Choose view →** on the Convert step (or **Open atlas →** on the report), or find
+   it on the home grid.
 
 CLI equivalent:
 

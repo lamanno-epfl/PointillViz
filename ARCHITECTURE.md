@@ -335,6 +335,11 @@ outside the sections read), the order `agent_kit.dataset(name)` and
   sections (**Sections from**). The report has the Map step's Tiles | Wires switch and
   remembered choice: `atlasWires.js` draws the report's own controls as a board, with
   wires from `buildSchema()` and patching through `PB.patchbay`, and shows the job on it.
+  Import moves to the Convert step (`wizardStep3.js`), as an example dataset's server job
+  does: `begin()` takes the report as an introspection, the split column as the section
+  column (a folder's files as `sections`), and `/api/atlas/preview_points` (a few points
+  per section, read from the files) for the tissue; the job's poll feeds `progress()`,
+  and its result `reply()`.
 * **Sources** — `scan_directory` reads every `.h5ad` file and every SpatialData
   store of a folder as one section; a store's table is read through the `.h5ad`
   copy the regular import uses (`spatialstore.materialize`), in one table and
@@ -353,6 +358,7 @@ outside the sections read), the order `agent_kit.dataset(name)` and
 | GET  | `/api/atlas/browse?path=` | list server-side subdirectories with their section counts, and the folder's `.h5ad` files and SpatialData stores |
 | POST | `/api/atlas/scan` | `{source_dir, pattern?}` or `{source_file, split_obs?}`, each with `{table?, coordinate_system?}` for stores → harmonization report |
 | POST | `/api/atlas/build` | `{schema, workers?}` → `{job_id}` |
+| POST | `/api/atlas/preview_points` | `{schema, keys}` → `{points: {key: points preview}, sections: [points preview or null]}`: a few points of each section, for the Convert step's picture |
 | GET  | `/api/atlas/job?id=` | `{status, pct, msg, log, result, error}` |
 
 Import reads a **server-side path**, never a browser upload: any folder the

@@ -1445,7 +1445,8 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
     # the Assistant guard above, Host is not pinned to loopback.
     WIZARD_FILE_ROUTES = frozenset(("/api/introspect", "/api/introspect_batch",
                                     "/api/wizard/adata_preview", "/api/introspect_image",
-                                    "/api/introspect_mask", "/api/introspect_table"))
+                                    "/api/introspect_mask", "/api/introspect_table",
+                                    "/api/atlas/preview_points"))
 
     # The community-tool routes that run, stop and re-check an INSTALLED tool.
     # Only the viewer's own page calls them, so they take the same guard as
@@ -1711,6 +1712,8 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
                 return self._handle_atlas_scan()
             if path == "/api/atlas/build":
                 return self._handle_atlas_build()
+            if path == "/api/atlas/preview_points":
+                return self._handle_atlas_preview_points()
             if path == "/api/qc/compute":
                 return self._handle_qc_compute()
             # POST /api/examples/download and …/cancel. Their guard is
@@ -2471,6 +2474,39 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
         except (ValueError, OSError, spatialstore.StoreError) as exc:
             return self._json({"error": str(exc)}, 400)
         return self._json({"status": "ok", "report": _safe(report)})
+
+    def _handle_atlas_preview_points(self):
+        """POST /api/atlas/preview_points {schema, keys} → {points, sections}: a
+        few points of each section of an import, for the picture its Convert
+        step draws (atlas.preview_points). Files are checked as
+        /api/atlas/build checks them; a store's section has no points. A
+        picture only: anything that cannot be read leaves it out."""
+        body = self._read_json() or {}
+        schema, keys = body.get("schema"), body.get("keys")
+        if not isinstance(schema, dict) or not isinstance(keys, list):
+            return self._json({"error": "body is {schema, keys}"}, 400)
+        files = []
+        for f in schema.get("files") or []:
+            if not isinstance(f, dict) or f.get("store") or not isinstance(f.get("path"), str):
+                files.append({})
+                continue
+            split = f.get("split")
+            if split is not None and not (isinstance(split, dict)
+                                          and isinstance(split.get("obs"), str)
+                                          and isinstance(split.get("value"), str)):
+                return self._json({"error": f"{f.get('path')}: split is {{obs, value}}"}, 400)
+            try:
+                self._resolve_atlas_dir(os.path.dirname(f["path"]))
+            except Exception as exc:
+                return self._json({"error": f"{f.get('path')}: {exc}"}, 400)
+            files.append({"path": f["path"], **({"split": split} if split else {})})
+        from backend.atlas import preview_points
+        try:
+            return self._json(preview_points(
+                {"files": files, "spatial": schema.get("spatial") or {}}, keys))
+        except Exception as exc:                            # noqa: BLE001
+            sys.stderr.write(f"[atlas] preview points: {type(exc).__name__}: {exc}\n")
+            return self._json({"points": {}, "sections": [None] * len(files)})
 
     def _handle_atlas_build(self):
         """POST /api/atlas/build {schema} → {job_id}. Progress via /api/atlas/job."""

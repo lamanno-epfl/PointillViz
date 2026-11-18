@@ -1534,6 +1534,101 @@ def _build_section_inner(job: dict) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# The import's picture: a few points of each section
+# ---------------------------------------------------------------------------
+PREVIEW_POINTS_MAX = 2000         # every section together, per key
+PREVIEW_POINTS_PER_SECTION = 500  # at most, as one file's (introspect.POINT_PREVIEW_MAX)
+
+
+def preview_points(schema: dict, keys) -> dict:
+    """
+    Points of an import schema's sections (`files`, each its `split`'s rows or
+    the whole file), for the picture the Convert step draws while it runs:
+    {"points": {obsm key: {"kind": "points", "sample": [[x, y], ...],
+    "n_sampled", "n_total"}}, "sections": [preview or None, one per file]}.
+
+    Each section gives evenly spread rows, at most PREVIEW_POINTS_PER_SECTION
+    and PREVIEW_POINTS_MAX in all, read from the file as it is. The spatial
+    key's sections are laid out side by side in a grid, as the viewer lays
+    them out, and `sections` holds each one's own sample of it; other keys
+    share one space. A SpatialData store, a key that is not a 2-D array of two
+    or more columns, and a file or section that cannot be read give no points.
+    """
+    import h5py
+
+    files = list(schema.get("files") or [])
+    spatial = (schema.get("spatial") or {}).get("obsm_key") or None
+    keys = [k for k in dict.fromkeys(keys or []) if isinstance(k, str) and k]
+    per_file = {k: [None] * len(files) for k in keys}
+    n_rows = {k: [0] * len(files) for k in keys}
+    if not files or not keys:
+        return {"points": {}, "sections": [None] * len(files)}
+    per = max(1, min(PREVIEW_POINTS_PER_SECTION, PREVIEW_POINTS_MAX // len(files)))
+
+    by_path: dict = {}
+    for i, f in enumerate(files):
+        if isinstance(f, dict) and not f.get("store") and isinstance(f.get("path"), str):
+            by_path.setdefault(f["path"], []).append(i)
+    for path, members in by_path.items():
+        try:
+            fh = h5py.File(path, "r")
+        except Exception:                                   # noqa: BLE001
+            continue
+        with fh:
+            obsm = fh.get("obsm")
+            for i in members:
+                split = files[i].get("split")
+                try:
+                    rows = _section_rows(fh["obs"], split) if split else None
+                except Exception:                           # noqa: BLE001
+                    continue
+                for k in keys:
+                    ds = obsm.get(k) if obsm is not None else None
+                    if not isinstance(ds, h5py.Dataset) or ds.ndim != 2 or ds.shape[1] < 2:
+                        continue
+                    n = int(rows.size) if rows is not None else int(ds.shape[0])
+                    if not n:
+                        continue
+                    pick = np.unique(np.linspace(0, n - 1, num=min(per, n)).astype(np.int64))
+                    try:
+                        pts = np.asarray(ds[rows[pick] if rows is not None else pick],
+                                         dtype=np.float64)[:, :2]
+                    except Exception:                       # noqa: BLE001
+                        continue
+                    per_file[k][i] = pts[np.isfinite(pts).all(axis=1)]
+                    n_rows[k][i] = n
+
+    def preview(pts, n_total):
+        return {"kind": "points", "sample": pts.tolist(),
+                "n_sampled": int(len(pts)), "n_total": int(n_total)}
+
+    out = {}
+    for k in keys:
+        parts = [p for p in per_file[k] if p is not None and len(p)]
+        if not parts:
+            continue
+        if k == spatial and len(parts) > 1:
+            parts = _side_by_side(parts)
+        out[k] = preview(np.concatenate(parts), sum(n_rows[k]))
+    sections = [preview(p, n_rows[spatial][i]) if p is not None and len(p) else None
+                for i, p in enumerate(per_file.get(spatial) or [None] * len(files))]
+    return {"points": out, "sections": sections}
+
+
+def _side_by_side(parts: list) -> list:
+    """Point sets moved into a near-square grid, each from its own corner, with
+    8% of the mean section size between them (atlas.js computeLayout)."""
+    lo = [p.min(axis=0) for p in parts]
+    size = [p.max(axis=0) - q for p, q in zip(parts, lo)]
+    w = max(float(s[0]) for s in size)
+    h = max(float(s[1]) for s in size)
+    gap = 0.08 * float(np.mean([max(float(s[0]), float(s[1])) for s in size]))
+    cols = int(math.ceil(math.sqrt(len(parts))))
+    return [p - q + np.array([(i % cols) * (w + gap), (i // cols) * (h + gap)])
+            for i, (p, q) in enumerate(zip(parts, lo))]
+
+
+# ---------------------------------------------------------------------------
 # Atlas build
 # ---------------------------------------------------------------------------
 

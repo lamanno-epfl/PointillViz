@@ -20,12 +20,13 @@
 // small pictures are PB (wizardWires.js), the frame and the disc's dots BENCH
 // (wizardDesign.js). Loaded after both, before app.js.
 //
-// A conversion the server runs on its own (an example dataset's job, examples.js) draws
-// the same board from explicit inputs: begin(schema, { introspection, transcripts,
-// since }) takes the file's introspection and its transcripts table's in place of
-// WIZARD's, run({ back }) names the way back a failure offers, and progress(fraction,
-// message) shows what such a job reports while it runs. Without them every step reads
-// WIZARD, as above.
+// A conversion the server runs on its own (an example dataset's job, examples.js; an
+// atlas import, atlasImport.js) draws the same board from explicit inputs:
+// begin(schema, { introspection, transcripts, since, sections }) takes the file's
+// introspection and its transcripts table's in place of WIZARD's, and an atlas's
+// sections when they are files rather than the values of a column; run({ back }) names
+// the way back a failure offers, and progress(fraction, message) shows what such a job
+// reports while it runs. Without them every step reads WIZARD, as above.
 const WIZ_STEP3 = (function () {
   "use strict";
 
@@ -177,6 +178,18 @@ const WIZ_STEP3 = (function () {
       }
     }
     return out.sort((a, b) => rankOf(a) - rankOf(b));
+  }
+
+  // An atlas whose sections are files, not the values of a column: each file feeds the
+  // Section row, drawn by its own points ({ name, preview }).
+  function withFileSections(plan, sections) {
+    const info = DEST_INFO.get("sections");
+    const srcs = sections.map((s, i) => {
+      const p = s && s.preview && s.preview.kind === "points" ? s.preview : null;
+      return { id: `file:${i}`, name: (s && s.name) || `section ${i + 1}`, glyph: "description", kind: p ? "points" : "none", data: p };
+    });
+    const d = { key: "sections", name: info.name, icon: info.icon, srcs, value: String(sections.length), status: "wait" };
+    return [...plan, d].sort((a, b) => rankOf(a) - rankOf(b));
   }
 
   // One row per dataset of a multi-file import, its sections as the sources.
@@ -1243,15 +1256,18 @@ const WIZ_STEP3 = (function () {
     const live = () => token === S.token;
     return {
       skipped: guarded((kind, text) => { if (live() && text) S.skips[kind] = text; }),
-      // inputs: { introspection, transcripts, since } of a conversion that is not the
-      // wizard's: the file's introspection, its transcripts table's, and when it began
-      // (ms). Without them, WIZARD's.
+      // inputs: { introspection, transcripts, since, sections } of a conversion that is
+      // not the wizard's: the file's introspection, its transcripts table's, when it
+      // began (ms), and an atlas's file sections ([{ name, preview }]). Without them,
+      // WIZARD's.
       begin: guarded((schema, inputs) => {
         if (!live()) return;
         S.mode = "single";
         const own = inputs || null;
         const intro = own ? own.introspection || null : (typeof WIZARD !== "undefined" ? WIZARD.introspection : null);
-        const dests = addSkipped(planFromSchema(schema, intro, own ? own.transcripts || null : undefined));
+        let plan = planFromSchema(schema, intro, own ? own.transcripts || null : undefined);
+        if (own && list(own.sections).length && !schema.section_obs) plan = withFileSections(plan, own.sections);
+        const dests = addSkipped(plan);
         const disc = discOf(schema, intro);
         setDisc(disc.preview, disc.up);
         $id("pb3-head-name").textContent = schema.title || schema.name;

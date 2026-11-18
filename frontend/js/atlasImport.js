@@ -904,6 +904,114 @@ const ATLAS_IMPORT = {
     this._wires()?.onImport("failed", { message: text });
   },
 
+  // ---- the Convert step ------------------------------------------------------
+  // The import runs on the single-file wizard's Convert step (wizardStep3.js), from
+  // either view: this report's entries on the left, the tabs they feed, the
+  // sections' tissue at the end, the job's own progress under the clock, and each
+  // tab ticking once the atlas is written. The report keeps its own record of the
+  // job behind it ("Back to mapping"). Returns what the job's poll reports to, or
+  // null where the page has no Convert step.
+  async _convertPage(schema, since) {
+    if (typeof WIZ_STEP3 === "undefined" || typeof setWizardStep !== "function") return null;
+    const r = this.report;
+    const keys = [schema.spatial && schema.spatial.obsm_key, ...(schema.embeddings || []).map(e => e.obsm_key)];
+    const pts = await this._previewPoints(schema, keys.filter(Boolean));
+    // The board reads a single file's schema: the column the sections come from
+    // is its section column.
+    const board = { ...schema, section_obs: schema.split_obs || null };
+    setWizardStep("convert");
+    const s3 = WIZ_STEP3.run({ back: { label: "Back to mapping", onClick: () => setWizardStep("upload") } });
+    const go = document.getElementById("convert-open");
+    go.style.display = "none";
+    go.onclick = null;
+    const log = document.getElementById("convert-log");
+    const head = `▸ ${schema.name}\n` + JSON.stringify(schema, null, 2) + "\n\n";
+    log.textContent = head;
+    s3.begin(board, {
+      introspection: this._introOf(r, board, pts.points || {}),
+      sections: board.section_obs ? null
+        : r.files.map((f, i) => ({ name: f.section_id, preview: (pts.sections || [])[i] || null })),
+      since,
+    });
+    const jobLog = (job) => head + (job.log || []).join("\n");
+    return {
+      progress(job) {
+        log.textContent = jobLog(job);
+        s3.progress((job.pct || 0) / 100, job.msg || "");
+      },
+      done(job) {
+        const res = job.result || {};
+        // What the board marks: a hierarchy not kept, a section not written.
+        const warnings = [
+          ...(res.hierarchy_warning ? [res.hierarchy_warning] : []),
+          ...(res.failed || []).map(f => `Section ${f.section_id} was not imported: ${f.error}`),
+        ];
+        const reply = { status: "ok", result: res, warnings };
+        const dt = ((Date.now() - since) / 1000).toFixed(1);
+        log.textContent = jobLog(job) + "\n\n" + convertReport(board, reply, dt).join("\n") + "\n";
+        const name = String(res.out_dir || "").split("/").filter(Boolean).pop() || schema.name;
+        go.style.display = "";
+        go.textContent = "Choose view →";
+        go.onclick = () => { if (typeof openViewChooser === "function") openViewChooser(name); };
+        s3.reply(board, reply, dt);
+      },
+      failed(message) {
+        log.textContent += `\n[ERROR] ${message}\n`;
+        s3.failed({ status: 500, message, payload: { error: message } });
+      },
+    };
+  },
+
+  // A few points of each section for the Convert step's picture, or none: it is
+  // asked for once and not waited on for more than a few seconds.
+  async _previewPoints(schema, keys) {
+    if (!keys.length) return {};
+    try {
+      const reply = await Promise.race([
+        apiJSON("/api/atlas/preview_points", { schema, keys }),
+        new Promise(resolve => setTimeout(() => resolve(null), 4000)),
+      ]);
+      return reply && !reply.error ? reply : {};
+    } catch (_) {
+      return {};
+    }
+  },
+
+  // The report as the Convert step reads a file's introspection
+  // (backend/introspect.py): the columns with the levels the scan counted, the
+  // section column by its sections' sizes, the matrices by their widths, and the
+  // sampled keys by their points.
+  _introOf(r, board, points) {
+    const obs = [];
+    const seen = new Set();
+    for (const [name, v] of Object.entries(r.categoricals || {})) {
+      seen.add(name);
+      obs.push({ name, cardinality: v.n_levels, preview: this._catPreview(v) });
+    }
+    for (const name of r.numeric_obs || []) {
+      if (!seen.has(name)) { seen.add(name); obs.push({ name, preview: null }); }
+    }
+    const sec = board.section_obs;
+    if (sec) {
+      const at = obs.findIndex(o => o.name === sec);
+      const entry = {
+        name: sec, cardinality: r.files.length,
+        preview: { kind: "categories", top: r.files.map(f => [f.section_id, f.n_cells || 0]), n_categories: r.files.length },
+      };
+      if (at < 0) obs.push(entry); else obs[at] = entry;
+    }
+    const obsm = Object.entries(r.obsm || {}).map(([name, v]) => ({
+      name, shape: [r.total_cells, v.n_dims], preview: points[name] || null,
+    }));
+    return {
+      n_cells: r.total_cells,
+      n_genes: r.genes ? (r.genes.n_union != null ? r.genes.n_union : r.genes.n_common) : null,
+      obs, obsm,
+      dense_matrix_candidates: Object.entries(r.obsm || {})
+        .filter(([, v]) => v.n_dims >= 3).map(([k, v]) => ({ obsm_key: k, n_channels: v.n_dims })),
+    };
+  },
+
   async build() {
     const schema = this.buildSchema();
     const btn = document.getElementById("atlas-build-go");
@@ -925,6 +1033,7 @@ const ATLAS_IMPORT = {
     };
     setProg(0, "Starting");
     this._wires()?.onImport("start", { schema });
+    const since = Date.now();
 
     let res;
     try {
@@ -935,6 +1044,8 @@ const ATLAS_IMPORT = {
     }
     if (res.error) { this._buildFail(res.error); return; }
     this.jobId = res.job_id;
+    // The job runs on the Convert step, as a single file's conversion does.
+    const page = await this._convertPage(schema, since);
 
     clearInterval(this._poll);
     this._poll = setInterval(async () => {
@@ -946,6 +1057,9 @@ const ATLAS_IMPORT = {
       log.scrollTop = log.scrollHeight;
       this._tickSections(job.log);
       this._wires()?.onImport("progress", { job });
+      if (job.status === "done") page?.done(job);
+      else if (job.status === "error") page?.failed(job.error || "Import failed");
+      else page?.progress(job);
       if (job.status === "done") {
         clearInterval(this._poll);
         btn.disabled = false;

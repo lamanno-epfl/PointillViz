@@ -1,0 +1,211 @@
+/* ==========================================================================
+   Import wizard · the Wires view of the Map step.
+
+   Your file on the left, PointillViz's tabs on the right, wires between them, on the
+   wizard's bench: two tiles with the lattice showing through the gutter. The engine's primitives
+   and tokens are in wizardWires.css. Everything here is scoped under #wstep-map.
+
+   1. The switch and the view: the tiles leave the eye, never the DOM
+   2. The board
+   3. A row of the file
+   4. A row of the tabs
+   5. Patching
+   6. The data preview, in place
+   7. Windows
+   ========================================================================== */
+
+/* ==== 1. The switch and the view =========================================== */
+.wiz-view-seg .bn-seg-opt { height: 24px; padding: 0 10px; font-size: 12px; }
+.bn2-strip .bn-tile-end .bn-btn--sm { height: 28px; }   /* level with the switch beside it */
+
+#wiz-board { display: none; }
+#wstep-map[data-map-view="wires"] #wiz-board { display: grid; }
+
+/* Sheets and the field's card live in the tiles: they must stay laid out and able to open. So
+   the tiles lose their height and their visibility, not their place in the DOM; what opens from
+   them takes its visibility back (wizardStep2.css). An ancestor's overflow does not clip what is
+   position: fixed, as long as nothing here makes a containing block. */
+#wstep-map[data-map-view="wires"] .bn2-body { height: var(--bn-canvas-h); min-height: 0; box-sizing: border-box; overflow: hidden; }
+#wstep-map[data-map-view="wires"] #wiz-main { flex: 0 0 0; min-height: 0; height: 0; gap: 0; }
+#wstep-map[data-map-view="wires"] .bn2-grid { flex: none; height: 0; min-height: 0; overflow: hidden; visibility: hidden; }
+#wstep-map[data-map-view="wires"] #bn2-tray,
+#wstep-map[data-map-view="wires"] #bn2-all-fields,
+#wstep-map[data-map-view="wires"] #bn2-open-file { display: none; }
+
+/* ==== 2. The board ========================================================= */
+#wstep-map .pb-board {
+  flex: 1 1 0; height: auto; min-height: 0; max-width: none; margin: 0;
+  grid-template-columns: minmax(0, 1fr) clamp(120px, 26%, 400px) minmax(0, 1.05fr);
+  align-items: stretch;
+}
+#wiz-board:focus, #wiz-board:focus-visible { outline: none; box-shadow: none; }
+#wstep-map .pb-col { min-height: 0; overflow: hidden; border: 1px solid var(--bn-line); border-radius: var(--bn-r-tile); box-shadow: var(--bn-contact); }
+#wstep-map .pb-col--src { grid-column: 1; }
+#wstep-map .pb-col--dst { grid-column: 3; }
+#wstep-map .pb-gutter { grid-column: 2; }
+#wstep-map .pb-col-head { flex: none; height: 40px; padding: 0 var(--sp-3); gap: var(--sp-2); font: inherit; letter-spacing: 0; text-transform: none; color: inherit; border-bottom: 1px solid var(--bn-line); }
+#wstep-map .pb-gutter-head { height: 40px; }
+#wstep-map .pb-gutter-head > * { background: none; box-shadow: none; }
+#wstep-map .pb-col-scroll { padding-bottom: var(--sp-3); scrollbar-width: thin; scrollbar-color: var(--bn-line-strong) transparent; }
+/* The scrollbars keep to the outer edges: ports stay put and the wires run clear. */
+#wires-src { direction: rtl; }
+#wires-src > * { direction: ltr; }
+#wires-dst { padding-bottom: var(--sp-4); }
+#wstep-map .pb-group-head { background: var(--bn-tile); }
+#wstep-map .pb-port[hidden] { visibility: hidden; }
+
+/* ==== 3. A row of the file: glyph, name, picture, number, the tabs it feeds, port ==== */
+#wstep-map .pb-src { grid-template-columns: 16px minmax(0, 1fr) auto auto 18px var(--port); padding: 0 var(--sp-2) 0 var(--sp-3); }
+#wstep-map .pb-src:has(.wires-badge) { grid-template-columns: 16px minmax(0, 1fr) auto auto auto var(--port); }
+#wstep-map .pb-src-name { min-width: 0; font: var(--pb-f-data); color: inherit; }
+#wstep-map button.pb-src-name { cursor: pointer; }
+#wstep-map button.pb-src-name:hover { text-decoration: none; }
+#wstep-map button.pb-src-name:hover .wires-path { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--pb-ink-3); }
+#wstep-map button.pb-src-name:focus-visible { outline: 2px solid var(--pb-mint); outline-offset: 2px; border-radius: 5px; }
+#wstep-map .wires-path { font: inherit; color: inherit; background: none; border: 0; padding: 0; }
+#wstep-map .pb-src.is-used .pb-src-name { color: var(--pb-ink); }
+#wstep-map .pb-src-pic { cursor: pointer; min-height: 26px; }
+#wstep-map .pb-src-num { min-width: 36px; }
+#wstep-map .wires-val { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--pb-f-small); color: var(--pb-ink-3); }
+#wstep-map .pb-src.is-used .wires-val { color: var(--pb-ink-2); }
+#wstep-map .pb-src.is-folded { display: none; }
+#wstep-map .pb-group.is-unfolded .pb-src.is-folded { display: grid; }
+#wstep-map .pb-src.is-previewed { background: var(--pb-raised); color: var(--pb-ink-2); }
+#wstep-map .pb-src.is-previewed .pb-src-name { color: var(--pb-ink); }
+#wstep-map .pb-more { padding-left: 36px; }
+#wstep-map .pb-more[hidden] { display: none; }
+#wstep-map .pb-more:focus-visible { outline: 2px solid var(--pb-mint); outline-offset: -2px; }
+
+/* The tabs a row feeds: the viewer's own icon, a button to that field. The wire already says
+   where a row goes, so it shows when the row is asked. */
+#wstep-map .wires-slot { display: inline-flex; align-items: center; justify-content: center; gap: 2px; min-width: 18px; }
+#wstep-map .wires-icons {
+  display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+  height: 18px; min-width: 18px; margin: 0; padding: 0; appearance: none;
+  border: 0; border-radius: 5px; background: none; color: var(--pb-ink-3); cursor: pointer;
+  opacity: 0; transition: opacity var(--pb-t-hover), color var(--pb-t-hover), background-color var(--pb-t-hover);
+}
+#wstep-map .wires-icons .material-symbols-outlined { font-size: 14px !important; line-height: 1; font-variation-settings: 'wght' 300; }
+#wstep-map .wires-icons--many .material-symbols-outlined { font-size: 12px !important; margin-inline: -1px; }
+#wstep-map .wires-icons:hover { color: var(--pb-mint); background: var(--pb-lift); }
+#wstep-map .wires-icons:focus-visible { outline: 2px solid var(--pb-mint); outline-offset: 1px; }
+#wstep-map .pb-src:hover .wires-icons, #wstep-map .pb-src.is-lit .wires-icons, #wstep-map .wires-icons:focus-visible { opacity: 1; }
+#wstep-map .pb-src.is-lit .wires-icons { color: var(--pb-mint); }
+/* Required says so in words, on one line, with its reason behind a "?". */
+#wstep-map .wires-badge {
+  display: inline-flex; align-items: center; gap: 3px; height: 18px; padding: 0 var(--sp-1); appearance: none;
+  border: 0; border-radius: 5px; background: var(--pb-red-soft); color: var(--pb-red);
+  font: var(--pb-f-small); white-space: nowrap; cursor: pointer;
+}
+#wstep-map .wires-badge .material-symbols-outlined { font-size: 13px !important; }
+
+/* ==== 4. A row of the tabs ================================================= */
+#wstep-map .pb-dst-main { grid-template-columns: 18px auto minmax(0, 1fr); padding-right: var(--sp-1); }
+#wstep-map .pb-dst-main:focus-visible { outline-offset: 1px; }
+#wstep-map .pb-dst-value { padding-left: var(--sp-3); }
+#wstep-map .pb-dst.is-wired .pb-dst-value { color: var(--pb-ink-2); }
+#wstep-map .pb-dst[hidden] { display: none; }
+#wstep-map .pb-dst-end { min-width: 20px; justify-content: flex-end; }
+#wstep-map .pb-dst-add[hidden], #wstep-map .wires-help[hidden] { display: none; }
+#wstep-map .pb-dst-add:focus-visible { outline: 2px solid var(--pb-mint); outline-offset: 1px; }
+#wstep-map .wires-glyph { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; }
+#wstep-map .wires-glyph:empty { display: none; }
+/* On a row a status is a mark, as in the action bar and on the tiles: a diamond is worth a
+   look, a square is required. The icon's name stays in the element for assistive tech. */
+#wstep-map .wires-glyph .pb-glyph--look,
+#wstep-map .wires-glyph .pb-glyph--req { display: block; width: 7px; height: 7px; overflow: hidden; font-size: 0 !important; line-height: 0; }
+#wstep-map .wires-glyph .pb-glyph--look { background: var(--bn-warn); border-radius: 1.5px; transform: rotate(45deg) scale(0.92); }
+#wstep-map .wires-glyph .pb-glyph--req { background: var(--bn-err); border-radius: 1.5px; }
+/* A "?" on a row shows when the row is asked. */
+#wstep-map .wires-help { position: relative; flex: none; opacity: 0; transition: opacity var(--pb-t-hover), color var(--pb-t-hover), border-color var(--pb-t-hover); }
+#wstep-map .pb-dst:hover .wires-help,
+#wstep-map .wires-help:focus-visible, #wstep-map .wires-help[aria-expanded="true"] { opacity: 1; }
+/* A file with nothing for it: quiet, and on purpose. */
+#wstep-map .pb-dst.is-none { color: var(--pb-ink-3); }
+#wstep-map .pb-dst.is-none .pb-dst-icon { opacity: 0.6; }
+/* A second port of the row above: where colours, hierarchies and units plug in. */
+#wstep-map .wires-sub { height: var(--pb-row-dst-empty); color: var(--pb-ink-2); }
+#wstep-map .wires-sub .pb-dst-main { position: relative; padding-left: 26px; grid-template-columns: 15px auto minmax(0, 1fr); }
+#wstep-map .wires-sub .pb-dst-main::before {
+  content: ""; position: absolute; left: 8px; top: -9px; width: 10px; height: 21px;
+  border-left: 1px solid var(--pb-line-2); border-bottom: 1px solid var(--pb-line-2);
+  border-bottom-left-radius: var(--pb-r2);
+}
+#wstep-map .wires-sub .pb-dst-icon { font-size: 14px !important; }
+#wstep-map .wires-sub .pb-dst-name { font: var(--pb-f-label); }
+
+/* ==== 5. Patching ========================================================== */
+#wstep-map .is-patching .pb-wire-hit, #wstep-map .pb-wire.is-ghost .pb-wire-hit { pointer-events: none; }
+/* The small x under the pointer: a click on this wire takes it out. */
+#wstep-map .wires-x {
+  position: absolute; z-index: 6; display: grid; place-items: center;
+  width: 16px; height: 16px; margin: -22px 0 0 8px;
+  background: var(--pb-lift); border: 1px solid var(--pb-line-2); border-radius: var(--pb-r2);
+  color: var(--pb-ink-2); pointer-events: none;
+}
+#wstep-map .wires-x[hidden] { display: none; }
+#wstep-map .wires-x .material-symbols-outlined { font-size: 12px !important; }
+
+/* The tissue on its way from the tray to its row. */
+#wstep-map .wires-fly { position: fixed; z-index: 22; transform-origin: 0 0; pointer-events: none; }
+#wstep-map .wires-fly .bn-dots { width: 100%; height: 100%; color: var(--bn-on); }   /* it leaves the tray mint */
+.bn2-arriving #wiz-board .pb-col { animation: bnStepIn var(--dur) var(--ease-out) backwards; }
+
+/* ==== 6. The data preview, in place ======================================== */
+#wires-src .wiz-adprev { min-width: 0; margin: 0 0 var(--sp-2); padding: var(--sp-2) var(--sp-3) var(--sp-3) 36px; background: var(--pb-raised); border-bottom: 1px solid var(--pb-line); scroll-margin: var(--sp-2) 0; }
+#wires-src .wiz-adprev[hidden] { display: none; }
+#wires-src .wiz-adprev-card { padding: 0; border: 0; background: none; box-shadow: none; }
+#wires-src .wiz-adprev-head { display: flex; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-2); min-height: 24px; }
+#wires-src .wiz-adprev-heading { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); }
+#wires-src .wiz-adprev-kicker, #wires-src .wiz-adprev-file { display: none; }
+#wires-src .wiz-adprev-path { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--pb-f-small); color: var(--pb-ink-3); background: none; border: 0; padding: 0; text-align: left; }
+#wires-src .wiz-adprev-close { position: static; flex: none; margin: 0; border: 0; background: none; width: 22px; height: 22px; border-radius: var(--pb-r2); }
+#wires-src .wiz-adprev .adm-preview-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-2); margin: 0 0 var(--sp-2); }
+#wires-src .wiz-adprev .adm-preview-title { display: none; }
+#wires-src .wiz-adprev .adm-preview-sub { font: var(--pb-f-small); color: var(--pb-ink-2); }
+#wires-src .wiz-adprev .adm-section-title { display: none; }
+#wires-src .wiz-adprev .adm-stat-grid { display: flex; flex-wrap: wrap; gap: 2px var(--sp-3); margin: 0 0 var(--sp-2); font: var(--pb-f-small); }
+#wires-src .wiz-adprev .adm-stat-grid span { display: inline-flex; flex-direction: row-reverse; gap: 4px; background: none; border: 0; padding: 0; }
+#wires-src .wiz-adprev .adm-stat-grid b { font-weight: 400; color: var(--pb-ink); }
+#wires-src .wiz-adprev .adm-stat-grid i { font-style: normal; color: var(--pb-ink-3); text-transform: none; letter-spacing: 0; font-size: inherit; }
+#wires-src .wiz-adprev-body { max-height: 300px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--pb-line-2) transparent; }
+#wires-src .wiz-adprev .adm-preview-table { width: auto; border-collapse: collapse; font: var(--pb-f-small); font-variant-numeric: tabular-nums; color: var(--pb-ink-2); }
+#wires-src .wiz-adprev .adm-preview-table th, #wires-src .wiz-adprev .adm-preview-table td { padding: 2px var(--sp-2) 2px 0; border: 0; border-bottom: 1px solid var(--pb-line); text-align: right; white-space: nowrap; }
+#wires-src .wiz-adprev .adm-preview-table th { color: var(--pb-ink-3); font-weight: 400; text-align: left; }
+#wires-src .wiz-adprev .adm-preview-note, #wires-src .wiz-adprev .adm-preview-scalar, #wires-src .wiz-adprev .adm-preview-loading, #wires-src .wiz-adprev .adm-unavailable { margin: var(--sp-1) 0 0; font: var(--pb-f-small); color: var(--pb-ink-3); }
+#wires-src .wiz-adprev .adm-preview-scalar { color: var(--pb-ink-2); overflow-wrap: anywhere; }
+#wires-src .wiz-adprev .adm-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+#wires-src .wiz-adprev .adm-chip { padding: 0 5px; background: var(--pb-lift); border: 1px solid var(--pb-line); border-radius: var(--pb-r1); font: var(--pb-f-small); color: var(--pb-ink-2); }
+
+/* ==== 7. Windows =========================================================== */
+@media (max-width: 1399px) {
+  #wstep-map .pb-board { grid-template-columns: minmax(0, 1fr) clamp(96px, 20%, 300px) minmax(0, 1.05fr); }
+}
+@media (max-width: 1099px) {
+  #wstep-map .pb-board { grid-template-columns: minmax(0, 1fr) clamp(56px, 11%, 120px) minmax(0, 1fr); }
+  #wstep-map .pb-src-pic .pb-mini--strip { max-width: 56px; }
+  #wstep-map .pb-src-pic .pb-mini--hist { max-width: 40px; }
+  #wstep-map .wires-val { max-width: 72px; }
+  #wstep-map .pb-dst-value { padding-left: var(--sp-2); }
+}
+@media (max-width: 859px) {
+  #wstep-map .pb-src { grid-template-columns: 16px minmax(0, 1fr) auto 18px var(--port); }
+  #wstep-map .pb-src-pic { display: none; }
+  #wstep-map .pb-src-num { min-width: 28px; }
+  #wstep-map .pb-board { grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1fr); }
+  #wstep-map .pb-dst-value { display: none; }
+}
+/* Stacked: the wires have no room, the role icons on each row say the same. */
+@media (max-width: 759px) {
+  #wstep-map[data-map-view="wires"] .bn2-body { height: auto; overflow: visible; }
+  #wstep-map[data-map-view="wires"] #wiz-board { display: flex; flex-direction: column; gap: var(--bn-gap); flex: none; }
+  #wstep-map .pb-col-scroll { overflow: visible; }
+  #wstep-map .pb-col { flex: none; }
+  #wstep-map .pb-gutter, #wstep-map .pb-wires { display: none; }
+  #wstep-map .wires-icons { opacity: 1; }
+  #wstep-map .pb-dst-value { display: block; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bn2-arriving #wiz-board .pb-col { animation: none; }
+  #wstep-map .pb-src, #wstep-map .pb-dst { transition: none; }
+}

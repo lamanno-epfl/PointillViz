@@ -1,0 +1,1647 @@
+/* PointillViz — the Assistant panel.
+ *
+ * ONE panel, and it is a NOTEBOOK: a scroll of numbered entries, each owning
+ * the question that opened it, the method it used, everything it published and
+ * what it cost. There is no separate results window, because a result that can
+ * be closed independently of the question that produced it is a result nobody
+ * can cite.
+ *
+ * WHAT THIS SHEET DOES NOT DO, and must never start doing:
+ *
+ *   * It does not style the panel shell. `.pv-panel-chrome` / `.pv-panel-
+ *     floating` / `.pv-panel-header` / `.pv-panel-title` / `.pv-panel-grip` /
+ *     `.pv-panel-actions` / `.pv-panel-body` (analysis.css) supply the ground
+ *     gradient in BOTH themes, the border, `--elev-3`, `backdrop-filter:
+ *     var(--hud-filter)`, the entrance animation, the mono-caps title, the grip
+ *     dots, the scrolling body — and the `prefers-reduced-transparency` /
+ *     `prefers-contrast` opaque fallback with its light-theme twin. Declaring
+ *     any of that here would bypass those accessibility fallbacks.
+ *   * It does not set position, left, top, width or height at gesture time.
+ *     PANEL_INTERACTIONS owns those through --pv-left/--pv-top/--pv-w/--pv-h,
+ *     applied with !important. This sheet only states the RESTING size.
+ *   * It does not invent a table, a code block, a warning box or a result
+ *     section. Every one of those already exists in plugins.css /
+ *     analysis.css / style.css and is reused by name, so an Assistant figure
+ *     sits visually identically to a community tool's figure.
+ *
+ *     The one exception is the status orb: one canvas element from a vendored
+ *     library (frontend/vendor/thinking-orbs). There is no shared component to
+ *     reuse because nothing else in this app animates a canvas as chrome, and
+ *     an orb cannot drift from a house style it is the only instance of.
+ *
+ *     There is no empty state either: the notebook simply starts empty, and
+ *     the orb on the stage says what is happening.
+ *
+ * The rules below are only what is genuinely specific to a notebook: the
+ * kernel strip, the entry grid with its gutter spine, the prompt cell, the
+ * method drawer, the receipt, the pending-approval bar and the composer.
+ */
+
+/* ---- launcher ---------------------------------------------------------- */
+
+#assistant-launcher {
+  position: fixed;
+  right: var(--sp-5);
+  bottom: var(--sp-5);
+  z-index: var(--z-dock);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 10px var(--sp-4);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-pill);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font: 500 var(--fs-13)/1 var(--font-sans);
+  letter-spacing: var(--tracking-body);
+  box-shadow: var(--elev-2);
+  cursor: pointer;
+  transition: border-color var(--transition), transform var(--transition),
+              box-shadow var(--transition);
+}
+/* `display` above out-ranks the [hidden] assistant.js sets while the Assistant
+   is off; without this the button would show on every install. */
+#assistant-launcher[hidden] { display: none; }
+#assistant-launcher:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+  box-shadow: var(--elev-2), 0 0 0 4px var(--accent-soft);
+}
+#assistant-launcher .material-symbols-outlined { font-size: 18px; color: var(--accent); }
+
+/* ---- the panel box ----------------------------------------------------- */
+
+/* The RESTING size, in CSS. No JavaScript computes it: a width written to
+ * el.style would be silently dead after the user's first resize, because
+ * `.pv-panel-explicit-size { width: var(--pv-w) !important }` beats a plain
+ * inline style and nothing ever removes that class from a float-only panel.
+ * `min()` keeps it inside any viewport, `max-height` keeps it inside a short
+ * one even after the user has resized it taller, and _reclampAll already
+ * re-anchors it on window resize. */
+/* WIDTH 560. The system prompt tells the model to author figures about 640px
+ * wide, so 560 renders a published figure at roughly 83% — legible in place,
+ * with click-to-enlarge for the rest. The shared 380px analysis width would
+ * render every figure at 56% and make a five-column table unreadable; the
+ * Tools panel records the same reasoning for going to 420.
+ *
+ * The min-* pair MUST equal MIN_SIZE.assistant in panelInteractions.js exactly.
+ * When they disagree, a top-left resize past the CSS floor SLIDES the panel
+ * instead of stopping it, because applyBox anchors that corner at
+ * `startRight - w` and keeps computing from the sub-floor width.
+ *
+ * The min() wrappers exist for one case: at 320% browser zoom
+ * innerHeight is about 225 CSS px, and a bare `min-height: 420px` beats
+ * `max-height` in the used-value cascade — the panel would exceed the viewport
+ * with `overflow: hidden` and the composer would be unreachable. */
+#assistant-panel {
+  width: min(560px, calc(100vw - 32px));
+  height: min(680px, calc(100vh - 96px));
+  min-width: min(380px, calc(100vw - 24px));
+  min-height: min(420px, calc(100vh - 24px));
+  display: flex;
+  flex-direction: column;
+}
+
+/* `position: absolute` here is LOAD-BEARING and is the whole reason this block
+   is split by floating state. PANEL_INTERACTIONS positions a floating panel by
+   writing --pv-left / --pv-top, which its .pv-panel-explicit-position rule
+   applies with !important — and those do nothing at all to a statically
+   positioned element. plugins.css documents the same failure: without it the
+   panel lays out in normal body flow, correctly sized, a full viewport height
+   below the fold, invisible.
+
+   No `right:` or `bottom:` may be added. .pv-panel-explicit-position forces
+   both to auto precisely because a stale !important bottom alongside a new
+   explicit top stretches the panel during a pure drag. */
+#assistant-panel.pv-panel-floating {
+  position: absolute;
+  /* A floor only. bringToFront writes 21..28 inline; a z-index !important here
+     would push the panel being dragged BEHIND the ones that are not. */
+  z-index: 20;
+  /* 900 is the resize ceiling: max-width clamps the used value even against
+     `width: var(--pv-w) !important`, so a careless drag cannot make the panel
+     wider than the screen. */
+  max-width: min(900px, calc(100vw - 24px));
+  /* The shared token, so this panel ends where every other floating panel
+     ends. It is also what makes the shrink case self-healing: max-height wins
+     over `height: var(--pv-h) !important` in the used-value calculation. */
+  max-height: var(--analysis-panel-max-height);
+  overflow: hidden;
+}
+
+/* Explicit guards against the shell's flex-column shrink. Everything except
+   the notebook is pinned; the notebook is the only thing that loses height. */
+#assistant-panel > .pv-panel-header,
+#assistant-panel > .asst-fascia,
+#assistant-panel > .asst-gate,
+#assistant-panel > .asst-pending,
+#assistant-panel > .asst-composer { flex: 0 0 auto; }
+
+/* The ONE scroller in the whole panel. The flex/scroll contract comes from
+   `.pv-panel-floating > .pv-panel-body`; all this owes is padding. Declaring
+   display:flex + overflow:hidden here would turn the body into a non-scrolling
+   box and force a second scroller to be nested inside it — and that nesting
+   lets a short window clip the composer. */
+#assistant-panel > .pv-panel-body { padding: 0 var(--sp-3); }
+
+/* The header's height is measured ONCE, at wiring time, to offset the two top
+   resize handles. Pinning it — and stopping the title from ever wrapping —
+   is what keeps those handles off the header's own buttons for the life of
+   the panel. */
+#assistant-panel > .pv-panel-header { min-height: 40px; }
+/* The title does NOT shrink, and the grip absorbs the whole difference.
+   `.pv-panel-title` arrives from analysis.css as `flex: 1 1 0%` and the grip as
+   `flex: 1 1 24px`, so the two would give up width together: at the panel's
+   380px floor "Assistant" would be ellipsised to an unreadable three-letter
+   fragment. The grip is a dotted fill with nothing to say, so letting it
+   collapse to its 24px basis first costs nothing. At the floor the whole row
+   (title 121 + badge + grip 24 + actions 126) still fits. */
+#assistant-panel > .pv-panel-header > .pv-panel-title { flex: 0 0 auto; }
+#assistant-panel .pv-panel-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#assistant-panel .pv-panel-actions .btn-mini { height: 24px; padding: 0 6px; }
+
+/* One readout, filling the panel. A SIBLING that replaces the body, not an
+   overlay inside it: an overlay would need `position: relative; overflow:
+   hidden` back on .pv-panel-body, which is the nesting that lets a short
+   window clip the composer. It must never be `position: fixed` either —
+   the rubber-band drag transform makes the panel a containing block for fixed
+   descendants, and a fixed child jumps mid-drag.
+   The composer and the approval bar stay outside it and stay live. */
+#assistant-panel > .asst-focus {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  padding: var(--sp-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+#assistant-panel.is-focused > .pv-panel-body { display: none; }
+#assistant-panel:not(.is-focused) > .asst-focus { display: none; }
+.asst-focus .asst-figure { max-height: none; }
+.asst-focus-head { display: flex; align-items: center; gap: var(--sp-2); }
+.asst-focus-head h5 {
+  flex: 1 1 auto; min-width: 0; margin: 0;
+  font-family: var(--font-mono); font-size: var(--fs-12);
+  letter-spacing: var(--tracking-cap); text-transform: uppercase;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 900px) {
+  #assistant-panel { width: calc(100vw - 24px); min-width: 0; }
+  .asst-entry { grid-template-columns: 20px 1fr; }
+}
+
+/* ---- fascia ------------------------------------------------------------
+   The instrument's front plate: two fixed rows that say what the session is
+   doing, what it is looking at, what it has cost and what it will do without
+   asking. A sibling of <header>, not part of it — the header's height is
+   measured ONCE at wiring time to offset the two top resize handles, so
+   anything whose height varies with state has to live below it or the handles
+   end up sitting on the header's own buttons.
+
+   Each row is overflow-x: auto rather than wrapping, for the same reason: a
+   row that becomes two lines moves everything below it. And no interactive
+   control may sit within 16px of either end — the 14x14 corner resize handles
+   overlay both corners of the row directly under the header. */
+.asst-fascia {
+  /* --rule, not --border. The fascia, the stage and the trace are three bands
+     in the top 140px of the panel; a full-strength divider between each would
+     turn the panel into a stack of boxes. --rule is the same hairline the entry
+     separators use, so the horizontal structure reads as one system. */
+  border-bottom: 1px solid var(--rule);
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.asst-fascia-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 5px var(--sp-3);
+  overflow-x: auto;
+  scrollbar-width: none;
+  white-space: nowrap;
+}
+.asst-fascia-row + .asst-fascia-row { border-top: 1px solid var(--rule-soft); }
+.asst-fascia-row::-webkit-scrollbar { display: none; }
+.asst-fascia-row > * { flex: 0 0 auto; }
+/* The two variable-length strings on the plate — the dataset name and the
+   account — are the ONLY things here allowed to shrink, and they have to be
+   told so explicitly: `.asst-fascia-row > *` above pins every child at
+   `flex: 0 0 auto`, and `text-overflow: ellipsis` is inert on a box that never
+   shrinks. Without the `0 1 auto` the row would simply grow, and since it
+   scrolls with the scrollbar hidden, a long dataset name would push the
+   meter — the cost readout AND the handle for the result index — off the
+   right edge with no way to reach it. Ellipsising the name is the right
+   trade: it is the one item on the row whose tail is redundant, because the
+   head identifies it. */
+.asst-scope {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 400 var(--fs-11)/1.2 var(--font-mono);
+  letter-spacing: var(--tracking-cap);
+  color: var(--text-muted);
+}
+
+/* The project's standard [hidden] trap, and it bites twice in this panel. An
+   AUTHOR `display` declaration outranks the UA sheet's `[hidden]{display:none}`
+   — and `.btn-mini` carries `display: inline-flex` from its geometry base, so
+   `<button hidden>` stays visible. Stop and the two lamps are all hidden by
+   attribute, so all three need this. */
+#assistant-panel [hidden] { display: none !important; }
+/* The meter. Reads as a measurement, so tabular figures and no accent — an
+   accent-coloured number implies an encoding it does not have. It is also the
+   handle for the result index: the channel filter answers "show me only
+   results", the index answers "the one from twenty minutes ago". */
+.asst-meter {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  background: none;
+  border: 0;
+  font: inherit;
+  padding: 2px 4px;
+  cursor: pointer;
+  border-radius: var(--radius-xs);
+}
+.asst-meter:hover { color: var(--text-primary); background: var(--bg-hover); }
+.asst-meter[disabled] { cursor: default; background: none; }
+
+/* The index. Rendered into the panel (not into body) because it is anchored to
+   the fascia and must travel with a dragged panel — and it is absolute, not
+   fixed, for the same containing-block reason the focus layer is a sibling. */
+.asst-index {
+  position: absolute;
+  right: var(--sp-3);
+  /* Header (min-height 40px, #assistant-panel > .pv-panel-header) + ONE
+     fascia row (--fs-11 at 5px padding, .asst-fascia-row) ~= 40 + 21. Written
+     as a sum so the next person can see what it is made of. */
+  top: calc(40px + 21px);
+  z-index: var(--z-popover);
+  width: min(320px, calc(100% - var(--sp-6)));
+  max-height: 40vh;
+  overflow-y: auto;
+  margin: 0;
+  padding: var(--sp-1);
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  box-shadow: var(--elev-2);
+}
+.asst-index[hidden] { display: none; }
+/* (0,2,1). `.legend li` is (0,1,1) with display:flex, and un-scoping a row
+   that is not a single flex line collapses it — a trap this codebase has
+   documented twice. */
+.asst-index li.asst-index-row { display: block; }
+.asst-index-row > button {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  width: 100%;
+  padding: 5px var(--sp-2);
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: var(--text-secondary);
+  font: 400 var(--fs-11)/1.4 var(--font-mono);
+  letter-spacing: var(--tracking-cap);
+  text-align: left;
+  cursor: pointer;
+}
+/* A full-bleed row takes the SURFACE press, never a scale — shrinking a row
+   that spans its container reveals the ground on both edges. */
+.asst-index-row > button:hover { background: var(--bg-hover); color: var(--text-primary); }
+.asst-index-row > button:active { background: var(--bg-hover); box-shadow: inset 0 0 0 1px var(--accent); }
+.asst-index-rid { flex: 0 0 auto; color: var(--accent); }
+
+/* The notebooks list, opened from the header's Notebooks button. Placed like
+   the index (inside the panel, absolute, so it travels with a dragged panel)
+   but directly under the header, where its button is. */
+.asst-notebooks {
+  position: absolute;
+  right: var(--sp-3);
+  top: 40px;
+  z-index: var(--z-popover);
+  width: min(340px, calc(100% - var(--sp-6)));
+  max-height: 50vh;
+  overflow-y: auto;
+  padding: var(--sp-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  box-shadow: var(--elev-2);
+}
+.asst-notebooks[hidden] { display: none; }
+.asst-notebooks-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding: 4px var(--sp-2) 6px;
+  font: 500 var(--fs-11)/1.4 var(--font-mono);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+.asst-notebooks-hint {
+  text-transform: none; letter-spacing: 0;
+  font-family: var(--font-sans); color: var(--text-muted);
+}
+.asst-notebooks-note {
+  margin: 0;
+  padding: 6px var(--sp-2);
+  font-size: var(--fs-12);
+  color: var(--text-secondary);
+}
+.asst-notebooks-list { margin: 0; padding: 0; list-style: none; }
+.asst-notebooks-list > li { display: block; }
+.asst-notebooks-list button {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px var(--sp-2);
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+/* Full-bleed rows take the surface press, never a scale (see the index). */
+.asst-notebooks-list button:hover:not([disabled]) { background: var(--bg-hover); }
+.asst-notebooks-list button:active:not([disabled]) {
+  background: var(--bg-hover);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.asst-notebooks-list button[aria-current] {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.asst-notebooks-list button[disabled] { cursor: default; opacity: 0.5; }
+.asst-notebooks-title,
+.asst-notebooks-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.asst-notebooks-title { font-size: var(--fs-12); }
+.asst-notebooks-meta {
+  font: 400 var(--fs-11)/1.3 var(--font-mono);
+  color: var(--text-muted);
+}
+.asst-index-title {
+  flex: 1 1 auto; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  text-transform: none; letter-spacing: 0;
+  font-family: var(--font-sans); font-size: var(--fs-12);
+}
+.asst-readout.flash { animation: asst-flash 0.9s var(--ease-out); }
+@keyframes asst-flash {
+  from { box-shadow: 0 0 0 3px var(--accent-soft); }
+  to   { box-shadow: none; }
+}
+/* Shrinkable for the same reason .asst-scope is: an institutional address is
+   easily 30 characters, and it is the least important thing on its row. */
+.asst-who { flex: 0 1 auto; color: var(--text-muted); text-transform: none;
+            letter-spacing: 0;
+            min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---- orbs ---------------------------------------------------------------
+   Hosts for thinking-orbs-universal (vendored, MIT). The library appends a
+   canvas and drives it itself; these rules only reserve the box.
+
+   THEME, and it is the whole trick. The library re-reads --orb-color-dark /
+   --orb-color-light from getComputedStyle on EVERY FRAME (U() in
+   OrbController), and picks between them using the `theme` option it was
+   mounted with. Its own `auto` detector is useless here — it looks for
+   data-theme, .dark or .light on an ancestor, and this app uses none of those,
+   it toggles body.theme-light. So assistant.js pins theme:"dark" and both
+   variables below are set to the SAME theme-following token. Whichever one the
+   library reaches for, it gets the right ink in both themes, with no observer,
+   no re-pin and no JS that knows what a theme is.
+
+   Declared HERE, on the panel, and not on :root — that distinction is the
+   substitution rule tokens.css documents (its note on aliases in
+   body.theme-light). `--x: var(--y)` written on :root substitutes
+   at computed-value time against :root's --y and freezes the dark value for
+   everything below it. Declared on a descendant of body, it resolves against
+   the value body.theme-light has already overridden. */
+#assistant-panel {
+  --orb-color-dark: var(--text-secondary);
+  --orb-color-light: var(--text-secondary);
+}
+.asst-orb {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;   /* a canvas is inline-level; kill the baseline gap */
+}
+/* 64 is not spacing and is not a free choice: OrbSize is the union `64 | 20` —
+   "exactly two tuned presets ship" (dist/types.d.ts) — and the engine is tuned
+   per preset, so an in-between size is unverified. Written literally, as the
+   library constant it is. */
+.asst-orb-lg { width: 64px; height: 64px; }
+
+/* ---- the stage ----------------------------------------------------------
+   The orb's band, between the fascia and the trace. It is the panel's ONLY
+   activity indicator.
+
+   A fixed band rather than something inside the scroller, for the same reason
+   the composer is a sibling of .pv-panel-body: content that scrolls away is
+   content that is missing exactly when a long turn makes you want it.
+
+   It does NOT get a fill. The stage sits directly on the panel's own ground,
+   so the orb reads as floating in the panel rather than sitting in a tray —
+   and a tray here would be the third horizontal band in 120px. */
+/* Orb and word on ONE row, not stacked. Stacking costs ~19px of height, and at
+   the panel's registered minimum (380x420) the notebook needs that room to
+   draw in. Side by side, the pair is still centred and the orb is still the
+   largest thing in the band. */
+.asst-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+}
+/* Two lines beside the orb: what it is doing, and what it is looking at. min-width:0
+   so the dataset name can ellipsise instead of pushing the orb off-centre. */
+.asst-stage-text {
+  display: flex; flex-direction: column; gap: 2px;
+  min-width: 0; max-width: 60%;
+}
+.asst-state {
+  font: 400 var(--fs-11)/1 var(--font-mono);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+/* Running and waiting are the two states worth colouring. Waiting is the one
+   the user must act on, so it takes --warning; running takes the accent and
+   gets a soft halo behind the orb so the band reads as live from the corner of
+   the eye without anything moving that was not already moving.
+
+   Border and text, never a fill, for --warning: it has no light-theme value
+   and measures about 1.9:1 as a fill on white — see the note further down. */
+.asst-stage.is-busy .asst-state { color: var(--accent); }
+.asst-stage.is-waiting .asst-state { color: var(--warning); }
+.asst-stage.is-busy .asst-orb {
+  border-radius: 50%;
+  box-shadow: 0 0 var(--sp-6) var(--accent-glow);
+}
+.asst-stage.is-waiting .asst-orb {
+  border-radius: 50%;
+  box-shadow: 0 0 var(--sp-5) color-mix(in srgb, var(--warning) 30%, transparent);
+}
+.asst-spacer { flex: 1 1 auto !important; min-width: var(--sp-2); }
+
+/* ---- channel switch ----------------------------------------------------
+   TRACE shows everything the session did. READOUTS hides the working and
+   leaves the questions and what they measured — the artefact an expert
+   screenshots into a paper.
+
+   It is a FILTER over one DOM tree, not a second view: same nodes, same
+   scroller, no duplicated render path and no state to keep in sync. That is
+   what makes it cheap enough to be correct — there is no second window's
+   worth of lifecycle to get wrong. */
+.asst-channel {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+}
+.asst-channel-btn {
+  padding: 2px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+  position: relative;
+}
+.asst-channel-btn:hover { color: var(--text-primary); }
+.asst-channel-btn[aria-selected="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+/* The app's one way of saying "something arrived here you have not looked at
+   yet". Without it, a result published while the user is reading the trace
+   would be silently invisible — the single failure a filtered view can
+   introduce that a second window cannot. */
+.asst-channel-btn.has-unread::after {
+  content: ""; position: absolute; top: 2px; right: 3px;
+  width: 5px; height: 5px; border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent);
+}
+.asst-channel-btn[aria-selected="true"].has-unread::after { background: var(--accent-ink); box-shadow: none; }
+
+#assistant-panel[data-channel="readouts"] .asst-entry:not(.has-readout),
+#assistant-panel[data-channel="readouts"] .asst-method:not(.asst-derivation),
+#assistant-panel[data-channel="readouts"] .asst-stream > .asst-prose,
+#assistant-panel[data-channel="readouts"] .asst-receipt { display: none; }
+
+/* The approval mode, as a persistent control rather than a checkbox buried in
+   the composer. A safety switch is invisible at the moment it matters if it
+   only exists next to the Send button. */
+.asst-mode {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 2px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.asst-mode:hover { border-color: var(--accent); color: var(--text-primary); }
+.asst-mode .material-symbols-outlined { font-size: var(--fs-14); line-height: 1; }
+/* AUTO is the permissive setting, so it is the one that carries a colour.
+   Border and text, never a fill: --warning has no light-theme value and
+   measures about 1.9:1 as a fill on white. */
+.asst-mode.is-auto { border-color: var(--warning); color: var(--warning); }
+
+/* Viewer control: Off/Ask/Allow. A labelled SELECT rather than a click-to-
+   cycle button like .asst-mode — three states read better as a named choice
+   than as a cycling icon, and this one is rare enough to set that a label
+   costs nothing. */
+.asst-viewer-control-label {
+  display: inline-flex; align-items: center; gap: 5px;
+  font: inherit; font-size: var(--fs-12); color: var(--text-secondary);
+  white-space: nowrap;
+}
+.asst-viewer-control-label select {
+  font: inherit; padding: 1px 5px;
+  border: 1px solid var(--border); border-radius: var(--radius-pill);
+  background: transparent; color: inherit;
+}
+/* The UI must clearly show when the assistant may change the viewer. Ask
+   still needs no persistent tell — every call raises its own approval bar —
+   but Allow runs with nobody watching each one, so the WHOLE panel carries a
+   visible outline for as long as it is on. */
+#assistant-panel.is-viewer-allow {
+  box-shadow: inset 0 0 0 2px var(--warning);
+}
+#assistant-panel.is-viewer-allow .asst-viewer-control-label select {
+  border-color: var(--warning); color: var(--warning);
+}
+#assistant-panel.is-viewer-ask .asst-viewer-control-label select {
+  border-color: var(--accent);
+}
+/* Shown while a change is in flight (or waiting on a session that does not
+   exist yet) — the select already reflects what was just picked, but this
+   is what makes clear it is not a confirmed fact yet. Never combined with
+   is-viewer-allow's warning outline being wrong: that class only ever
+   follows the CONFIRMED value, so the two cannot contradict each other. */
+#assistant-panel.is-viewer-control-pending .asst-viewer-control-label select {
+  opacity: 0.6;
+}
+
+/* One applied camera move / tab switch / etc. in the method drawer — same
+   shape as .asst-perm-record, a different tag color so the two are never
+   confused: PERM asked permission, VIEW reports what actually happened. */
+.asst-viewer-action-record .pvs-tag { border-color: var(--accent); color: var(--accent); }
+/* paint_values' key, under its VIEW record (assistant.js _viewKey): the
+   figure legend's own swatches and colour bar, in the detail column, in the
+   body face rather than the record's mono caps. */
+.asst-viewer-action-record .asst-view-key {
+  grid-column: 2 / -1;
+  display: flex; flex-direction: column; gap: 4px;
+  margin: 4px 0 6px;
+  font-family: var(--font-sans); letter-spacing: normal;
+}
+.asst-view-key-label { color: var(--text-secondary); font-size: var(--fs-11); }
+.asst-view-key .asst-figure-legend { gap: 6px 10px; }
+
+/* The runtime picker, dressed as the pill beside it so the two settings a
+   session is started with read as one pair.
+
+   WIDTH IS CAPPED, NOT FITTED, and that is the whole reason this block is more
+   than four lines. A <select> is laid out as wide as its WIDEST OPTION, and the
+   unusable ones carry their state ("ChatGPT Codex · not installed"), so an
+   unfitted one is ~200px on a row that also holds the channel switch, the mode
+   pill and the account. That is exactly the failure `.asst-scope`'s ellipsis
+   exists to prevent — the row scrolls with `scrollbar-width: none`, so anything
+   pushed past the right edge is not merely awkward, it is unreachable. The cap
+   costs nothing in practice: what is SELECTED is always a usable runtime, whose
+   label is short.
+
+   `flex: 0 1 auto` overrides `.asst-fascia-row > *` on equal specificity, by
+   coming later in this file — the same mechanism, and the same trade, as
+   `.asst-scope` above. */
+.asst-provider {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 17ch;
+  padding: 2px 4px 2px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  text-transform: none;
+  letter-spacing: 0;
+  cursor: pointer;
+}
+.asst-provider:hover:not(:disabled) { border-color: var(--accent); color: var(--text-primary); }
+/* Locked, not broken: a notebook is nailed to the runtime that started it, and
+   New is the way to another one. Legible rather than greyed to the floor,
+   because while locked it is the label that says WHICH runtime answered. */
+.asst-provider:disabled { cursor: default; color: var(--text-muted); opacity: 1; }
+/* The popup is painted by the platform, not by this sheet: options inherit the
+   page's colours in some engines and the OS's in others, and a half-styled
+   popup reads as a rendering fault. Two properties, both theme tokens, is the
+   most that can be set without entering that territory. */
+.asst-provider option { color: var(--text-primary); background: var(--bg-elevated); }
+
+/* ---- gate (off / no SDK / not signed in) ------------------------------- */
+/* One class on the root switches the whole panel between gated and working,
+   rather than three independent hidden flags that can disagree. */
+#assistant-panel.is-gated > .pv-panel-body,
+#assistant-panel.is-gated > .asst-pending { display: none; }
+/* The composer is hidden by EMPTYING it, not by removing it, and that is the
+   whole point. The runtime picker lives in the composer's Agent pill, and
+   the gate is exactly when that picker matters most: "you picked Codex and
+   Codex is signed out" is the truth, and changing the runtime is the only way
+   to undo it (see the note above _activeProvider in assistant.js). A
+   `display: none` on .asst-composer would lock the user out of the one
+   control that recovers the panel.
+
+   So the gate hides the field, the @ disc, Mode and Send, and leaves the Agent
+   pill standing beside the gate message that explains why it is there. */
+#assistant-panel.is-gated .asst-in-label,
+#assistant-panel.is-gated .asst-dock-bloom,
+#assistant-panel.is-gated .asst-at,
+#assistant-panel.is-gated #assistant-input,
+#assistant-panel.is-gated #assistant-mode,
+#assistant-panel.is-gated .asst-send { display: none; }
+#assistant-panel.is-gated .asst-dock-face {
+  border-color: transparent;
+  background: none;
+  padding: 0;
+}
+#assistant-panel.is-gated > .asst-composer { border-top: 0; }
+
+.asst-gate { padding: var(--sp-3); }
+.asst-gate .de-state { display: flex; flex-direction: column; gap: var(--sp-2); }
+.asst-gate .es-title {
+  font-family: var(--font-mono); text-transform: uppercase;
+  letter-spacing: var(--tracking-eye); font-size: var(--fs-13);
+  color: var(--text-primary);
+}
+.asst-gate p { margin: 0; font-size: var(--fs-12); line-height: var(--lh-normal); }
+.asst-gate-detail { color: var(--text-muted); }
+.asst-cmd {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--bg-card);
+}
+.asst-cmd code {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  font: 500 var(--fs-12)/1.4 var(--font-mono);
+  color: var(--accent);
+  user-select: all;
+}
+/* A Material Symbol inside .btn-mini has no size rule anywhere in the app and
+   would default to the font's 24px, making the button taller than its row. */
+.asst-icon-btn .material-symbols-outlined { font-size: var(--fs-14); line-height: 1; }
+.asst-gate-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.asst-gate p a { color: var(--accent); }
+
+/* ---- the notebook ------------------------------------------------------ */
+
+.asst-notebook {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Entries are separated by a hairline, never by a card and never by a gap: a
+   notebook is a continuous document, and boxing each turn would re-introduce
+   the "two kinds of thing" reading the single panel exists to remove. */
+.asst-entry {
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  column-gap: var(--sp-2);
+  padding: var(--sp-3) 0;
+}
+.asst-entry + .asst-entry { border-top: 1px solid var(--rule); }
+.asst-entry.is-new { animation: fadeIn var(--dur) var(--ease-out); }
+
+/* The gutter is the single strongest notebook signal in the design and the
+   cheapest: a mono execution counter, a state glyph, and a spine that binds a
+   question to everything it produced. The spine IS the gutter's right edge. */
+.asst-gutter {
+  border-right: 1px solid var(--rule);
+  padding-right: var(--sp-1);
+}
+/* Sticky, and that is the point. One entry can be a screen and a half tall —
+   a figure, a 200-row table and forty lines of prose — and a counter that
+   scrolls away with the question leaves you reading a result with no idea
+   which question produced it. Stuck to the top of the scroller, the number is
+   answering that continuously. */
+.asst-gutter-mark {
+  position: sticky;
+  top: var(--sp-2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.asst-n {
+  font: 400 var(--fs-11)/1.4 var(--font-mono);
+  letter-spacing: var(--tracking-cap);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.asst-glyph { font-size: 14px; color: var(--text-muted); }
+.asst-glyph.is-ok { color: var(--accent); }
+.asst-glyph.is-error { color: var(--danger); }
+
+/* min-width: 0 on the content column is not optional. A grid item's automatic
+   minimum size is its min-content size, so one unbroken gene id, path or URL
+   would otherwise widen the whole panel rather than wrapping. */
+.asst-entry-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+/* The source cell. Never a right-aligned bubble — the chat bubble is precisely
+   the idiom that makes a panel read as a chat box bolted to a data app. */
+.asst-prompt {
+  padding: var(--sp-2) var(--sp-3);
+  border-left: 2px solid var(--accent);
+  /* All four corners, on the panel's one interior rung: at --radius-md the
+     2px accent edge simply follows the curve, and the cell is not the one
+     hard-cornered box in a panel whose composer is 20px round. */
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  font: 500 var(--fs-13)/var(--lh-normal) var(--font-sans);
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+/* ---- method drawer ----------------------------------------------------- */
+/* The answer to "twenty tool calls bury the prose": when the entry is finished
+   its whole tool history is ONE line. Open while running, so the user watches
+   the work instead of staring at a frozen panel. */
+.asst-method { flex: none; }
+.asst-method > summary {
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.asst-method > summary:hover { color: var(--text-secondary); }
+/* Capped and scrolled, so a sixty-call turn loses ITS scroll and not the
+   notebook's. Every cap in this sheet is load-bearing for the same reason. */
+.asst-method-body {
+  margin-top: var(--sp-2);
+  max-height: 30vh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-left: var(--sp-2);
+  border-left: 1px solid var(--rule-soft);
+}
+
+/* A tool call is a log line, not a message: one row, dimmed, truncated. The
+   whole point is that it can be ignored.
+   A GRID, not a flex row: a fixed name column means twenty rows align into a
+   readable column instead of twenty ragged ones, which is what makes a long
+   turn skimmable without being read. */
+.asst-tool {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr) auto;
+  column-gap: var(--sp-2);
+  align-items: baseline;
+  min-width: 0;
+  padding: 1px 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap);
+  color: var(--text-muted);
+}
+/* Kind is carried by colour, on the LABEL only — a tool name is chrome, and
+   chrome may be tinted where a data mark may not. Read-only tools stay muted;
+   anything that can change something on the machine takes --warning; this
+   app's own MCP tools take the accent, because they can do nothing a browser
+   request could not already do. */
+.asst-tool-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+}
+.asst-tool-name.is-effectful { color: var(--warning); }
+.asst-tool-name.is-own { color: var(--accent); }
+.asst-tool-detail {
+  min-width: 0;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The row is a button so the truncated argument can be read without leaving
+   the panel — the tooltip is a mouse-only affordance and a truncated `rm -rf`
+   is exactly the thing a user must be able to finish reading. */
+button.asst-tool {
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: none;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+}
+button.asst-tool:hover { background: var(--bg-hover); }
+button.asst-tool:active { background: var(--bg-hover); box-shadow: inset 0 0 0 1px var(--accent); }
+.asst-tool.is-open .asst-tool-detail {
+  white-space: pre-wrap;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+}
+.asst-verdict {
+  font: 500 var(--fs-10)/1 var(--font-mono);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+}
+.asst-verdict.ok { color: var(--accent); }
+.asst-verdict.no { color: var(--text-muted); }
+.asst-verdict.expired { color: var(--warning); }
+
+/* The PERM chip. Its markup carries `is-effectful`, but that class is styled
+   only as `.asst-tool-name.is-effectful` — a different element — so without
+   this rule the one line in the drawer that records a SAFETY DECISION would
+   render as a neutral grey chip indistinguishable from FIGURE or TABLE. This
+   is the row somebody scrolls back to when asking "what did I approve?", and
+   it has to be findable. */
+.asst-perm-record .pvs-tag { border-color: var(--warning); color: var(--warning); }
+
+/* One thinking drawer per ENTRY, not one per block: a fresh <details> for
+   every ThinkingBlock would make a stack of collapsed accordions where one
+   belongs. */
+.asst-think > summary {
+  font: 400 var(--fs-11)/1.4 var(--font-mono);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.asst-think-body {
+  margin-top: var(--sp-1);
+  padding-left: var(--sp-2);
+  border-left: 1px solid var(--rule-soft);
+  max-height: 22vh;
+  overflow: auto;
+  font-size: var(--fs-11);
+  line-height: var(--lh-normal);
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ---- the output stream ------------------------------------------------- */
+/* Published panels and model prose, interleaved in arrival order, because that
+   is the honest record of what the model said and showed. Each published panel
+   is a `.pvt-out` section with a `.pvt-out-title`, exactly like a community
+   tool's result — so the two read as one system. */
+.asst-stream {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+/* .pvt-out-title carries its own top rule. On the first section in an entry
+   that rule lands directly under the prompt block and doubles it. */
+.asst-stream > .asst-readout:first-child > .asst-out-head > .pvt-out-title {
+  border-top: 0; padding-top: 0;
+}
+.asst-out-head { display: flex; align-items: baseline; gap: var(--sp-2); }
+.asst-out-head .pvt-out-title { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+/* R01, R02… A published result is the thing a paper cites, so it gets a
+   stable handle the prose and the export can both refer to. */
+.asst-rid {
+  flex: 0 0 auto;
+  font: 500 var(--fs-10)/1 var(--font-mono);
+  letter-spacing: var(--tracking-cap);
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.asst-caption {
+  margin: 0;
+  font: 400 var(--fs-11)/var(--lh-normal) var(--font-sans);
+  color: var(--text-muted);
+}
+/* Provenance, on the result rather than on the session. Which dataset, how
+   big, which run directory — the three things you need to find the file again
+   or to say where a figure came from. */
+.asst-provenance {
+  margin: 0;
+  font: 400 var(--fs-10)/1.5 var(--font-mono);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+/* A figure is a real button, not an <img> with an onclick, which would be
+   unfocusable and unreachable from the keyboard. Full-bleed, so it takes the
+   SURFACE press treatment rather than a scale — shrinking a row that spans its
+   container reveals the ground on both edges and reads as a glitch. */
+.asst-figure-btn {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  /* Figures are rendered on the app's dark plate by agent_kit.style(), in both
+     themes, so the plate is stated here rather than inherited from the theme. */
+  background: var(--ink);
+  cursor: zoom-in;
+  overflow: hidden;
+  transition: border-color var(--transition);
+}
+.asst-figure-btn:hover { border-color: var(--accent); }
+.asst-figure-btn:active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.asst-figure {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  max-height: min(60vh, 460px);
+  object-fit: contain;
+}
+
+/* `.asst-prose` is the ONE prose class. */
+/* The ANSWER is a surface for the same reason the question is: the question
+   is a filled, rounded cell, and a reply as bare text on the panel's own
+   ground beside it would read as two different kinds of object — one
+   composed, one leftover.
+
+   Deliberately NOT the same fill as .asst-prompt. The pair has to say who is
+   speaking without a label: the question keeps --bg-secondary and its 2px
+   accent edge, the answer takes the lighter --bg-card and a plain hairline.
+   Same rung, same padding, different weight of voice.
+
+   Both stay OPAQUE. This is the one place in the panel where body text sits on
+   a surface, so it is the one place a translucent fill would cost contrast.
+   --bg-card measures 15.8:1 against --text-primary on the dark theme and
+   17.4:1 on cream. */
+.asst-prose {
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  font: 400 var(--fs-13)/var(--lh-normal) var(--font-sans);
+  color: var(--text-primary);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* One `text` event makes one .asst-prose, and a turn emits several — so a
+   single answer arrives as three or four consecutive blocks. Carded
+   individually they read as a stack of unrelated notes. Adjacent blocks close
+   the --sp-3 stream gap and drop the edge between them, so consecutive prose
+   is ONE surface no matter how the stream happened to be chunked. */
+.asst-prose + .asst-prose {
+  margin-top: calc(var(--sp-3) * -1);
+  border-top: 0;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+.asst-prose:has(+ .asst-prose) {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.asst-prose > :first-child { margin-top: 0; }
+.asst-prose p { margin: 0 0 var(--sp-2); }
+.asst-prose p:last-child { margin-bottom: 0; }
+.asst-prose ul, .asst-prose ol { margin: 0 0 var(--sp-2); padding-left: var(--sp-5); }
+.asst-prose li { margin-bottom: 2px; }
+.asst-prose h3, .asst-prose h4, .asst-prose h5, .asst-prose h6 {
+  margin: var(--sp-3) 0 var(--sp-1);
+  font: 600 var(--fs-13)/var(--lh-snug) var(--font-sans);
+  color: var(--text-primary);
+}
+.asst-prose code {
+  font: 500 var(--fs-12)/1.4 var(--font-mono);
+  background: var(--bg-hover);
+  border-radius: var(--radius-xs);
+  padding: 1px 4px;
+  overflow-wrap: anywhere;
+}
+.asst-prose blockquote {
+  margin: 0 0 var(--sp-2);
+  padding-left: var(--sp-3);
+  border-left: 2px solid var(--rule);
+  color: var(--text-secondary);
+}
+/* Capped for the same reason every other block in this sheet is: model output
+   is unbounded, and one 300-line block otherwise buries the entry. */
+.asst-code {
+  margin: 0 0 var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  font: 500 var(--fs-11)/1.55 var(--font-mono);
+  color: var(--text-secondary);
+  max-height: 22em;
+  overflow: auto;
+  white-space: pre;
+}
+
+/* A published number is DATA, not chrome — so it does not take the accent, and
+   it does not take --tracking-display, which is reserved for proportional
+   headlines at 28px and above. */
+.asst-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  gap: var(--sp-2);
+}
+.asst-metric {
+  min-width: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-md);
+}
+.asst-metric-value {
+  font: 500 var(--fs-16)/1.2 var(--font-mono);
+  letter-spacing: var(--tracking-body);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.asst-metric-value span { font-size: var(--fs-11); color: var(--text-muted); margin-left: 3px; }
+.asst-metric-label {
+  margin-top: 3px;
+  font: 400 var(--fs-11)/var(--lh-snug) var(--font-sans);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* An error the user has to see, not a log line. color-mix so it follows the
+   cream theme. */
+.asst-error {
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--text-primary);
+  font-size: var(--fs-12);
+  line-height: var(--lh-normal);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ---- receipt ----------------------------------------------------------- */
+/* What the entry cost, and the actions the notebook exists for. All three
+   numbers are emitted by the backend. */
+.asst-receipt {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+  padding-top: var(--sp-2);
+  border-top: 1px solid var(--rule-soft);
+  font: 400 var(--fs-11)/1.4 var(--font-mono);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.asst-receipt.is-error { color: var(--danger); }
+.asst-entry-actions { margin-left: auto; display: flex; gap: 4px; }
+
+/* ---- pending approvals ------------------------------------------------- */
+/* Pinned between the notebook and the composer, never in the scroll. A pending
+   permission blocks the whole turn for five minutes and then auto-denies; a
+   card appended below the fold makes the assistant look hung for all of it. */
+.asst-pending {
+  margin: 0 var(--sp-3) var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--warning) 10%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.asst-pending[hidden] { display: none; }
+.asst-pending-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font: 500 var(--fs-11)/1 var(--font-mono);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+  color: var(--text-primary);
+}
+.asst-pending-head .material-symbols-outlined { font-size: var(--fs-14); line-height: 1; color: var(--warning); }
+.asst-countdown { margin-left: auto; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.asst-pending-detail {
+  margin: 0;
+  padding: var(--sp-2);
+  max-height: 96px;
+  overflow: auto;
+  border-radius: var(--radius-xs);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  font: 500 var(--fs-11)/1.5 var(--font-mono);
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.asst-pending-actions { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
+
+/* ---- composer ---------------------------------------------------------- */
+/* A SIBLING of .pv-panel-body, not a child. That structure is what makes the
+   composer un-clippable: it is a non-shrinking child of the
+   panel's own flex column, so it is always the last visible band and a long
+   notebook can never push it past the shell's overflow. */
+.asst-composer {
+  border-top: 1px solid var(--rule);
+  padding: var(--sp-2) var(--sp-3) var(--sp-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+/* Aligned to the same 28px column as every entry's gutter counter. That one
+   alignment is what makes the composer read as the next cell in the notebook
+   rather than as a chat box bolted to the bottom. */
+.asst-in-label {
+  font: 400 var(--fs-11)/1 var(--font-mono);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+/* ---- the dock: one glass object ----------------------------------------
+   The composer reads as a single frosted slab with coloured light bleeding
+   past its corners. Three facts drive the structure, and none of them is
+   obvious from the look alone:
+
+   1. It is NOT .pv-glass-surface, though that is the house glass class. That
+      rule sets `overflow: hidden` and spends BOTH pseudo-element slots
+      (::before is the material sheen, ::after the masked 1px rim). The bloom
+      has to escape the corners, and it needs a layer of its own — so it gets
+      a real child instead, the same move .plate-spot makes in style.css for
+      the same reason.
+
+   2. The frost is PAINTED, not a backdrop-filter. The panel above is already
+      .pv-panel-floating, which is `backdrop-filter: var(--hud-filter)` over a
+      0.88–0.94α gradient (analysis.css says so in words, at that rule's
+      backdrop-filter). A second backdrop-filter nested inside that one blurs
+      its parent's near-opaque ground rather than the page: real GPU cost, no
+      visible blur. A
+      translucent fill over the bloom gets the same look for nothing, and it
+      sidesteps the whole @supports / reduced-transparency fallback chain that
+      a nested backdrop-filter would have dragged in.
+
+   3. The CHARACTER is a hero composer's — radius, bloom, @ disc, two pills,
+      circular send — and the scale is not: this is a ~400px side panel. Type
+      stays at the panel's --fs-13 and the controls stay on the panel's
+      density, or the composer would tower over the notebook it belongs to. */
+.asst-dock {
+  position: relative;
+  /* No overflow, no radius, no background. Positioning context only. */
+}
+/* The bloom. Inset NEGATIVELY so the light starts outside the face and washes
+   inward under it — that is what makes it read as light behind glass instead
+   of as a coloured border drawn on top. --composer-bloom is one token holding
+   the whole four-gradient stack (tokens.css), which is also its off-switch:
+   system.css repoints it to `none` under both prefers-reduced-transparency and
+   prefers-contrast, and this rule then paints nothing at all. */
+.asst-dock-bloom {
+  position: absolute;
+  /* --sp-2, and not a rung more. The composer's side padding is --sp-3, so
+     this is the largest negative inset whose LAYOUT BOX still stays inside the
+     panel — at --sp-5 the box would overhang the panel edge by 8px. The visible
+     spread is not limited to the box: `filter: blur()` paints well outside it,
+     which is what actually gives the four lights somewhere to come from. */
+  inset: calc(var(--sp-2) * -1);
+  z-index: 0;
+  pointer-events: none;
+  border-radius: var(--radius-xl);
+  background-image: var(--composer-bloom);
+  /* The gradients are soft already; this diffuses them the rest of the way.
+     It is cheap because the box is ~530x190 and never
+     animates or repaints — and it is a filter, not a backdrop-filter, so it
+     costs nothing to composite and needs no @supports fallback. */
+  filter: blur(var(--sp-3));
+}
+/* The face. --radius-xl (20px) is the top of the radius scale — there is no
+   24px rung, and inventing one for a single surface would put a number in the
+   scale that nothing else in the app has a use for. */
+.asst-dock-face {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-2);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-xl);
+  background: var(--panel-translucent);
+}
+/* The @ disc. It is the screenshot control, restyled — see the note on the
+   button in assistant.js. */
+.asst-at {
+  flex: 0 0 auto;
+  align-self: flex-start;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: var(--sp-6); height: var(--sp-6);
+  border: 1px solid var(--glass-border);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  font: 400 var(--fs-14)/1 var(--font-sans);
+  cursor: pointer;
+}
+.asst-at:hover { color: var(--text-primary); border-color: var(--text-muted); }
+/* Armed for the next message — see _syncScreenshotToggle(). A screenshot is
+   otherwise never sent, so the armed state has to read as clearly different.
+   On a disc it is carried by the colour, the title and an .sr-only span. */
+.asst-at.is-active { border-color: var(--accent); color: var(--accent); }
+
+/* The field is borderless INSIDE the face: the dock already is the box, and a
+   second rounded rectangle 8px inside the first is the thing that makes a
+   composer look assembled rather than made. */
+#assistant-input {
+  width: 100%;
+  resize: none;
+  padding: 0 var(--sp-1);
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: 400 var(--fs-13)/var(--lh-normal) var(--font-sans);
+}
+/* Composed, never replaced: a bare box-shadow on focus clobbers the global
+   token ring that tokens.css applies to every focus-visible element. The ring
+   moves to the FACE because the textarea has no edge of its own —
+   :focus-within is what carries it there. */
+/* The ring MOVES to the dock, so it has to be switched off here — and that
+   needs box-shadow, not just outline: tokens.css's global :focus-visible rule
+   gives every element `box-shadow: var(--focus-ring)`, and an `outline: none`
+   alone would leave the textarea drawing a second, sharp-cornered ring inside
+   the dock's rounded one. */
+#assistant-input:focus-visible { outline: none; box-shadow: none; }
+/* Note a text field always matches :focus-visible while focused, by spec —
+   it accepts keyboard input, so the UA cannot treat pointer focus as
+   different. There is therefore no way to distinguish the programmatic focus
+   open() performs on every show from a real one, and :focus-within would have
+   behaved identically. The answer is not a better selector but a quieter ring.
+   --focus-ring is `0 0 0 2px bg, 0 0 0 4px accent`, tuned for a small control
+   on a plain ground; on a 534x150 slab it would be the loudest object on
+   screen and bury the material underneath it. A 1px accent edge plus the existing
+   --accent-glow halo is unambiguous at a glance and lets the dock stay a
+   surface. Both halves are tokens, and both follow the theme. */
+.asst-dock-face:has(#assistant-input:focus-visible) {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-glow);
+}
+.asst-composer-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+/* ---- pills and the circular send ---------------------------------------
+   .asst-mode is a pill (--radius-pill, transparent, bordered), and
+   .asst-pill is that rule generalised rather than a second lozenge with
+   slightly different numbers. --sp-05 / --sp-15 exist for this padding: a pill
+   is sized by its text and its radius, not by the page's 4pt grid, and 4px of
+   vertical padding on an 11px cap makes a 27px lozenge where 22px is wanted. */
+.asst-pill {
+  display: inline-flex; align-items: center; gap: var(--sp-05);
+  padding: var(--sp-05) var(--sp-15);
+  min-width: 0;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.asst-pill > span:not(.asst-pill-caret) {
+  overflow: hidden; text-overflow: ellipsis; min-width: 0;
+}
+.asst-pill:hover { border-color: var(--accent); color: var(--text-primary); }
+.asst-pill-caret { font-size: var(--fs-14); line-height: 1; opacity: 0.7; }
+/* "You picked Codex and Codex is signed out" — the pill is the way out of that
+   gate, so it has to look like the thing to press. Border and text, never a
+   fill: --warning has no light-theme value (see the note further down). */
+.asst-pill.is-unready { border-color: var(--warning); color: var(--warning); }
+
+/* `flex: 0 1 auto` with a percentage cap, NOT `max-width` on the pill itself.
+   A percentage max-width on a flex item inside a shrink-to-fit inline-flex
+   wrapper resolves against a containing block that is itself still being
+   sized — it would collapse "Claude Code" to a 48px "C…" while 400px of the
+   row sat empty. Capping the wrapper, which has a resolved parent, avoids it. */
+.asst-pill-wrap {
+  position: relative;
+  display: inline-flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 55%;
+}
+/* Opens UPWARD. The composer is the last band in the panel, so a popover that
+   dropped down would open past the panel's own bottom edge. */
+.asst-agent-pop {
+  position: absolute;
+  bottom: calc(100% + var(--sp-1));
+  left: 0;
+  z-index: var(--z-popover);
+  display: grid;
+  gap: var(--sp-2);
+  width: max-content;
+  /* Sized to the CONTENT it has to hold, not to the grid: the floor is a model
+     <select> showing a full version id without truncating to uselessness, and
+     the ceiling keeps the popover inside the panel at its registered minimum
+     width. */
+  min-width: 220px;
+  max-width: 300px;
+  padding: var(--sp-2);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  box-shadow: var(--elev-2);
+  text-transform: none;
+  letter-spacing: var(--tracking-body);
+}
+.asst-pop-label {
+  display: grid; gap: var(--sp-1); min-width: 0;
+  font-size: var(--fs-11); color: var(--text-secondary);
+}
+.asst-pop-label select { width: 100%; min-width: 0; }
+/* A select hidden by _syncProvider (one runtime is not a choice) must take its
+   label with it, or the popover shows the word "Runtime" over nothing. */
+.asst-pop-label:has(> select[hidden]) { display: none; }
+
+/* Send and Stop are the same disc; only one is ever on screen. */
+.asst-send {
+  flex: 0 0 auto;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: var(--sp-8); height: var(--sp-8);
+  border: 1px solid var(--glass-border);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.asst-send .material-symbols-outlined { font-size: var(--fs-18); line-height: 1; }
+.asst-send:hover:not(:disabled) { color: var(--text-primary); border-color: var(--text-muted); }
+/* Disabled is the RESTING look here, not an error: Send is disabled for the
+   whole of every turn. It must read as "not now", never as "broken". */
+.asst-send:disabled { cursor: default; opacity: 0.45; }
+.asst-send.is-stopping { opacity: 0.6; }
+
+
+/* ---- light theme ------------------------------------------------------- */
+body.theme-light .asst-cmd { background: var(--bg-card); }
+
+/* --warning is the ONE status token style.css never redeclares for the cream
+   theme. #ffab00 measures about 1.9:1 as text on white, so on this theme every
+   place that uses it as a LABEL falls back to ordinary text and lets the border
+   and the 10% tint carry the meaning on their own. As a border and as a tint it
+   is legal in both themes, which is why nothing else changes — note that the
+   PERM chip and the `expired` verdict below keep their warning BORDER here and
+   give up only the text colour. */
+body.theme-light .asst-mode.is-auto,
+body.theme-light .asst-pill.is-unready,
+body.theme-light .asst-state.is-waiting { color: var(--text-primary); }
+/* The dock on cream. --panel-translucent and --glass-border are both
+   redeclared for this theme, so the face needs nothing — but the bloom does:
+   at the dark stack's alpha it reads as four bruises on a light ground, so
+   tokens.css declares a separate, deeper, half-alpha stack under
+   body.theme-light and this sheet simply inherits it. The only thing that
+   genuinely changes here is the field's placeholder, which is --text-muted in
+   both themes but sits on a much brighter ground. */
+body.theme-light #assistant-input::placeholder { color: var(--text-secondary); }
+/* --glass-border is rgba(255,255,255,0.22) on the dark theme, where white at
+   low alpha reads as a lit edge. style.css's body.theme-light block
+   redeclares it as rgba(255,255,255,0.75) for cream — nearly opaque WHITE on a
+   near-white ground, which is not an edge at all, so the dock would lose its
+   outline entirely in light theme. --glass-border-hi is the dark-ink twin
+   (rgba(34,30,20,0.22), tokens.css) and is what every other cream surface
+   uses. */
+body.theme-light .asst-dock-face,
+body.theme-light .asst-pill,
+body.theme-light .asst-send,
+body.theme-light .asst-at,
+body.theme-light .asst-agent-pop { border-color: var(--glass-border-hi); }
+body.theme-light .asst-tool-name.is-effectful { color: var(--text-primary); font-weight: 500; }
+body.theme-light .asst-pending-head .material-symbols-outlined { color: var(--text-primary); }
+body.theme-light .asst-perm-record .pvs-tag { color: var(--text-primary); font-weight: 500; }
+body.theme-light .asst-verdict.expired { color: var(--text-primary); font-weight: 500; }
+
+/* Model and thinking effort. Inside the Agent popover they have a column of
+   their own and can simply stack. The grid stays a grid because
+   #assistant-model-custom and .asst-model-note both span it. */
+.asst-model-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.asst-model-settings[hidden], #assistant-model-custom[hidden] { display: none; }
+.asst-model-settings label { display: grid; gap: var(--sp-1); min-width: 0; font-size: var(--fs-11); color: var(--text-secondary); }
+.asst-model-label { grid-column: 1 / -1; }
+.asst-model-settings .asst-provider { width: 100%; max-width: 100%; min-width: 0; }
+#assistant-model-refresh { justify-self: end; }
+#assistant-model-custom { grid-column: 1 / -1; width: 100%; min-width: 0; }
+.asst-model-note { grid-column: 1 / -1; margin: 0; font-size: var(--fs-11); color: var(--text-muted); }
+.asst-model-note:empty { display: none; }
+
+/* ---- interactive_figure panel (frontend/js/interactiveFigure.js) ------- */
+.asst-figure-interactive-mount { width: 100%; }
+.asst-figure-state {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 120px; padding: 16px;
+  border: 1px dashed var(--border); border-radius: var(--radius-sm);
+  color: var(--text-muted); font-size: var(--fs-11); text-align: center;
+}
+.asst-figure-error { color: var(--danger, var(--text-muted)); border-color: var(--danger, var(--border)); }
+.asst-figure-interactive { display: flex; flex-direction: column; gap: 8px; }
+.asst-figure-toolbar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+.asst-figure-title {
+  flex: 1 1 auto; min-width: 0; font-size: var(--fs-11); font-weight: 500;
+  color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.asst-figure-layer-select { max-width: 220px; }
+.asst-figure-stage {
+  position: relative;
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--ink); overflow: hidden;
+  max-width: 100%;
+}
+.asst-figure-canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.asst-figure-tooltip {
+  position: absolute; top: 0; left: 0; z-index: 2; pointer-events: none;
+  max-width: 240px; padding: 6px 8px;
+  background: var(--surface, var(--ink-card, #10132a));
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  font-size: var(--fs-11); color: var(--text-primary);
+  white-space: pre-line; box-shadow: 0 4px 16px rgba(0,0,0,0.35);
+}
+.asst-figure-legend-host { min-height: 1px; }
+.asst-figure-legend {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  font-size: var(--fs-11); color: var(--text-secondary);
+}
+.asst-figure-legend-item { display: inline-flex; align-items: center; gap: 5px; }
+.asst-figure-legend-swatch {
+  display: inline-block; width: 10px; height: 10px; border-radius: 2px;
+  border: 1px solid rgba(255,255,255,0.15);
+}
+.asst-figure-colorbar {
+  width: 160px; height: 10px; border-radius: 3px;
+  border: 1px solid var(--border);
+}
+.asst-figure-colorbar-range {
+  display: flex; justify-content: space-between; width: 160px;
+  font-size: var(--fs-11); color: var(--text-muted);
+}
+
+/* ---- links to the Cell View (frontend/js/figureLinks.js) ---------------- */
+/* .btn-mini sets its own display, which beats the UA's [hidden] rule — the
+   figure toolbar toggles these with `hidden`, so make it win. */
+.asst-figure-interactive [hidden] { display: none !important; }
+.asst-figure-link-chip {
+  font-size: var(--fs-11); color: var(--text-muted);
+  padding: 1px 7px; border: 1px solid var(--border); border-radius: 999px;
+  white-space: nowrap;
+}
+.asst-figure-link-chip.is-live { color: var(--accent); border-color: var(--accent-glow, var(--accent)); }
+.asst-figure-note { font-size: var(--fs-11); color: var(--text-muted); }
+.asst-figure-legend-item.is-link { cursor: pointer; border-radius: 4px; padding: 1px 4px; margin: -1px -4px; }
+.asst-figure-legend-item.is-link:hover,
+.asst-figure-legend-item.is-link:focus-visible { background: var(--accent-soft); outline: none; }
+.asst-figure-legend-item.is-pinned { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.asst-figure-legend-title { color: var(--text-muted); }
+.asst-figure-colorbar-wrap { display: flex; flex-direction: column; gap: 2px; }
+.asst-chart .asst-figure-legend-host { display: flex; flex-direction: column; gap: 6px; }
+.asst-figure-size-dot {
+  display: inline-block; border-radius: 50%;
+  background: var(--text-secondary);
+}
+
+/* ---- non-spatial charts (frontend/js/figureCharts.js) ------------------- */
+.asst-chart { position: relative; }
+.asst-chart-scroll {
+  max-width: 100%; overflow: auto;
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--ink); padding: 6px;
+}
+.asst-chart-svg { display: block; font-size: 11px; }
+.asst-chart-label { fill: var(--text-secondary); font-size: 11px; }
+.asst-chart-label.is-link { fill: var(--text-primary); cursor: pointer; }
+.asst-chart-label.is-link:hover,
+.asst-chart-label.is-link:focus-visible { fill: var(--accent); outline: none; }
+.asst-chart-label.is-pinned { fill: var(--accent); font-weight: 600; }
+.asst-chart-tick { fill: var(--text-muted); font-size: 10px; }
+.asst-chart-axis { fill: var(--text-secondary); font-size: 11px; }
+.asst-chart-value { fill: #f2f3f8; font-size: 10px; }
+.asst-chart-value.on-light { fill: #10121c; }
+.asst-chart-gridline { stroke: var(--border); stroke-width: 1; }
+.asst-chart-cell { stroke: transparent; stroke-width: 1.5; }
+.asst-chart-cell.is-link { cursor: pointer; }
+.asst-chart-cell.is-link:hover { stroke: var(--text-primary); }
+.asst-chart-cell.is-pinned { stroke: var(--accent); stroke-width: 2; }
+.asst-chart-hit { fill: transparent; }
+.asst-chart-dot { stroke: transparent; stroke-width: 1.5; pointer-events: none; }
+.asst-chart-dot.is-link { cursor: pointer; }
+.asst-chart-hit:hover + .asst-chart-dot.is-link { stroke: var(--text-primary); }
+.asst-chart-dot.is-pinned { stroke: var(--accent); stroke-width: 2; }
+/* Only a bar the spec gave no colour: a CSS fill would beat the SVG fill
+   attribute and paint every model-chosen colour in the accent. */
+.asst-chart-bar { opacity: 0.85; }
+.asst-chart-bar:not([fill]) { fill: var(--accent); }
+.asst-chart-rowhit { fill: transparent; }
+.asst-chart-barrow.is-link { cursor: pointer; }
+.asst-chart-barrow.is-link:hover .asst-chart-rowhit,
+.asst-chart-barrow.is-link:focus-visible .asst-chart-rowhit { fill: var(--accent-soft); }
+.asst-chart-barrow:focus-visible { outline: none; }
+.asst-chart-barrow.is-pinned .asst-chart-rowhit { fill: var(--accent-soft); stroke: var(--accent); }
+.asst-chart-barrow.is-pinned .asst-chart-bar { opacity: 1; }
+rect.asst-chart-bar.is-link { cursor: pointer; }
+rect.asst-chart-bar.is-pinned { stroke: var(--accent); stroke-width: 2; opacity: 1; }
+.asst-chart-point { stroke: transparent; stroke-width: 1.5; }
+.asst-chart-point.is-link { cursor: pointer; stroke: rgba(255,255,255,0.35); stroke-width: 0.8; }
+.asst-chart-point.is-link:hover { stroke: var(--text-primary); stroke-width: 1.5; }
+.asst-chart-point.is-pinned { stroke: var(--accent); stroke-width: 2.5; }
+
+/* ---- composed_chart (frontend/js/figureComposed.js) -------------------- */
+/* Decoration never takes a click from the data under it — a reference line
+   drawn across a bar must not swallow the bar's click. */
+.asst-chart-rule, .asst-chart-gridline, .asst-chart-axisline,
+.asst-chart-tick, .asst-chart-axis { pointer-events: none; }
+.asst-chart-axisline { stroke: var(--text-muted); stroke-width: 1; opacity: 0.6; }
+.asst-chart-line { stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
+.asst-chart-line.is-dashed, .asst-chart-rule.is-dashed { stroke-dasharray: 5 4; }
+.asst-chart-linehit { fill: none; stroke: transparent; stroke-width: 10; pointer-events: stroke; }
+.asst-chart-area { opacity: 0.35; stroke: none; }
+.asst-chart-rule { stroke-width: 1.2; opacity: 0.8; }
+.asst-chart-marktext { font-size: 11px; }
+.asst-chart-errorbar line { stroke-width: 1.5; }
+.asst-composed-series.is-link { cursor: pointer; }
+.asst-composed-series.is-link:hover .asst-chart-line,
+.asst-composed-series.is-link:focus-visible .asst-chart-line { stroke-width: 3; }
+.asst-composed-series:focus-visible { outline: none; }
+.asst-composed-series.is-pinned .asst-chart-line { stroke-width: 3.2; }
+.asst-composed-series.is-pinned .asst-chart-area { opacity: 0.6; }
+.asst-composed-legend.is-link { cursor: pointer; }
+.asst-composed-legend.is-link:hover .asst-chart-rowhit,
+.asst-composed-legend.is-link:focus-visible .asst-chart-rowhit { fill: var(--accent-soft); }
+.asst-composed-legend:focus-visible { outline: none; }
+.asst-composed-legend.is-pinned .asst-chart-rowhit { fill: var(--accent-soft); stroke: var(--accent); }
+.asst-composed-bar.is-link:hover { stroke: var(--text-primary); stroke-width: 1.5; }
+.asst-chart-errorbar.is-link { cursor: pointer; }
+.asst-chart-errorbar.is-pinned line { stroke: var(--accent); stroke-width: 2.5; }
+.asst-chart-marktext.is-link { cursor: pointer; text-decoration: underline; }
+.asst-chart-marktext.is-pinned { fill: var(--accent); font-weight: 600; }
+
+.asst-chart.is-zoomable .asst-chart-svg { cursor: grab; touch-action: pan-y; }
+.asst-chart.is-zoomable .asst-chart-svg:active { cursor: grabbing; }
+.asst-figure-paint.is-active { border-color: var(--accent); color: var(--accent); }
+
+/* ---- image_map (frontend/js/figureImageMap.js) ------------------------- */
+.asst-imagemap { position: relative; width: 100%; line-height: 0; }
+.asst-imagemap-img { display: block; width: 100%; height: auto; user-select: none; }
+.asst-imagemap-overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
+.asst-imagemap-region { fill: transparent; stroke: transparent; stroke-width: 3;
+  vector-effect: non-scaling-stroke; }
+.asst-imagemap-region.is-polyline { fill: none; stroke-width: 12; pointer-events: stroke; }
+.asst-imagemap-region:hover { stroke: rgba(255, 255, 255, 0.55); stroke-width: 1.5; }
+.asst-imagemap-region.is-polyline:hover { stroke: rgba(255, 255, 255, 0.25); stroke-width: 12; }
+.asst-imagemap-region.is-link { cursor: pointer; }
+.asst-imagemap-region.is-link:hover { stroke: var(--accent); stroke-width: 1.5; fill: var(--accent-soft); }
+.asst-imagemap-region:focus-visible { outline: none; stroke: var(--accent); stroke-width: 2; }
+.asst-imagemap-region.is-pinned { stroke: var(--accent); stroke-width: 2.5; fill: var(--accent-soft); }
+.asst-imagemap-region.is-polyline.is-pinned { fill: none; stroke: var(--accent-glow, var(--accent)); stroke-width: 6; }

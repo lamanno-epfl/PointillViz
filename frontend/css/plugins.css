@@ -1,0 +1,759 @@
+/* ==========================================================================
+   plugins.css — community tools (frontend/js/plugins.js).
+
+   Three surfaces: the Community Tools group inside the Tools tab (the
+   installed tools, and the Tool Store under them), the tool windows, one per
+   opened tool (generated form, device switch and the result kinds), and the
+   install dialog. Tokens only — no raw colours — so a theme switch reaches
+   all three.
+
+   The INSTALLED cards are deliberately NOT styled here. They carry the
+   built-in launchers' own .tool-launcher-card / .tool-launcher-title-row /
+   .tool-launcher-meta classes from style.css, because a community tool that
+   looked different from a built-in would read as second-class. Only the two
+   things a built-in card does not have — the icon mark and the unavailable
+   state — are added below. The STORE's cards are not launchers and are styled
+   here in full, after the store website's own.
+
+   SPECIFICITY WARNING (see ligandreceptor.css's note on the same trap):
+   `.legend li` in style.css is (0,1,1) and sets `display:flex`,
+   which beats any bare single-class rule (0,1,0). The list-row rule here is
+   therefore scoped as `.<list> li.<row>` (0,2,1). Un-scoping it collapses its
+   rows onto a single flex line, silently. (The store's cards are a list too,
+   but not a .legend, so the trap does not reach them.)
+   ========================================================================== */
+
+/* ---- the Community Tools group in the Tools tab ------------------------- */
+/* Two parts under the group's own head, Installed and then Tool Store, each a
+   small mono label with its one control at the far edge, over a grid of
+   cards. */
+.pvt-part { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.pvt-part[hidden] { display: none; }
+/* A step further from the installed cards than they are from each other: the
+   store is a different list, not more of the same one. */
+.pvt-part-store { margin-top: var(--sp-4); }
+/* openStore() lands focus on the part itself, which is a region and not a
+   control: its controls carry the focus ring. */
+.pvt-part-store:focus, .pvt-part-store:focus-visible { outline: none; box-shadow: none; }
+/* Where openStore() scrolls it to: the panel's scroll-padding already clears
+   the workspace header, and from 1101px up the group's own head is pinned
+   under that (toolsgallery.css §5a), so the part keeps that much more room. */
+@media (min-width: 1101px) {
+  #viewer-body.pv-tools-mode .pvt-part-store { scroll-margin-top: calc(var(--sp-12) + var(--sp-4)); }
+}
+.pvt-part-head { display: flex; align-items: center; gap: var(--sp-2); min-height: 24px; }
+.pvt-part-title {
+  margin: 0;
+  font-family: var(--font-mono); font-size: var(--fs-11); font-weight: 500;
+  letter-spacing: var(--tracking-eye); text-transform: uppercase;
+  color: var(--text-secondary);
+}
+.pvt-part-head .btn-mini { margin-left: auto; }
+.pvt-group-status { font-size: var(--fs-11); line-height: var(--lh-snug); margin: 0; }
+.pvt-group-status:empty { display: none; }
+.pvt-err { color: var(--danger); }
+
+/* The bundle's own preview.svg fills this slot when a tool ships one; the
+   manifest's Material Symbols glyph is centred in it when it does not. The art
+   is served under `default-src 'none'` and drawn through an <img>, which is
+   what makes an author's SVG a picture and not a script (backend/serve.py). */
+.pvt-preview { display: flex; align-items: center; justify-content: center; }
+.pvt-preview-icon { font-size: 32px; color: var(--accent); opacity: 0.75; }
+/* Art gets the whole box, so the flex centring that frames a 32 px glyph is
+   turned off around it — a flex item at height:100% is layout no one should
+   have to reason about. Doubled class (0,2,0) rather than source order against
+   .pvt-preview: see the SPECIFICITY WARNING at the top of this file. */
+.pvt-preview.pvt-preview-art { display: block; }
+
+/* Disabled, never hidden: a tool the user installed and cannot find is
+   indistinguishable from a failed install. Dimmed enough to sort below the
+   runnable ones at a glance, still legible enough to read the reason. */
+.tool-launcher-card.pvt-card-off {
+  opacity: 0.55; cursor: not-allowed;
+  border-style: dashed;
+}
+.tool-launcher-card.pvt-card-off:hover {
+  border-color: var(--border); background: color-mix(in srgb, var(--bg-card) 82%, transparent);
+  box-shadow: none;
+}
+/* The one place a community card must NOT copy the built-ins' proportions.
+   .tool-launcher-meta is 0.9fr / 1.2fr because a built-in's first column holds
+   a short curated phrase. A community tool's holds whatever its manifest says
+   it does, which can be much longer and would wrap to several more lines in a
+   77 px column. The sentence gets the width and the output kinds get what
+   they need, and both cards read as one family. */
+.pvt-card .tool-launcher-meta { grid-template-columns: minmax(0, 1.7fr) minmax(0, 0.7fr); }
+.pvt-open-off { color: var(--text-muted); }
+.pvt-card-off .pvt-preview-icon { color: var(--text-muted); }
+/* A disabled card is a <button> with no clickable surface, so the one action
+   still available for an unavailable tool — removing it — has to live outside
+   it. Right-aligned under its own card so it reads as belonging to that tool
+   and not to the group. */
+.pvt-card-slot { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
+.pvt-card-remove:hover { color: var(--danger); border-color: var(--danger); }
+
+/* THE RUN BADGE: Running… while the tool's run is going, then Done or Failed
+   until its window is seen (plugins.js _paintRunBadge). A pill on the
+   picture's corner, so the card's title keeps its room; the same words are in
+   the card's name, since the picture is aria-hidden. The Update pill's small
+   mono type, in the app's accent, on an opaque ground so the picture never
+   shows through the words: outlined with a breathing dot while it runs,
+   filled once done, red when the run failed. */
+.pvt-card-run {
+  position: absolute; z-index: 1; left: var(--sp-15); bottom: var(--sp-15);
+  display: inline-flex; align-items: center; gap: var(--sp-1);
+  box-sizing: border-box; height: 20px; padding: 0 var(--sp-15);
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--bg-card));
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg-card));
+  font-family: var(--font-mono); font-size: var(--fs-10); font-weight: 500;
+  letter-spacing: var(--tracking-cap); text-transform: uppercase;
+  color: var(--accent); white-space: nowrap; pointer-events: none;
+}
+.pvt-card-run[hidden] { display: none; }
+.pvt-card-run[data-state="running"]::before {
+  content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--accent); animation: pvt-update-busy 1.2s ease-in-out infinite;
+}
+.pvt-card-run[data-state="done"] {
+  border-color: var(--accent); background: var(--accent); color: var(--bg-card);
+}
+.pvt-card-run[data-state="failed"] {
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--bg-card));
+  background: color-mix(in srgb, var(--danger) 14%, var(--bg-card));
+  color: var(--danger);
+}
+@media (prefers-reduced-motion: reduce) {
+  .pvt-card-run[data-state="running"]::before { animation: none; }
+}
+
+/* THE UPDATE PILL: the store has a newer version of an installed tool. A
+   button of its own beside the card's <button> (it may not sit inside it),
+   small, in the edition gold the store website gives a version. Outside the
+   Tools workspace it waits under its card, as Remove does; in the workspace it
+   sits in the card's head, left of the "?" (below). */
+.pvt-card-update {
+  display: inline-flex; align-items: center; justify-content: center;
+  box-sizing: border-box; height: 22px; padding: 0 var(--sp-15);
+  border: 1px solid color-mix(in srgb, var(--edition) 50%, transparent);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--edition) 10%, var(--bg-card));
+  font-family: var(--font-mono); font-size: var(--fs-10); font-weight: 500;
+  letter-spacing: var(--tracking-cap); text-transform: uppercase;
+  color: var(--edition); white-space: nowrap; cursor: pointer;
+}
+.pvt-card-update:hover {
+  border-color: var(--edition);
+  background: color-mix(in srgb, var(--edition) 18%, var(--bg-card));
+}
+/* Updating: the word stays (so the pill keeps the width the title leaves it),
+   and the pill breathes until the job ends. Reduced motion holds it dimmed. */
+.pvt-card-update.is-busy { cursor: progress; animation: pvt-update-busy 1.2s ease-in-out infinite; }
+@keyframes pvt-update-busy { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) {
+  .pvt-card-update.is-busy { animation: none; opacity: 0.6; }
+}
+/* In the workspace the slot is the positioned box the "?" sits in
+   (toolsgallery.css 6b: 20px wide at --sp-15 from the right and the top), so
+   the pill takes the same top and stops --sp-1 short of the "?". On a compact
+   card it is a gold circle with the glyph alone, so the title keeps its room:
+   the row already clears the "?" with 20px; the pill adds its width and the
+   --sp-1 gap. A disabled card has no "?", and the pill takes that corner. */
+#viewer-body.pv-tools-mode .pvt-card-slot { --pvt-update-w: 20px; }
+#viewer-body.pv-tools-mode .pvt-card-update {
+  position: absolute; z-index: 2; top: var(--sp-15);
+  right: calc(var(--sp-15) + 20px + var(--sp-1));
+  width: var(--pvt-update-w); height: 20px; padding: 0;
+}
+/* The word stays in the DOM and the pill keeps its full aria-label; on a
+   compact card the glyph takes the word's place on screen. */
+#viewer-body.pv-tools-mode .pvt-card-update { font-size: 0; }
+#viewer-body.pv-tools-mode .pvt-card-update::before {
+  content: "upgrade";
+  font-family: "Material Symbols Outlined"; font-size: 14px; font-weight: 400;
+  line-height: 1; letter-spacing: normal; text-transform: none;
+  font-feature-settings: "liga";
+}
+#viewer-body.pv-tools-mode .tools-card-slot:not(:has(.tools-help-btn)) .pvt-card-update {
+  right: var(--sp-15);
+}
+#viewer-body.pv-tools-mode .pvt-card-slot:has(.pvt-card-update) .tool-launcher-title-row {
+  padding-right: calc(20px + var(--pvt-update-w) + var(--sp-1));
+}
+
+/* ---- the Tool Store part --------------------------------------------------
+   The registry's tools as the store website draws them (its store.css,
+   .st-card), and with less: the tool's own art on the viewer's plate, its
+   name, one row of tags, and its two controls. The card answers hover and
+   focus with its edge, never with a lift, as the website's does. The grid is
+   the launcher cards' own (.tools-launcher-group-list), so the two parts
+   share their columns at every width. */
+.pvt-store-grid { list-style: none; margin: 0; padding: 0; }
+/* Nothing to list (loading, offline, all installed): the status line sits
+   right under the head instead of a part's gap below an empty grid. Scoped
+   past the workspace's `display: grid` (toolsgallery.css §5), which is later
+   in the cascade and otherwise outranks it. */
+.pvt-store-grid:empty,
+#viewer-body.pv-tools-mode .pvt-part .pvt-store-grid:empty { display: none; }
+.pvt-store-cell { display: flex; min-width: 0; }
+.pvt-store-cell[hidden] { display: none; }
+.pvt-store-card {
+  flex: 1 1 auto; min-width: 0;
+  display: flex; flex-direction: column; gap: var(--sp-2);
+  padding: var(--sp-3);
+  border: 1px solid var(--border); border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--bg-card) 82%, transparent);
+  transition: border-color var(--dur-fast) var(--ease-in);
+}
+.pvt-store-card:hover, .pvt-store-card:focus-within {
+  transition-timing-function: var(--ease-out);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+/* 12:7 is the frame every preview.svg is drawn in (240 x 140),
+   so the art meets its plate's edges. The plate is the launcher cards' own
+   (style.css .tool-launcher-preview), grid and all. */
+.pvt-store-art {
+  position: relative; overflow: hidden;
+  aspect-ratio: 12 / 7;
+  display: flex; align-items: center; justify-content: center;
+  border: 1px solid var(--border); border-radius: var(--radius);
+  background:
+    linear-gradient(color-mix(in srgb, var(--border) 35%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--border) 35%, transparent) 1px, transparent 1px),
+    color-mix(in srgb, var(--bg-primary) 70%, transparent);
+  background-size: 16px 16px;
+}
+.pvt-store-img { display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+/* No art, or art that would not load: the manifest's glyph on the bare plate. */
+.pvt-store-glyph { font-size: 36px; color: var(--text-muted); opacity: 0.7; }
+/* The name in the store website's face: sans, semibold, the author's own
+   case. Two lines at most; the store page has the rest. */
+.pvt-store-name {
+  margin: 0;
+  font-family: var(--font-sans); font-size: var(--fs-14); font-weight: 600;
+  line-height: var(--lh-snug); letter-spacing: var(--tracking-body);
+  color: var(--text-primary); overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+/* ONE row of tags. The row may wrap, but only its first line is drawn — the
+   box is one pill high — so a tag that does not fit is left out whole rather
+   than cut in half. */
+.pvt-store-tags {
+  list-style: none; margin: 0; padding: 0;
+  display: flex; flex-wrap: wrap; gap: var(--sp-1);
+  height: 20px; overflow: hidden;
+}
+.pvt-store-tag {
+  display: inline-flex; align-items: center; box-sizing: border-box; height: 20px;
+  padding: 0 var(--sp-15);
+  border: 1px solid var(--border); border-radius: var(--radius-pill);
+  font-family: var(--font-mono); font-size: var(--fs-10); letter-spacing: 0.04em;
+  color: var(--text-muted); white-space: nowrap;
+}
+/* What it is written in, and whether it can use a GPU: plain facts, in ink.
+   What it draws is a different question, so it is marked apart, as the store
+   website marks its output tags. */
+.pvt-store-tag-lang { color: var(--text-primary); border-color: color-mix(in srgb, var(--text-muted) 55%, transparent); }
+.pvt-store-tag-gpu { color: var(--edition); border-color: color-mix(in srgb, var(--edition) 45%, transparent); }
+.pvt-store-tag-out { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+.pvt-store-foot {
+  margin-top: auto; padding-top: var(--sp-2);
+  display: flex; align-items: center; gap: var(--sp-2);
+  border-top: 1px solid var(--rule);
+}
+/* Install, the card's one action, in the accent. */
+.pvt-store-install { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.pvt-store-install:hover { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+/* The way to the tool's page: an <a>, so it opens in a real tab and can be
+   middle-clicked and copied. */
+.pvt-store-page {
+  margin-left: auto; flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 24px;
+  border-radius: var(--radius-sm); color: var(--text-muted); text-decoration: none;
+}
+.pvt-store-page:hover { color: var(--accent); background: var(--accent-soft); }
+.pvt-store-page .material-symbols-outlined { font-size: 16px; }
+/* Coming soon, as on the store website: a dashed edge, an empty plate, the
+   name in the second ink, and nothing to press. */
+.pvt-store-card.pvt-store-soon { border-style: dashed; background: transparent; }
+.pvt-store-card.pvt-store-soon:hover { border-color: var(--border); }
+.pvt-store-soon .pvt-store-name { color: var(--text-secondary); }
+.pvt-store-soon-tag {
+  display: inline-flex; align-items: center; height: 20px; padding: 0 var(--sp-15);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--text-muted) 14%, transparent);
+  font-family: var(--font-mono); font-size: var(--fs-10);
+  letter-spacing: var(--tracking-cap); text-transform: uppercase; color: var(--text-muted);
+}
+/* Lit while the cards are the registry's current answer. */
+.pvt-store-live { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--border); }
+.pvt-store-live.is-live { background: var(--accent); box-shadow: 0 0 6px var(--accent-glow); }
+.pvt-store-refresh { width: 26px; height: 24px; padding: 0; }
+.pvt-store-refresh .material-symbols-outlined { font-size: 16px; }
+.pvt-store-refresh.is-loading .material-symbols-outlined { animation: spin 0.9s linear infinite; }
+.pvt-store-status { margin: 0; font-size: var(--fs-11); line-height: var(--lh-snug); }
+.pvt-store-status:empty { display: none; }
+
+/* ---- the tool windows ---------------------------------------------------- */
+/* One per opened tool, all of this one class (each id carries its tool).
+   POSITION comes from PANEL_INTERACTIONS through --pv-left/--pv-top (and
+   --pv-w/--pv-h once the user resizes), which its .pv-panel-explicit-position
+   rule applies with !important. All this rule owes is `position: absolute` for
+   those to act on, the z-index floor the floating band starts at, and a size.
+   Without the `position` the panel would lay out in normal body flow, a full
+   viewport height below the fold, where it could not overlap and so would
+   never reach the minimize rail.
+
+   Wider than --analysis-panel-default-width (380px): a generated form puts a
+   label above every control, and a result table of five columns is unreadable
+   narrower than this. The max-height is the shared token, so it ends at the
+   same place as every other floating panel. */
+.plugin-tool-panel.pv-panel-floating {
+  position: absolute;
+  z-index: 20;
+  width: 420px;
+  max-width: calc(100vw - 24px);
+  max-height: var(--analysis-panel-max-height);
+  overflow: hidden;
+}
+.pvt-body { padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
+
+/* ---- the About drawer --------------------------------------------------- */
+/* Shut by default and opened from the header, so the body starts on the form
+   and a finished run starts on its map. Bounded because the one length in here
+   the viewer does not control is the summary: the SDK allows 20,000
+   characters, which at 420 px is several panel-heights of prose. Capped and
+   scrolled — the same treatment .pvt-table-wrap and .pvt-log-body get — so a
+   tool that overruns loses its own scroll, not the panel. */
+.pvt-about {
+  display: flex; flex-direction: column; gap: 8px;
+  /* flex:none against the body's own scroller: .pv-panel-body is a flex column
+     that shrinks its children, which would squeeze an opened drawer down to two
+     lines of a clipped sentence. The drawer takes its content's height, up to
+     the cap below, and the body scrolls around it. */
+  flex: none; max-height: 34vh; overflow-y: auto;
+  padding: 8px 10px; border: 1px solid var(--border);
+  border-radius: var(--radius-xs); background: var(--bg-card);
+}
+.pvt-about[hidden] { display: none; }
+.pvt-desc { display: flex; flex-direction: column; gap: 3px; font-size: var(--fs-11);
+            line-height: var(--lh-snug); margin: 0; }
+.pvt-byline { font-family: var(--font-mono); color: var(--text-muted); }
+.pvt-about-run { display: flex; flex-direction: column; gap: 7px; }
+.pvt-about-run[hidden] { display: none; }
+/* summary — the safe markdown subset, and nothing else can appear here. */
+.pvt-about-summary { display: flex; flex-direction: column; gap: 7px; }
+.pvt-md-p { margin: 0; font-size: var(--fs-12); line-height: var(--lh-normal); }
+.pvt-md-list { margin: 0; padding-left: 18px; font-size: var(--fs-12); line-height: var(--lh-normal); }
+.pvt-md-list li { margin: 2px 0; }
+.pvt-about-summary code {
+  font-family: var(--font-mono); font-size: var(--fs-11);
+  background: var(--bg-elevated); border: 1px solid var(--border);
+  border-radius: var(--radius-xs); padding: 0 4px;
+}
+.pvt-about-links { margin: 0; }
+.pvt-about-links[hidden] { display: none; }
+/* An <a>, so the store page can be opened in a real tab, middle-clicked and
+   copied; .btn-mini only gives it the same box as the panel's own buttons. */
+.pvt-about-page { text-decoration: none; }
+/* A Material Symbol inside .btn-mini has no size of its own — style.css sizes
+   them inside .btn and inside the tab rail, neither of which this row is — and
+   the font's 24 px default would make this button taller than the close button
+   next to it. */
+.pvt-info { position: relative; }
+.pvt-info .material-symbols-outlined { font-size: var(--fs-14); line-height: 1; }
+/* The tab strip's painting dot, in the one other place the app has to say
+   "something arrived here that you have not looked at yet". */
+.pvt-info-unread::after {
+  content: ""; position: absolute; top: 1px; right: 1px;
+  width: 5px; height: 5px; border-radius: 50%; background: var(--accent);
+  box-shadow: 0 0 6px var(--accent);
+}
+
+/* ---- the generated form ------------------------------------------------- */
+.pvt-form { display: flex; flex-direction: column; gap: 10px; }
+.pvt-field { display: flex; flex-direction: column; gap: 4px; }
+/* A parameter the tool's show_when hides for the current answers. Needed
+   because the flex display above is an author rule, and an author rule beats
+   the user agent's [hidden]. */
+.pvt-field[hidden] { display: none; }
+/* A parameter shown for one answer of a choice above it (show_when): set in
+   behind a hairline, so it reads as part of that choice rather than as one
+   more setting of the form. Consecutive dependents of the same choice are one
+   group (.pvt-field-joined, set by plugins.js): the rule runs on through the
+   form's 10px gap between them instead of breaking at every row. The margin
+   pulls the row's border box up over that gap and the padding puts its
+   content back where it was. */
+.pvt-field-dependent { padding-left: 10px; border-left: 1px solid var(--border); }
+.pvt-field-dependent.pvt-field-joined { margin-top: -10px; padding-top: 10px; }
+.pvt-label {
+  font-family: var(--font-mono); font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap); text-transform: uppercase;
+  color: var(--text-muted);
+}
+.pvt-noparams { font-size: var(--fs-11); margin: 0; }
+/* Slider and number box on one row: the slider explores, the box reproduces.
+   The box is sized to the widest bound a manifest can declare rather than
+   flexing, so dragging the slider never reflows the row. */
+.pvt-slab-row { display: flex; align-items: center; gap: 8px; }
+/* The accent, as on every other slider and checkbox in the app; left to the
+   browser, these two would be drawn in its own blue. */
+.pvt-range { flex: 1; min-width: 0; accent-color: var(--accent); }
+.pvt-number {
+  flex: 0 0 8ch; width: 8ch; height: 26px; padding: 3px 6px;
+  font-family: var(--font-mono); font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
+}
+/* A switch on its label's line — the box, the label, the "?" — in the shape of
+   every checkbox row in the app (style.css .cb-row). The space before the
+   label is the box's own margin rather than a gap, so the "?" keeps the
+   distance from its label that it has on every other row. The label toggles
+   the box, so it takes the box's pointer. */
+.pvt-switch-row { display: flex; align-items: center; min-width: 0; }
+.pvt-switch {
+  flex: 0 0 14px; width: 14px; height: 14px; margin: 0 8px 0 0;
+  accent-color: var(--accent); cursor: pointer;
+}
+.pvt-switch-row .pvt-label { cursor: pointer; }
+.pvt-select, .pvt-text { height: 28px; padding: 4px 8px; font-size: var(--fs-12); }
+
+/* Gene picker: chips for what is chosen, a search, then the bounded list. Same
+   three parts, same order, as every other gene control in the app. */
+.pvt-gene { display: flex; flex-direction: column; gap: 5px; }
+.pvt-gene-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.pvt-chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 4px 2px 7px; border-radius: var(--radius-pill);
+  background: var(--accent-soft); border: 1px solid var(--border);
+  font-family: var(--font-mono); font-size: var(--fs-11);
+}
+.pvt-chip-x {
+  background: none; border: 0; color: var(--text-muted); cursor: pointer;
+  font: inherit; line-height: 1; padding: 0 2px;
+}
+.pvt-chip-x:hover { color: var(--danger); }
+.pvt-chip-empty, .pvt-chip-count { font-size: var(--fs-11); }
+.pvt-chip-count { margin-left: auto; font-family: var(--font-mono); }
+.pvt-gene-search { height: 28px; padding: 4px 8px; font-size: var(--fs-11); }
+/* Bounded for the same reason the Genes tab's list is: the controls under it
+   have to stay reachable without scrolling the whole panel. */
+.pvt-gene-list { max-height: 22vh; }
+/* (0,2,1) — see the specificity warning at the top of this file. */
+.pvt-gene-list li.pvt-gene-row {
+  display: flex; align-items: baseline; gap: 6px; padding: 4px 8px;
+  font-family: var(--font-mono); font-size: var(--fs-11);
+}
+
+/* ---- run state ---------------------------------------------------------- */
+.pvt-scope { font-size: var(--fs-11); margin: 0; }
+.pvt-actions { display: flex; align-items: center; gap: 6px; }
+/* Uninstall sits apart from Run and Stop: it is the one action here that
+   destroys something, and it must never be the button next to the one the user
+   is repeatedly pressing. */
+.pvt-uninstall { margin-left: auto; }
+/* `hidden` loses to the shared .btn-mini `display: inline-flex` (an author
+   rule beats the user-agent [hidden] rule), which would leave Cancel on
+   screen after a run has finished. */
+.pvt-cancel[hidden] { display: none; }
+.pvt-uninstall:hover { color: var(--danger); border-color: var(--danger); }
+/* The device switch: the app's own two-way .pv-seg, under its label, shown
+   only for a tool that declares `gpu`. Narrow, because two short words do not
+   need the panel's width. */
+.pvt-device { display: flex; flex-direction: column; gap: 4px; }
+.pvt-device[hidden] { display: none; }
+.pvt-device-seg { max-width: 220px; }
+.pvt-device-note { font-size: var(--fs-11); line-height: var(--lh-snug); margin: 0; }
+.pvt-status { font-size: var(--fs-11); line-height: var(--lh-snug); }
+.pvt-status:empty { display: none; }
+.pvt-logs { font-size: var(--fs-11); }
+.pvt-logs summary { cursor: pointer; color: var(--text-muted); font-family: var(--font-mono); }
+.pvt-log-body {
+  margin: 6px 0 0; max-height: 26vh; overflow: auto; white-space: pre-wrap;
+  font-family: var(--font-mono); font-size: var(--fs-10); color: var(--text-secondary);
+  background: var(--bg-card); border: 1px solid var(--border);
+  border-radius: var(--radius-xs); padding: 6px 8px;
+}
+
+/* ---- the result kinds ---------------------------------------------------- */
+/* `hidden` on the section is what makes an absent kind occupy nothing — the
+   flex gap would otherwise still be spent on an empty box. */
+.pvt-out { display: flex; flex-direction: column; gap: 7px; }
+.pvt-out[hidden] { display: none; }
+.pvt-out-title {
+  margin: 0; font-family: var(--font-mono); font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap); text-transform: uppercase;
+  color: var(--text-primary);
+  border-top: 1px solid var(--border); padding-top: 8px;
+}
+
+/* cells */
+.pvt-colorbar { display: block; }
+.pvt-cells-note { font-size: var(--fs-11); line-height: var(--lh-snug); margin: 0; }
+.pvt-paint { align-self: flex-start; }
+
+/* labels — the shared .legend rows (swatch, name, count), shorter than the
+   shared 60vh and framed so a long category list reads as one box. The rows
+   are a key, not controls. (0,2,1) — see the specificity warning above. */
+.pvt-labels-legend {
+  max-height: 30vh; border: 1px solid var(--border); border-radius: var(--radius-xs);
+}
+.pvt-labels-legend li.pvt-labels-row { cursor: default; padding: 3px 8px; }
+.pvt-labels-legend li.pvt-labels-row:hover { background: none; }
+/* "No value" is drawn as dim as the map draws it, so its swatch gets an edge
+   to stay findable on a dark panel. */
+.pvt-labels-legend li.pvt-labels-none .swatch { box-shadow: inset 0 0 0 1px var(--text-muted); }
+
+/* images — a tool's own figures at the panel's width. A figure is drawn for
+   paper, so it sits on paper, like a custom view: a transparent matplotlib
+   PNG with black text would vanish into the dark theme. */
+.pvt-image {
+  display: block; max-width: 100%; height: auto;
+  background: white; border-radius: var(--radius-xs);
+  cursor: zoom-in;
+}
+/* A figure at its own size over the page (openFigure in plugins.js). Flex with
+   margin:auto centres a small figure and lets a large one scroll from its edge. */
+.pvt-figure-viewer {
+  position: fixed; inset: 0; z-index: var(--z-modal);
+  display: flex; overflow: auto; padding: 40px 24px;
+  background: color-mix(in srgb, var(--ink-deep) 86%, transparent);
+  backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+  cursor: zoom-out;
+}
+.pvt-figure-full {
+  margin: auto; max-width: none; flex: none;
+  background: white; border-radius: var(--radius-xs); cursor: default;
+}
+.pvt-figure-close {
+  position: fixed; top: 10px; right: 14px;
+  width: 32px; height: 32px; border-radius: 50%;
+  border: 1px solid var(--border); background: var(--bg-elevated);
+  color: var(--text-primary); font-size: 20px; line-height: 1; cursor: pointer;
+}
+
+/* vectors — the one kind that draws nothing inside the panel, so everything
+   here is the legend and the control for an overlay on the canvas. */
+.pvt-vectors-note { font-size: var(--fs-11); line-height: var(--lh-snug); margin: 0; }
+.pvt-glyphs { align-self: flex-start; }
+/* A refusal, not an error: the arrows exist and this says which view would
+   show them. Left-ruled rather than coloured, so it reads as a note about the
+   current view instead of as a failure of the run that produced them. */
+.pvt-vectors-blocked {
+  font-size: var(--fs-11); line-height: var(--lh-snug); margin: 0;
+  border-left: 2px solid var(--border); padding-left: 8px;
+}
+
+/* table */
+.pvt-table-wrap { max-height: 34vh; overflow: auto; border: 1px solid var(--border);
+                  border-radius: var(--radius-xs); }
+.pvt-table { border-collapse: collapse; width: 100%; font-size: var(--fs-11); }
+.pvt-table th, .pvt-table td {
+  padding: 4px 8px; text-align: left; white-space: nowrap;
+  border-bottom: 1px solid var(--border);
+}
+/* Sticky header, because a table scrolled past its own column names is a grid
+   of unlabelled numbers. */
+.pvt-table thead th {
+  position: sticky; top: 0; z-index: 1;
+  background: var(--bg-elevated); color: var(--text-muted);
+}
+.pvt-table th.pvt-num, .pvt-table td.pvt-num {
+  text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums;
+}
+.pvt-sort {
+  background: none; border: 0; padding: 0; cursor: pointer; font: inherit;
+  color: inherit; letter-spacing: var(--tracking-cap); text-transform: uppercase;
+}
+.pvt-sort:hover { color: var(--accent); }
+.pvt-table th[aria-sort="ascending"] .pvt-sort::after  { content: " ▲"; color: var(--accent); }
+.pvt-table th[aria-sort="descending"] .pvt-sort::after { content: " ▼"; color: var(--accent); }
+.pvt-table-note { font-size: var(--fs-11); margin: 0; }
+
+/* series + matrix — both draw on a canvas, and both put their readout in an
+   absolutely positioned tip inside their own wrapper, so a long label cannot
+   widen the panel. */
+.pvt-chart-wrap, .pvt-matrix-wrap { position: relative; width: 100%; overflow-x: auto; }
+.pvt-chart, .pvt-matrix { display: block; max-width: 100%; }
+.pvt-chart-tip, .pvt-matrix-tip {
+  position: absolute; left: 0; bottom: 0; transform: translateY(100%);
+  z-index: var(--z-popover);
+  padding: 4px 7px; border-radius: var(--radius-xs);
+  background: var(--glass-bg-strong); border: 1px solid var(--glass-border);
+  font-family: var(--font-mono); font-size: var(--fs-11); color: var(--text-primary);
+  pointer-events: none; max-width: 100%;
+}
+.pvt-chart-tip[hidden], .pvt-matrix-tip[hidden] { display: none; }
+.pvt-matrix-note { margin: 0; font-size: var(--fs-11); line-height: var(--lh-snug); }
+.pvt-matrix-note[hidden] { display: none; }
+.pvt-chart-legend {
+  list-style: none; margin: 0; padding: 0;
+  display: flex; flex-wrap: wrap; gap: 4px 12px;
+  font-size: var(--fs-11); color: var(--text-secondary);
+}
+.pvt-chart-key { display: inline-flex; align-items: center; gap: 5px; }
+.pvt-chart-swatch { width: 14px; height: 2px; border-radius: 1px; }
+/* A dashed line in the chart has to be a dashed swatch in the legend, or the
+   legend stops identifying which line is which. */
+.pvt-chart-swatch-dashed {
+  height: 0; border-top: 2px dashed currentColor; background: none !important;
+}
+
+/* ---- the validation report ---------------------------------------------- */
+.pvt-report { margin: 8px 0 0; }
+.pvt-report-title {
+  margin: 0 0 5px; font-family: var(--font-mono); font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap); text-transform: uppercase; color: var(--text-primary);
+}
+.pvt-report-list { list-style: none; margin: 0; padding: 0;
+                   display: flex; flex-direction: column; gap: 6px; }
+.pvt-gate {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px;
+  padding: 6px 8px; border-radius: var(--radius-xs);
+  border: 1px solid var(--border); background: var(--bg-card);
+  border-left-width: 3px;
+}
+.pvt-gate-name {
+  font-family: var(--font-mono); font-size: var(--fs-11); color: var(--text-primary);
+}
+.pvt-gate-mark {
+  font-family: var(--font-mono); font-size: var(--fs-10);
+  letter-spacing: var(--tracking-cap); text-transform: uppercase; color: var(--text-muted);
+  justify-self: end;
+}
+.pvt-gate-msg { grid-column: 1 / -1; margin: 0; font-size: var(--fs-11); line-height: var(--lh-snug); }
+.pvt-gate-detail {
+  grid-column: 1 / -1; margin: 2px 0 0; white-space: pre-wrap;
+  font-family: var(--font-mono); font-size: var(--fs-10); color: var(--text-secondary);
+}
+.pvt-gate-fail { border-left-color: var(--danger); }
+.pvt-gate-fail .pvt-gate-mark { color: var(--danger); }
+/* An advisory is NOT an error: the imports gate discloses what a tool touches,
+   it never refuses one. Colouring it like a failure would
+   teach users to ignore the colour. */
+.pvt-gate-warn, .pvt-gate-disclose { border-left-color: var(--warning); }
+.pvt-gate-skip { border-left-color: var(--border); opacity: 0.7; }
+
+.pvt-custom-view { width: 100%; border: 0; background: white; display: block; }
+.pvt-json { width: 100%; box-sizing: border-box; font-family: var(--font-mono); resize: vertical; }
+.pvt-json[aria-invalid="true"] { outline: 1px solid var(--danger); }
+.pvt-download { display: block; margin: 6px 0; }
+
+/* ---- a sweep ---------------------------------------------------------------
+   The form row asks for a range. Under a sweep result the form folds into one
+   summary line and a single slider row sits directly above the swept output,
+   so slider and output fit the panel together. Tokens only. */
+.pvt-sweep {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  font-size: var(--fs-11); margin-top: 2px;
+}
+.pvt-sweep-lbl {
+  font-family: var(--font-mono); font-size: var(--fs-10);
+  letter-spacing: var(--tracking-cap); text-transform: uppercase; color: var(--text-muted);
+}
+.pvt-sweep input.input {
+  width: 7ch; height: 24px; padding: 2px 5px;
+  font-family: var(--font-mono); font-size: var(--fs-11); font-variant-numeric: tabular-nums;
+}
+.pvt-sweep .pvt-sweep-steps { width: 5ch; }
+.pvt-sweeping .pvt-form, .pvt-sweeping .pvt-scope { display: none; }
+.pvt-sweep-summary {
+  display: flex; align-items: center; gap: 8px;
+  font-family: var(--font-mono); font-size: var(--fs-11); color: var(--text-secondary);
+}
+.pvt-sweep-summary[hidden] { display: none; }
+.pvt-sweep-summary-text {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.pvt-sweep-row { gap: 8px; }
+.pvt-sweep-value {
+  flex: 0 0 auto; min-width: 5ch; text-align: right;
+  font-family: var(--font-mono); font-size: var(--fs-12);
+  color: var(--text-primary); font-variant-numeric: tabular-nums;
+}
+.pvt-sweep-value.pvt-err { color: var(--danger); }
+
+/* ---- the install dialog --------------------------------------------------
+   The app's .modal / .modal-dialog give the scrim, the box and the header;
+   this lays out only what is inside. Narrower than the shared 640px: two
+   choices and a short log read better at a line length a person can follow. */
+.pvi-dialog { width: min(520px, 92vw); }
+.pvi-body { padding: 16px 18px; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
+.pvi-content { display: flex; flex-direction: column; gap: 10px; }
+.pvi-facts { margin: 0; font-family: var(--font-mono); font-size: var(--fs-11); }
+.pvi-warning {
+  margin: 0; padding: 7px 9px;
+  border: 1px solid var(--warning); border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--warning) 10%, transparent);
+  font-size: var(--fs-11); line-height: var(--lh-snug); color: var(--text-primary);
+}
+/* What the store's gates found the tool touching. Toned like the warning
+   under it, not like a tag: it is about consequences, not subject matter. */
+.pvi-risks {
+  margin: 0; font-family: var(--font-mono); font-size: var(--fs-11);
+  line-height: var(--lh-snug); color: var(--warning);
+}
+.pvi-choices { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.pvi-legend {
+  padding: 0; margin-bottom: 4px;
+  font-family: var(--font-mono); font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap); text-transform: uppercase; color: var(--text-muted);
+}
+/* The whole box is the label, so the reason under a choice is part of the
+   target; what each choice means is the legend's "?" (paramHelp.js). */
+.pvi-choice {
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: 9px 11px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.pvi-choice:has(.pvi-radio:checked) { border-color: var(--accent); background: var(--accent-soft); }
+/* Disabled, never hidden: the reason under it says what would enable it. */
+.pvi-choice.is-off { cursor: not-allowed; }
+.pvi-choice.is-off .pvi-choice-title { opacity: 0.6; }
+.pvi-radio { margin: 3px 0 0; accent-color: var(--accent); }
+.pvi-choice-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pvi-choice-title { font-size: var(--fs-13); color: var(--text-primary); }
+.pvi-choice-why { font-size: var(--fs-11); line-height: var(--lh-snug); color: var(--text-secondary); }
+.pvi-choice-why { color: var(--warning); }
+.pvi-lead, .pvi-outcome { margin: 0; font-size: var(--fs-12); line-height: var(--lh-normal); }
+.pvi-note, .pvi-stage-text { margin: 0; font-size: var(--fs-11); line-height: var(--lh-snug); }
+/* The packages that would change, framed like the warning they are. */
+.pvi-changes {
+  list-style: none; margin: 0; padding: 6px 9px;
+  display: flex; flex-direction: column; gap: 3px;
+  border: 1px solid var(--warning); border-radius: var(--radius-xs);
+  font-family: var(--font-mono); font-size: var(--fs-11);
+}
+.pvi-change { display: flex; gap: 10px; }
+.pvi-pkg { flex: 1; min-width: 0; color: var(--text-primary); }
+.pvi-ver { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+/* The job's four stages as one row of steps: done, current, still to come. */
+.pvi-stages {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px;
+}
+.pvi-stage {
+  display: flex; align-items: center; gap: 6px; min-width: 0;
+  padding: 4px 8px; border: 1px solid var(--border); border-radius: var(--radius-pill);
+  font-family: var(--font-mono); font-size: var(--fs-10);
+  letter-spacing: var(--tracking-cap); text-transform: uppercase; color: var(--text-muted);
+}
+.pvi-stage::before {
+  content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--border);
+}
+.pvi-stage.is-done { color: var(--text-secondary); }
+.pvi-stage.is-done::before { background: var(--success); }
+.pvi-stage.is-current { color: var(--text-primary); border-color: var(--accent); }
+.pvi-stage.is-current::before { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
+.pvi-stage.is-failed { color: var(--danger); border-color: var(--danger); }
+.pvi-stage.is-failed::before { background: var(--danger); }
+.pvi-log {
+  margin: 0; max-height: 24vh; overflow: auto; white-space: pre-wrap;
+  font-family: var(--font-mono); font-size: var(--fs-10); color: var(--text-secondary);
+  background: var(--bg-elevated); border: 1px solid var(--border);
+  border-radius: var(--radius-xs); padding: 6px 8px;
+}
+.pvi-status { margin: 0; font-size: var(--fs-11); line-height: var(--lh-snug); }
+.pvi-status:empty { display: none; }
+.pvi-actions { display: flex; justify-content: flex-end; gap: 8px; }

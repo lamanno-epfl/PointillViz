@@ -1,0 +1,211 @@
+/* Image tab (frontend/js/imagepanel.js). Scoped to its panel; tokens only.
+   The one literal colour per card is the channel's DATA colour, handed in as
+   --imv-c — the colour the channel is drawn in on the canvas, so the card, its
+   histogram and the list dot are the legend for it. */
+
+#tab-panel-image .imv-status {
+  margin: 0;
+  font-family: var(--font-mono); font-size: var(--fs-11);
+  line-height: var(--lh-snug); color: var(--text-secondary);
+}
+#tab-panel-image .imv-note { margin: 0; font-size: var(--fs-11); color: var(--warning); }
+#tab-panel-image .imv-note[hidden] { display: none; }
+#tab-panel-image .imv-empty { margin: 0; font-size: var(--fs-11); }
+#tab-panel-image .imv-label {
+  font-family: var(--font-mono); font-size: var(--fs-10);
+  letter-spacing: var(--tracking-cap); text-transform: uppercase;
+  color: var(--text-muted);
+}
+/* Three choices (Show / Dim / Hide) in one row; the shared .pv-seg is a
+   two-column grid. */
+#tab-panel-image .imv-cells { grid-template-columns: repeat(3, 1fr); }
+
+/* ---- the images: one row each, a switch and a name ---------------------- */
+#tab-panel-image .imv-images { gap: var(--sp-1); }
+#tab-panel-image .imv-image {
+  display: flex; align-items: stretch;
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--bg-card);
+}
+#tab-panel-image .imv-image.selected { border-color: var(--accent); background: var(--accent-soft); }
+#tab-panel-image .imv-eye,
+#tab-panel-image .imv-image-pick {
+  border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer;
+}
+#tab-panel-image .imv-eye {
+  flex: 0 0 34px; display: inline-flex; align-items: center; justify-content: center;
+  color: var(--text-muted); border-right: 1px solid var(--border);
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+}
+#tab-panel-image .imv-image.selected .imv-eye { border-right-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+#tab-panel-image .imv-eye .material-symbols-outlined { font-size: var(--fs-16); }
+#tab-panel-image .imv-image.on .imv-eye { color: var(--accent); }
+#tab-panel-image .imv-eye:hover { color: var(--text-primary); }
+#tab-panel-image .imv-image-pick {
+  flex: 1 1 auto; min-width: 0;
+  display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2);
+  padding: var(--sp-15) var(--sp-2); text-align: left;
+}
+#tab-panel-image .imv-image-name {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--fs-13); font-weight: 500; color: var(--text-primary);
+}
+#tab-panel-image .imv-image:not(.on) .imv-image-name { color: var(--text-secondary); }
+#tab-panel-image .imv-image-meta {
+  flex: 0 0 auto;
+  font-family: var(--font-mono); font-size: var(--fs-10);
+  letter-spacing: var(--tracking-cap); text-transform: uppercase; color: var(--text-muted);
+}
+#tab-panel-image :is(.imv-eye, .imv-image-pick):focus-visible {
+  outline: none; box-shadow: var(--focus-ring); border-radius: var(--radius-xs);
+}
+
+/* ---- one card per visible channel --------------------------------------- */
+#tab-panel-image .imv-cards { display: flex; flex-direction: column; gap: var(--sp-2); }
+#tab-panel-image .imv-card {
+  --imv-c: var(--text-primary);
+  display: flex; flex-direction: column; gap: var(--sp-1);
+  padding: var(--sp-15) var(--sp-2) var(--sp-15);
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--bg-card);
+}
+#tab-panel-image .imv-card-head { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
+#tab-panel-image .imv-card-name {
+  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--font-mono); font-size: var(--fs-11); font-weight: 600;
+  color: var(--text-primary);
+}
+/* The colour: an emitting dot, as the Transcripts tab draws its gene swatches —
+   it is the legend for light. */
+#tab-panel-image .imv-sw,
+#tab-panel-image .imv-dot {
+  flex: 0 0 auto; width: 10px; height: 10px; padding: 0; border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--imv-c);
+  box-shadow: 0 0 6px 1px color-mix(in srgb, var(--imv-c) 55%, transparent);
+}
+#tab-panel-image .imv-sw { width: 14px; height: 14px; cursor: pointer; }
+#tab-panel-image .imv-sw:hover { box-shadow: 0 0 0 2px var(--bg-card), 0 0 0 3px var(--imv-c); }
+#tab-panel-image .imv-sw:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+body.theme-light #tab-panel-image :is(.imv-sw, .imv-dot) {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 30%, transparent);
+}
+#tab-panel-image .imv-dot:not(.on),
+body.theme-light #tab-panel-image .imv-dot:not(.on) {
+  background: transparent; box-shadow: inset 0 0 0 1px var(--border);
+}
+#tab-panel-image .imv-ib {
+  flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; padding: 0;
+  border: 0; border-radius: var(--radius-xs); background: transparent;
+  color: var(--text-muted); cursor: pointer;
+}
+#tab-panel-image .imv-ib .material-symbols-outlined { font-size: var(--fs-14); }
+#tab-panel-image .imv-ib:hover { color: var(--text-primary); background: var(--bg-hover); }
+#tab-panel-image .imv-ib:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+
+/* The levels: a histogram with a track under it and three handles on the
+   track. The handles are positioned by `left` in percent of the track, which
+   is the tile code, so a handle sits under the bar it cuts at. */
+#tab-panel-image .imv-levels { position: relative; padding-bottom: 12px; touch-action: none; }
+#tab-panel-image .imv-hist {
+  display: block; width: 100%; height: 34px;
+  border-bottom: 1px solid var(--border); cursor: crosshair;
+}
+#tab-panel-image .imv-track { position: absolute; left: 0; right: 0; bottom: 0; height: 12px; }
+#tab-panel-image .imv-h {
+  position: absolute; top: 0; width: 12px; height: 12px; margin-left: -6px; padding: 0;
+  border: 0; background: transparent; cursor: ew-resize; touch-action: none;
+}
+/* A pin: a hairline up through the histogram and a head under it. */
+#tab-panel-image .imv-h::before {
+  content: ""; position: absolute; left: 5.5px; bottom: 12px; width: 1px; height: 34px;
+  background: var(--text-primary); opacity: 0.55; pointer-events: none;
+}
+#tab-panel-image .imv-h::after {
+  content: ""; position: absolute; left: 1px; top: 1px; width: 10px; height: 10px;
+  box-sizing: border-box; border-radius: var(--radius-pill);
+  border: 1.5px solid var(--text-primary); background: var(--bg-card);
+}
+/* Black point hollow, white point filled, gamma a smaller diamond between. */
+#tab-panel-image .imv-h-hi::after { background: var(--text-primary); }
+#tab-panel-image .imv-h-mid::before { display: none; }
+#tab-panel-image .imv-h-mid::after {
+  left: 2.5px; top: 2.5px; width: 7px; height: 7px; border-radius: 1px;
+  transform: rotate(45deg); border-width: 1px;
+  border-color: var(--text-secondary); background: var(--text-muted);
+}
+#tab-panel-image .imv-h:hover::after,
+#tab-panel-image .imv-card.dragging .imv-h:focus::after { border-color: var(--accent); }
+#tab-panel-image .imv-h-hi:hover::after { background: var(--accent); }
+#tab-panel-image .imv-h:focus-visible { outline: none; }
+#tab-panel-image .imv-h:focus-visible::after { box-shadow: var(--focus-ring); }
+
+/* Under the track: the two ends as numbers that can be typed, gamma between. */
+#tab-panel-image .imv-nums {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2);
+  font-family: var(--font-mono); font-size: var(--fs-10); color: var(--text-muted);
+}
+#tab-panel-image .imv-num {
+  width: 64px; height: 18px; padding: 0 var(--sp-1);
+  border: 1px solid transparent; border-radius: var(--radius-xs); background: transparent;
+  color: var(--text-primary); font: inherit; font-variant-numeric: tabular-nums;
+  -moz-appearance: textfield; appearance: textfield;
+}
+#tab-panel-image .imv-num::-webkit-outer-spin-button,
+#tab-panel-image .imv-num::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+#tab-panel-image .imv-num-hi { text-align: right; }
+#tab-panel-image .imv-num:hover { border-color: var(--border); }
+#tab-panel-image .imv-num:focus {
+  outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft);
+  background: var(--bg-secondary);
+}
+#tab-panel-image .imv-gamma { letter-spacing: var(--tracking-cap); }
+#tab-panel-image .imv-gamma.set { color: var(--text-primary); }
+
+/* ---- every channel of the image ----------------------------------------- */
+#tab-panel-image .imv-list-head { display: flex; align-items: baseline; gap: var(--sp-2); }
+#tab-panel-image .imv-count {
+  flex: 1 1 auto; min-width: 0;
+  font-family: var(--font-mono); font-size: var(--fs-10); color: var(--text-muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+/* The list takes whatever height the panel has left, down to its bottom edge,
+   and scrolls inside it. The body grows to the panel's height and the list
+   to the body's. `height: 0` keeps the list's own rows out of that sum, so a
+   long list never makes the PANEL scroll; min-height keeps five rows in view
+   when cards take the rest, and the panel then scrolls as every tab does. */
+#tab-panel-image { padding-bottom: 14px; }   /* the same 14 px as the sides: the list runs to the edge */
+#tab-panel-image .imv-body { flex: 1 0 auto; }
+#tab-panel-image .imv-list {
+  flex: 1 1 auto; height: 0; min-height: 150px; max-height: none;
+}
+#tab-panel-image .imv-tag {
+  font-size: var(--fs-10); letter-spacing: var(--tracking-cap); text-transform: uppercase;
+}
+
+/* ---- colour popover (appended to <body>: the sidebar clips) ------------- */
+.imv-colors {
+  position: fixed; z-index: var(--z-popover);
+  display: flex; flex-direction: column; gap: var(--sp-2);
+  padding: var(--sp-2);
+}
+.imv-colors-grid { display: grid; grid-template-columns: repeat(7, 18px); gap: var(--sp-15); }
+.imv-color {
+  width: 18px; height: 18px; padding: 0; cursor: pointer;
+  border: 0; border-radius: var(--radius-pill);
+  background: var(--imv-c);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 25%, transparent);
+}
+.imv-color:hover { box-shadow: 0 0 0 2px var(--bg-card), 0 0 0 3px var(--imv-c); }
+.imv-color.current { box-shadow: 0 0 0 2px var(--bg-card), 0 0 0 4px var(--accent); }
+.imv-color:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.imv-colors .btn-mini { align-self: stretch; }
+
+/* The dropdown's way into this tab: an action under the radio rows, not one
+   of them. */
+.pv-menu .pv-menu-action {
+  margin-top: var(--sp-1); padding-top: var(--sp-2);
+  border-top: 1px solid var(--border); border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+}
+.pv-menu .pv-menu-action .pv-menu-check { display: none; }

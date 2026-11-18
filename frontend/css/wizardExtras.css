@@ -1,0 +1,118 @@
+/* Import wizard — Modalities and Transcripts fieldsets. style.css owns the
+   rest of the wizard (.map-grid, fieldset, .cb-row …); this sheet loads after
+   it and only adds these blocks, in the same vocabulary. */
+
+/* ---- Modalities ------------------------------------------------------- */
+.mod-list { display: flex; flex-direction: column; gap: var(--sp-05); margin-top: var(--sp-3); }
+.mod-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) 8.5rem 9.5rem;
+  gap: var(--sp-2) var(--sp-3);
+  align-items: center;
+  padding: var(--sp-1) var(--sp-2);
+  border-radius: var(--radius-xs);
+  transition: background var(--transition);
+}
+.mod-row:not(.mod-head):hover { background: var(--bg-hover); }
+.mod-row.checked, .mod-row.checked:hover { background: var(--accent-soft); }
+.mod-head {
+  padding-block: 0;
+  font-family: var(--font-mono); font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap); text-transform: uppercase;
+  color: var(--text-muted);
+}
+/* .map-grid label is the stacked, uppercase field caption; this label is a
+   checkbox row, like .cb-row. (.wiz-main: the same rows inside the wizard's
+   sectioned mapping form, which has no .map-grid.) */
+.wiz-main .mod-row label.mod-src {
+  display: flex; align-items: center; gap: var(--sp-2); min-width: 0;
+  margin: 0; cursor: pointer;
+  font-family: var(--font-sans); font-size: var(--fs-13);
+  letter-spacing: var(--tracking-body); text-transform: none;
+  color: var(--text-primary);
+}
+.mod-src input[type="checkbox"] {
+  width: 14px; height: 14px; margin: 0; flex: 0 0 14px;
+  cursor: pointer; accent-color: var(--accent);
+}
+/* Matrix key over its feature count, so a long obsm key keeps the full width. */
+.mod-src-text { display: flex; flex-direction: column; min-width: 0; line-height: var(--lh-snug); }
+.mod-src-name {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--font-mono); font-size: var(--fs-12);
+}
+.mod-row.checked .mod-src-name { font-weight: 600; }
+.mod-src .cb-meta { font-family: var(--font-mono); font-size: var(--fs-11); color: var(--text-muted); }
+/* Compact fields; padding-left only, so select.input keeps the right padding
+   its chevron sits in. */
+.mod-row .input { height: 28px; padding-block: 3px; padding-left: 8px; font-size: var(--fs-12); }
+.mod-row .input[aria-invalid="true"] { border-color: var(--danger); }
+.mod-note { margin: var(--sp-2) 0 0; font-size: var(--fs-12); }
+
+/* ---- Transcripts ------------------------------------------------------ */
+.tx-source { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; margin-top: var(--sp-3); }
+.tx-source .input { flex: 1 1 18rem; width: auto; font-family: var(--font-mono); font-size: var(--fs-12); }
+.tx-source .btn { flex: 0 0 auto; }
+#view-wizard .tx-source .btn[hidden] { display: none; }   /* over #view-wizard .btn's inline-flex */
+.tx-source .btn[aria-busy="true"] { cursor: progress; }
+.tx-blocked { margin: var(--sp-2) 0 0; font-size: var(--fs-12); color: var(--edition); }
+.tx-status:empty { display: none; }
+.tx-mapping { margin-top: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--border); }
+.tx-summary {
+  margin: 0 0 var(--sp-3);
+  font-family: var(--font-mono); font-size: var(--fs-12); color: var(--text-secondary);
+}
+/* align-items:end keeps the selects in line when a caption wraps (narrow). */
+.tx-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 var(--sp-3); align-items: end; }
+.tx-hints p { margin: var(--sp-1) 0; font-size: var(--fs-12); }
+.tx-hints .tx-scale-hint {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2);
+  color: var(--text-primary);
+}
+.tx-actions { display: flex; justify-content: flex-end; margin-top: var(--sp-2); }
+.tx-actions[hidden] { display: none; }
+.tx-cols .input[aria-invalid="true"], .tx-source .input[aria-invalid="true"] { border-color: var(--danger); }
+
+@media (max-width: 760px) {
+  .mod-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .mod-head { display: none; }
+  .mod-row label.mod-src { grid-column: 1 / -1; }
+  .tx-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}
+
+/* ---- Hierarchies (cell types, niches) ---------------------------------- */
+/* The server's nesting verdict under each list (wizard.js,
+   refreshHierarchyValidation): the ordered chain, or why it does not nest. */
+.hier-report { margin: 6px 0 2px; }
+.hier-report .status { margin: 0; font-size: var(--fs-12); line-height: 1.5; }
+.hier-chain b { font-weight: 600; }
+.hier-errors { margin: 4px 0 0 18px; padding: 0; font-family: var(--font-sans); }
+.hier-errors li { margin: 2px 0; }
+/* A cell-type category under more than one parent (wizard.js,
+   hierarchySharedHTML): what is wrong, the choice, what the choice does.
+   Shared with the atlas import. */
+.hier-shared { display: flex; flex-direction: column; gap: 6px; margin: 2px 0;
+  font-family: var(--font-sans); font-size: var(--bn-fs-small, 12px); line-height: 1.45; color: var(--bn-ink-2); }
+.hier-shared p { margin: 0; }
+.hier-shared-head { color: var(--bn-ink); }
+.hier-shared-opt { position: relative; }
+.hier-shared-opt input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: inherit; }
+.hier-shared-opt:has(input:checked) { background: var(--bn-seg-on); color: var(--bn-ink);
+  box-shadow: 0 0 0 1px var(--bn-line-strong); }
+.hier-shared-opt:has(input:focus-visible) { box-shadow: var(--focus-ring); }
+.hier-shared-opt.is-off { color: var(--bn-ink-3); opacity: 0.6; cursor: not-allowed; }
+.cb-row.is-disabled { cursor: not-allowed; }
+
+/* A SpatialData store: what is being read, and the choices it leaves open. */
+.wiz-store-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-5);
+  margin: 0 0 var(--sp-4);
+  font-size: var(--fs-13); color: var(--text-secondary);
+}
+.wiz-store-bar[hidden] { display: none; }
+.wiz-store-bar .wiz-store-name { font-family: var(--font-mono); }
+.wiz-store-bar label { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.wiz-store-bar select { width: auto; min-width: 140px; }
+
+/* A short layer name beside a long description keeps its one line. */
+#images-list .cb-name, #polygons-list .cb-name { flex: none; }

@@ -1,0 +1,327 @@
+/* ==========================================================================
+   Under the lens (frontend/js/lens.js) + the live chart kit
+   (frontend/js/livecharts.js). Tokens only. The one literal colour per row is
+   a category's DATA colour, written inline by LIVECHARTS.bars / the overlay.
+   Nothing here transitions a value: bars, ticks and numbers are redrawn at
+   their true value every frame (motion.js: motion never animates the encoded
+   colour — or length — of a data mark).
+
+   Sized so the whole panel fits a 1280×800 window with nothing to scroll:
+   rows are 20px, sections have fixed row areas (no jump when a frame has
+   fewer rows), and nothing is prose. The composition box is at most five
+   rows high whatever the user lists; a longer list scrolls inside it.
+   ========================================================================== */
+
+/* ---- header toggle (next to Lasso / Gradient) --------------------------- */
+/* Icon-only below 1600 px like #btn-transcripts; the name stays in aria-label. */
+@media (max-width: 1599px) {
+  #btn-lens > span:not(.material-symbols-outlined) { display: none; }
+}
+
+/* ---- panel shell --------------------------------------------------------- */
+#lens-panel { min-width: 0; }
+/* Sections that set their own display (flex rows) must still honour hidden. */
+#lens-panel [hidden] { display: none !important; }
+#lens-panel .lens-title-icon { font-size: var(--fs-18); }
+#lens-panel .lens-content {
+  display: flex; flex-direction: column;
+  flex: 1 1 auto; min-height: 0;
+}
+#lens-panel .lens-body {
+  flex: 1 1 auto; min-height: 0;
+  overflow-y: auto; overflow-x: hidden;
+  /* Numbers change every frame; keep their relayout inside the panel. */
+  contain: layout paint style;
+}
+#lens-panel .lens-toolbar {
+  display: flex; align-items: center; gap: var(--sp-15);
+  padding: var(--sp-15) var(--sp-3);
+  border-bottom: 1px solid var(--border);
+}
+#lens-panel .lens-toolbar .btn-mini {
+  display: inline-flex; align-items: center; gap: var(--sp-1);
+  font-family: var(--font-mono); font-size: var(--fs-10);
+  letter-spacing: var(--tracking-cap); text-transform: uppercase;
+}
+#lens-panel .lens-toolbar .material-symbols-outlined { font-size: var(--fs-14); }
+#lens-panel .lens-toolbar .btn-mini:disabled { opacity: 0.4; cursor: default; }
+#lens-panel .lens-grow { flex: 1 1 auto; }
+
+#lens-panel .lens-state {
+  margin: var(--sp-3);
+  font-family: var(--font-mono); font-size: var(--fs-11);
+  color: var(--text-secondary);
+}
+
+#lens-panel .lens-sec {
+  padding: var(--sp-15) var(--sp-3) var(--sp-2);
+  border-bottom: 1px solid var(--border);
+  contain: layout paint style;
+}
+#lens-panel .lens-sec:last-child { border-bottom: 0; }
+#lens-panel .lens-lbl,
+#lens-panel .lens-eyebrow {
+  font-family: var(--font-mono); font-size: var(--fs-10);
+  letter-spacing: var(--tracking-eye); text-transform: uppercase;
+  color: var(--text-muted);
+}
+#lens-panel .lens-eyebrow {
+  display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-2);
+  margin-bottom: var(--sp-1);
+}
+#lens-panel .lens-eyebrow > span:first-child {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+#lens-panel .lens-n {
+  flex: 0 0 auto;
+  font-family: var(--font-mono); font-size: var(--fs-10);
+  letter-spacing: var(--tracking-cap); text-transform: none;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+#lens-panel .lens-empty {
+  margin: 0;
+  font-family: var(--font-mono); font-size: var(--fs-11);
+  color: var(--text-muted);
+}
+#lens-panel .is-dim { opacity: 0.38; }
+
+/* ---- in view: one row ------------------------------------------------------ */
+#lens-panel .lens-count {
+  display: flex; align-items: center; gap: var(--sp-2);
+  min-height: 40px;
+}
+#lens-panel .lens-count .lens-lbl { flex: 0 0 auto; }
+#lens-panel .lens-big {
+  flex: 0 0 auto;
+  font-family: var(--font-mono); font-size: var(--fs-20); line-height: var(--lh-tight);
+  font-variant-numeric: tabular-nums; color: var(--text-primary);
+}
+#lens-panel .lens-pct {
+  flex: 0 0 auto;
+  font-family: var(--font-mono); font-size: var(--fs-11); color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+#lens-panel .lens-spark { flex: 1 1 auto; min-width: 32px; height: 24px; display: block; }
+
+/* ---- fixed row areas: a frame with fewer rows never moves what is below --- */
+#lens-panel .lens-rows { position: relative; }
+/* --lens-comp-rows (set on the section by LENS._renderTopN): the rows asked
+   for, at most 5. Past it the list scrolls here, never the panel. */
+#lens-panel .lens-rows-comp {
+  min-height: calc(var(--lens-comp-rows, 5) * 20px);
+  max-height: calc(var(--lens-comp-rows, 5) * 20px);
+  overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
+}
+/* While it scrolls, the column heads reserve the rows' scrollbar gutter, so
+   each number stays under its head in any engine (Chromium's 6px bar here,
+   Firefox's own width). */
+#lens-panel .lens-colhead { overflow: hidden; }
+#lens-panel [data-sec="comp"].is-scroll .lens-colhead,
+#lens-panel [data-sec="comp"].is-scroll .lens-rows-comp { scrollbar-gutter: stable; }
+#lens-panel .lens-rows-loupe { min-height: calc(4 * 20px); }
+#lens-panel .lens-rows > .lens-empty {
+  position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%);
+  text-align: center;
+}
+
+/* ---- loupe: radius control + rows ----------------------------------------- */
+#lens-panel .lens-rrow {
+  display: flex; align-items: center; gap: var(--sp-15);
+  margin-bottom: var(--sp-1);
+}
+#lens-panel .lens-rrow .lens-lbl { flex: 0 0 auto; }
+#lens-panel .lens-r-slider { flex: 1 1 auto; min-width: 60px; accent-color: var(--accent); }
+#lens-panel .lens-r-input {
+  flex: 0 0 auto; width: 64px; height: 22px; box-sizing: border-box;
+  padding: 0 var(--sp-1);
+  background: var(--bg-card); color: var(--text-primary);
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  font-family: var(--font-mono); font-size: var(--fs-11);
+  font-variant-numeric: tabular-nums; text-align: right;
+  -moz-appearance: textfield;
+}
+#lens-panel .lens-r-input::-webkit-outer-spin-button,
+#lens-panel .lens-r-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+#lens-panel .lens-r-input:focus { border-color: var(--accent); outline: none; }
+#lens-panel .lens-r-input[aria-invalid="true"] { border-color: var(--danger); }
+#lens-panel .lens-unit {
+  flex: 0 0 auto; min-width: 14px;
+  font-family: var(--font-mono); font-size: var(--fs-10); color: var(--text-muted);
+}
+#lens-panel .lens-r-reset {
+  flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; padding: 0;
+  background: transparent; color: var(--text-muted);
+  border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer;
+}
+#lens-panel .lens-r-reset[hidden] { display: none; }
+#lens-panel .lens-r-reset:hover { color: var(--text-primary); border-color: var(--accent); }
+#lens-panel .lens-r-reset .material-symbols-outlined { font-size: var(--fs-14); }
+#lens-panel .lens-rrow .lens-n { margin-left: auto; min-width: 44px; text-align: right; }
+
+/* ---- composition head: the field, "Top [n] / K", n in view ---------------- */
+#lens-panel .lens-comp-head > span:first-child { flex: 1 1 auto; }
+#lens-panel .lens-topn {
+  flex: 0 0 auto; display: inline-flex; align-items: baseline; gap: 4px;
+}
+#lens-panel .lens-topn > span {
+  letter-spacing: var(--tracking-cap); text-transform: none;
+  font-variant-numeric: tabular-nums;
+}
+#lens-panel .lens-topn-input {
+  width: calc(4ch + 8px); height: 16px; box-sizing: border-box;
+  padding: 0 3px;
+  background: var(--bg-card); color: var(--text-primary);
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  font-family: var(--font-mono); font-size: var(--fs-10); letter-spacing: 0;
+  font-variant-numeric: tabular-nums; text-align: right;
+  -moz-appearance: textfield;
+}
+#lens-panel .lens-topn-input::-webkit-outer-spin-button,
+#lens-panel .lens-topn-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+#lens-panel .lens-topn-input:focus { border-color: var(--accent); outline: none; }
+#lens-panel .lens-topn-input[aria-invalid="true"] { border-color: var(--danger); }
+
+/* ---- rows (LIVECHARTS.bars) ----------------------------------------------- */
+#lens-panel .lens-colhead,
+#lens-panel .lens-bars-comp .lc-bar-row {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) 52px 44px 44px 34px;
+  gap: var(--sp-15); align-items: center;
+}
+#lens-panel .lens-bars-comp.with-near .lc-bar-row,
+#lens-panel .lens-colhead.with-near {
+  grid-template-columns: 8px minmax(0, 1fr) 40px 42px 44px 32px 50px;
+}
+#lens-panel .lens-bars-loupe .lc-bar-row {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) 52px 44px 44px;
+  gap: var(--sp-15); align-items: center;
+}
+#lens-panel .lens-colhead {
+  font-family: var(--font-mono); font-size: 9.5px;
+  letter-spacing: var(--tracking-cap); color: var(--text-muted);
+}
+#lens-panel .lens-colhead > span { text-align: right; white-space: nowrap; }
+#lens-panel .lens-colhead > .lens-ch-bar { text-align: left; }
+#lens-panel .lens-colhead > span[hidden] { display: none; }
+#lens-panel .lens-tick-key {
+  display: inline-block; width: 2px; height: 8px; margin-right: 3px; vertical-align: -1px;
+  background: var(--text-primary);
+}
+.lc-bar-row { min-height: 20px; font-size: var(--fs-11); }
+.lc-bar-row .lc-sw { width: 8px; height: 8px; border-radius: 2px; }
+.lc-bar-row .lc-name {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--text-primary);
+}
+.lc-bar-row .lc-track {
+  position: relative; height: 8px; border-radius: 2px;
+  background: color-mix(in srgb, var(--text-muted) 16%, transparent);
+}
+.lc-bar-row .lc-fill {
+  position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px;
+}
+.lc-bar-row .lc-tick {
+  position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px;
+  background: var(--text-primary);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--bg-primary) 70%, transparent);
+  border-radius: 1px;
+}
+.lc-bar-row .lc-num {
+  font-family: var(--font-mono); font-size: var(--fs-11);
+  text-align: right; white-space: nowrap;
+  font-variant-numeric: tabular-nums; color: var(--text-secondary);
+}
+.lc-bar-row .lc-num.is-up { color: var(--text-primary); }
+.lc-bar-row .lc-num.is-dim { opacity: 0.38; }
+.lc-bar-row .lc-num.lens-near { color: var(--text-primary); }
+
+/* ---- paint: histogram + a 2 × 3 table -------------------------------------- */
+#lens-panel .lens-hist { width: 100%; height: 44px; display: block; }
+#lens-panel .lens-axis {
+  display: flex; justify-content: space-between; align-items: center; gap: var(--sp-2);
+  margin-top: 2px;
+  font-family: var(--font-mono); font-size: var(--fs-10); color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+#lens-panel .lens-stats {
+  width: 100%; margin-top: var(--sp-1); border-collapse: collapse;
+  font-family: var(--font-mono); font-size: var(--fs-11);
+  font-variant-numeric: tabular-nums;
+}
+#lens-panel .lens-stats th, #lens-panel .lens-stats td { padding: 0; line-height: 16px; text-align: right; }
+#lens-panel .lens-stats thead th {
+  font-size: 9.5px; font-weight: 500; letter-spacing: var(--tracking-cap);
+  text-transform: uppercase; color: var(--text-muted);
+}
+#lens-panel .lens-stats tbody th { text-align: left; font-weight: 400; color: var(--text-muted); white-space: nowrap; }
+#lens-panel .lens-stats td { color: var(--text-primary); }
+#lens-panel .lens-stats tr + tr td { color: var(--text-secondary); }
+/* The two series' keys, matching the histogram's fill and outline. */
+#lens-panel .lens-key-a, #lens-panel .lens-key-b {
+  display: inline-block; width: 9px; height: 6px; margin-right: 5px; vertical-align: 1px;
+}
+#lens-panel .lens-key-a { background: color-mix(in srgb, var(--accent) 55%, transparent); }
+#lens-panel .lens-key-b { box-sizing: border-box; border: 1.25px solid var(--text-secondary); }
+
+/* ---- confidence: one line --------------------------------------------------- */
+/* Numbers in fixed-width slots, so the line never re-flows frame to frame.
+   A line too long for the panel wraps to a second line rather than clip. */
+#lens-panel .lens-conf {
+  display: flex; align-items: baseline; gap: var(--sp-2);
+  min-height: 20px;
+}
+#lens-panel .lens-conf .lens-lbl { flex: 0 0 auto; letter-spacing: var(--tracking-cap); }
+#lens-panel .lens-conf-items {
+  flex: 1 1 auto; min-width: 0;
+  display: flex; flex-wrap: wrap; justify-content: flex-end; column-gap: var(--sp-2);
+  font-family: var(--font-mono); font-size: var(--fs-11);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+#lens-panel .lens-conf-item { display: inline-flex; gap: var(--sp-1); align-items: baseline; }
+#lens-panel .lens-conf-name { color: var(--text-muted); }
+#lens-panel .lens-conf-v, #lens-panel .lens-conf-a { display: inline-block; min-width: 4ch; text-align: right; }
+#lens-panel .lens-conf-v { font-weight: 500; color: var(--text-primary); }
+#lens-panel .lens-conf-a { color: var(--text-secondary); }
+#lens-panel .lens-conf-a::before { content: "·"; margin-right: 2px; color: var(--text-muted); }
+
+/* ---- sections in view ---------------------------------------------------- */
+#lens-panel .lens-secrow {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) 44px;
+  gap: var(--sp-15); align-items: baseline;
+  min-height: 18px; font-size: var(--fs-11);
+}
+#lens-panel .lens-secname, #lens-panel .lens-seccov {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+#lens-panel .lens-secname { font-family: var(--font-mono); color: var(--text-primary); }
+#lens-panel .lens-seccov { color: var(--text-secondary); }
+#lens-panel .lens-seccount {
+  font-family: var(--font-mono); text-align: right; color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- canvas overlay: callouts + loupe ------------------------------------ */
+/* One step below --z-overlay (5), like .gradient-overlay: the hover tooltip
+   and readout chips must float over it. Click-through by contract. */
+.lens-overlay {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  pointer-events: none; z-index: 4; overflow: visible;
+}
+.lens-overlay .lens-leader { fill: none; stroke: var(--text-secondary); stroke-width: 1; }
+.lens-overlay .lens-anchor { stroke: var(--text-primary); stroke-width: 1.5; }
+.lens-overlay .lens-label-bg { fill: var(--panel-translucent); stroke: var(--glass-border); stroke-width: 1; }
+.lens-overlay .lens-label-sw { stroke: var(--text-primary); stroke-width: 0.75; }
+.lens-overlay .lens-label-text {
+  font-family: var(--font-mono); font-size: 11px; fill: var(--text-primary);
+}
+.lens-overlay .lens-loupe-ring { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.5; }
+/* Parked: the pointer left the canvas; the loupe stays on its spot. */
+.lens-overlay .lens-loupe.is-parked .lens-loupe-ring { stroke-dasharray: 5 4; }
+.lens-overlay .lens-loupe-dot { fill: var(--accent); }
+.lens-overlay .lens-loupe-label {
+  font-family: var(--font-mono); font-size: 10.5px; fill: var(--text-primary);
+  paint-order: stroke; stroke: var(--canvas-bg); stroke-width: 3px; stroke-linejoin: round;
+}

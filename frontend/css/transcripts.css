@@ -1,0 +1,84 @@
+/* Transcripts tab (frontend/js/transcripts.js). Scoped to its panel; tokens
+   only. The one literal colour per row is the gene's DATA colour, handed in
+   as --tx-c (dark palette) / --tx-c-light (ink palette) so a theme switch
+   recolours the swatches without re-rendering the panel. */
+
+/* Header toggle (#btn-transcripts, left of Lasso, joined to its "+" in
+   .lat-split — layerAttach.css). A plain .btn; pressed = .btn-primary, like
+   Image / Boundaries. A dataset without transcripts shows it disabled, as
+   Image and Boundaries are, so its "+" can add a table. .btn sets display,
+   so [hidden] is restated in case anything hides it. */
+#btn-transcripts[hidden] { display: none; }
+/* A dozen controls already share the row with the dataset title: below
+   1600 px the toggle takes the toolbar's icon-only form (Fit, Screenshot),
+   its name kept by aria-label, rather than clamp the title further. */
+@media (max-width: 1599px) {
+  #btn-transcripts > span:not(.material-symbols-outlined) { display: none; }
+}
+
+#tab-panel-transcripts .txv-status {
+  margin: 0;
+  font-family: var(--font-mono); font-size: var(--fs-11);
+  line-height: var(--lh-snug); color: var(--text-secondary);
+}
+#tab-panel-transcripts .txv-note { margin: 0; font-size: var(--fs-11); color: var(--warning); }
+#tab-panel-transcripts .txv-label {
+  font-family: var(--font-mono); font-size: var(--fs-10);
+  letter-spacing: var(--tracking-cap); text-transform: uppercase;
+  color: var(--text-muted);
+}
+#tab-panel-transcripts .txv-note[hidden],
+#tab-panel-transcripts .txv-chips[hidden],
+#tab-panel-transcripts .txv-chip-ratio[hidden],
+#tab-panel-transcripts .txv-qv-row[hidden] { display: none; }
+
+/* Three choices (Show / Dim / Hide) in one row; the shared .pv-seg is a
+   two-column grid. */
+#tab-panel-transcripts .txv-cells { grid-template-columns: repeat(3, 1fr); }
+
+/* The data swatch: a small emitting dot, not a square — it is the legend for
+   dots. */
+#tab-panel-transcripts .txv-sw {
+  flex: 0 0 10px; width: 10px; height: 10px; border-radius: var(--radius-pill);
+  background: var(--tx-c);
+  box-shadow: 0 0 6px 1px color-mix(in srgb, var(--tx-c) 55%, transparent);
+}
+body.theme-light #tab-panel-transcripts .txv-sw {
+  background: var(--tx-c-light); box-shadow: none;
+}
+#tab-panel-transcripts .txv-sw-empty,
+body.theme-light #tab-panel-transcripts .txv-sw-empty {
+  background: transparent; box-shadow: inset 0 0 0 1px var(--border);
+}
+
+/* Selected genes: one chip per gene, doubling as the legend. */
+#tab-panel-transcripts .txv-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+#tab-panel-transcripts .txv-chip {
+  display: inline-flex; align-items: center; gap: var(--sp-15);
+  padding: 3px 4px 3px 8px;
+  border: 1px solid var(--border); border-radius: var(--radius-pill);
+  background: var(--bg-card);
+  font-family: var(--font-mono); font-size: var(--fs-11); color: var(--text-primary);
+}
+#tab-panel-transcripts .txv-chip.err { border-color: var(--danger); }
+#tab-panel-transcripts .txv-chip-name { font-weight: 600; }
+#tab-panel-transcripts .txv-chip-count,
+#tab-panel-transcripts .txv-chip-ratio { color: var(--text-muted); }
+#tab-panel-transcripts .txv-chip-ratio {
+  padding: 0 4px; border-radius: var(--radius-xs); background: var(--bg-hover);
+}
+#tab-panel-transcripts .txv-chip-x {
+  padding: 0 4px; border: 0; background: transparent;
+  color: var(--text-muted); font: inherit; font-size: var(--fs-13); line-height: 1;
+  cursor: pointer;
+}
+#tab-panel-transcripts .txv-chip-x:hover { color: var(--text-primary); }
+#tab-panel-transcripts .txv-chip-x:focus-visible {
+  outline: none; border-radius: var(--radius-xs); box-shadow: var(--focus-ring);
+}
+
+#tab-panel-transcripts .txv-gene-list { max-height: 34vh; }
+#tab-panel-transcripts .txv-ctrl {
+  font-family: var(--font-mono); font-size: var(--fs-10);
+  letter-spacing: var(--tracking-cap); text-transform: uppercase; color: var(--text-muted);
+}

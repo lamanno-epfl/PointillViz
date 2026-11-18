@@ -1,0 +1,265 @@
+/* ==========================================================================
+   PointillViz — system.css  ·  cross-cutting behaviour layer
+   Loaded LAST, after atlas.css. That position is the whole reason this file
+   exists: tokens.css loads FIRST, and a @media block adds no specificity, so
+   an accessibility override written there loses to style.css's plain :root.
+   Rules that must beat every component sheet live here and only here.
+
+   This sheet owns exactly four things:
+     1. press states     — the response layer
+     2. disabled         — one generic vocabulary for every JS `.disabled =` site
+     3. reduced-transparency
+     4. prefers-contrast: more
+   Everything else belongs in the component sheet that owns the component.
+   DATA HONESTY: nothing here touches an encoded mark. The press vocabulary is
+   deliberately NOT applied to .atlas-bar-seg — despite looking like a control
+   name it is a stacked composition-bar segment coloured by cell type, i.e.
+   data, and it is not interactive.
+   ========================================================================== */
+
+/* ==========================================================================
+   1 · PRESS  —  respond on pointer-down, not on release
+   --------------------------------------------------------------------------
+   On a mouse, hover has already fired before the click, so without an :active
+   state pressing a chip, segment, tab, mini-button or card produces no new
+   visual event at all. A control highlights the instant it is pressed;
+   waiting for the click to show feedback feels dead.
+
+   The transition is stated in full rather than appended (CSS cannot append),
+   on two tokens. Hover chrome keeps its ~180ms feel via --transition; only the
+   press transform runs at --dur-press, because a press must feel immediate.
+   ========================================================================== */
+
+.btn, .btn-mini, .pv-chip, .pv-seg, .seg-btn, .cmdbar-icon-btn,
+.hero-cta-btn, .cmp-tab, .analysis-mode-btn, .tab-strip-btn,
+.pv-icon-btn, .as-btn, .pv-seg-btn, .chooser-panel,
+/* The Assistant composer's controls. Registered here rather than declaring
+   their own transition, because home.css:184-188 forbids a component
+   compensating locally — this list is the single place press feel is set. */
+.asst-pill, .asst-send, .asst-at {
+  transition: transform        var(--dur-press) var(--ease-std),
+              background-color var(--transition),
+              border-color     var(--transition),
+              color            var(--transition),
+              box-shadow       var(--transition);
+}
+
+.btn:active:not(:disabled):not(.is-disabled),
+.btn-mini:active:not(:disabled):not(.is-disabled),
+.pv-chip:active:not(:disabled):not(.is-disabled),
+.pv-seg:active:not(:disabled):not(.is-disabled),
+.seg-btn:active:not(:disabled):not(.is-disabled),
+.cmdbar-icon-btn:active:not(:disabled):not(.is-disabled),
+.hero-cta-btn:active:not(:disabled):not(.is-disabled),
+.cmp-tab:active:not(:disabled):not(.is-disabled),
+.analysis-mode-btn:active:not(:disabled):not(.is-disabled),
+.tab-strip-btn:active:not(:disabled):not(.is-disabled),
+.pv-icon-btn:active:not(:disabled):not(.is-disabled),
+.as-btn:active:not(:disabled):not(.is-disabled),
+.pv-seg-btn:active:not(:disabled):not(.is-disabled),
+.chooser-panel:active:not(:disabled):not(.is-disabled),
+.asst-pill:active:not(:disabled):not(.is-disabled),
+.asst-send:active:not(:disabled):not(.is-disabled),
+.asst-at:active:not(:disabled):not(.is-disabled) {
+  transform: scale(0.97);
+}
+
+/* Full-width and full-bleed rows must NOT scale — shrinking a row that spans
+   its container reveals the ground on both edges and reads as a glitch, not a
+   press. They get a surface press instead: the ground moves, the geometry
+   doesn't. .as-tile additionally cancels its own hover lift, the same way
+   .plate:active settles back down (style.css). */
+.legend li:active {
+  background: var(--bg-hover);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.as-tile:active {
+  transform: translateY(0);
+  background: var(--bg-hover);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* Reduced motion keeps the FEEDBACK and drops the movement. The press
+   still happens, it just happens in the surface rather than in the geometry. */
+@media (prefers-reduced-motion: reduce) {
+  .btn:active:not(:disabled):not(.is-disabled),
+  .btn-mini:active:not(:disabled):not(.is-disabled),
+  .pv-chip:active:not(:disabled):not(.is-disabled),
+  .pv-seg:active:not(:disabled):not(.is-disabled),
+  .seg-btn:active:not(:disabled):not(.is-disabled),
+  .cmdbar-icon-btn:active:not(:disabled):not(.is-disabled),
+  .hero-cta-btn:active:not(:disabled):not(.is-disabled),
+  .cmp-tab:active:not(:disabled):not(.is-disabled),
+  .analysis-mode-btn:active:not(:disabled):not(.is-disabled),
+  .tab-strip-btn:active:not(:disabled):not(.is-disabled),
+  .pv-icon-btn:active:not(:disabled):not(.is-disabled),
+  .as-btn:active:not(:disabled):not(.is-disabled),
+  .pv-seg-btn:active:not(:disabled):not(.is-disabled),
+  .chooser-panel:active:not(:disabled):not(.is-disabled),
+  .asst-pill:active:not(:disabled):not(.is-disabled),
+  .asst-send:active:not(:disabled):not(.is-disabled),
+  .asst-at:active:not(:disabled):not(.is-disabled) {
+    transform: none;
+    /* Do NOT repaint the ground here. `background: var(--bg-hover)` is the
+       SHORTHAND at (0,4,0): it out-ranks every component's own fill and resets
+       background-image, so .btn-primary / .hero-cta-btn / *.active would lose
+       their accent fill and gradient and their labels would drop to ~1.2:1 for
+       as long as the control is held — on the accessibility path. An inset
+       spread shadow composites OVER whatever fill is present, so the press
+       reads on a filled button and on a bare one alike. */
+    box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--text-primary) 12%, transparent);
+  }
+  /* .as-tile is already a surface press with no movement in the base rule
+     above (transform: translateY(0) cancels its hover lift), so it needs no
+     reduced-motion variant — and restating it here would clobber its inset
+     accent ring. */
+}
+
+/* ==========================================================================
+   2 · DISABLED  —  one vocabulary for every `.disabled =` assignment
+   --------------------------------------------------------------------------
+   frontend/js sets `.disabled` on many elements. Without one shared rule a
+   disabled control looks identical to an enabled one and still lights its
+   accent border on hover — the interface inviting a click it will not accept.
+
+   Keyed on the [disabled] ATTRIBUTE (which is what `el.disabled = true`
+   reflects on buttons, inputs and selects) plus an .is-disabled class for the
+   non-form elements that cannot carry the attribute. Deliberately NOT keyed on
+   a bare `.disabled` class: `.legend li.disabled` means "this cell type is
+   filtered out" and that row is still clickable.
+   ========================================================================== */
+
+[disabled], .is-disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+/* Neutralise the affordance signals on hover. Border colour, glow and lift are
+   the three that say "clickable"; background and text colour are left alone
+   deliberately, because cancelling those generically would mean guessing at
+   each component's resting surface and getting it wrong somewhere. */
+[disabled]:hover, .is-disabled:hover,
+[disabled]:focus, .is-disabled:focus {
+  border-color: var(--border);
+  box-shadow: none;
+  transform: none;
+}
+
+/* ==========================================================================
+   3 · prefers-reduced-transparency: reduce
+   --------------------------------------------------------------------------
+   The entire visual language is translucency. The material is routed through
+   --glass-filter / --hud-filter, so this is one block rather than a sweep.
+
+   The selector is `:root, body.theme-light` on purpose. A custom property's
+   computed value is its var()s already substituted, so declaring
+   `--glass-bg: var(--bg-secondary)` on :root alone would freeze the DARK
+   surface and inherit it into the cream theme. Both elements need the
+   declaration so each resolves against its own palette.
+   ========================================================================== */
+
+@media (prefers-reduced-transparency: reduce) {
+  :root, body.theme-light {
+    --glass-filter: none;
+    --hud-filter: none;
+    --glass-bg: var(--bg-secondary);
+    --glass-bg-strong: var(--bg-primary);
+    --panel-translucent: var(--bg-card);
+    --cc-surface: var(--bg-secondary);
+    --cc-surface-strong: var(--bg-primary);
+    /* the instrument textures are pure translucent decoration */
+    --cc-scanline: none;
+    --cc-grid: none;
+    /* So is the composer's bloom, and it is the loudest of the three: four
+       saturated lights that only make sense as colour seen THROUGH a
+       translucent fill. With the fill opaque they would sit on top of it. */
+    --composer-bloom: none;
+  }
+
+  /* Scrims stay — a modal still has to separate itself from what it covers —
+     but they separate by opacity instead of by blur. */
+  .modal-backdrop,
+  .capture-dialog .capture-backdrop {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: rgba(0,0,0,0.82);
+  }
+
+  /* No `backdrop-filter: none` is needed here: .pv-glass-surface consumes
+     var(--glass-filter), which the block above already sets to none.
+
+     What DOES have to be restated is the background. style.css's
+     no-backdrop-filter fallback writes `background: var(--glass-bg),
+     linear-gradient(...)`, and --glass-bg is a plain COLOUR in this block. A
+     colour is illegal in a non-final background layer, so in the intersection
+     of (no backdrop-filter support) and (this media query) that declaration is
+     invalid at computed-value time and resolves to TRANSPARENT rather than
+     falling back to the base rule. This sheet loads last at equal specificity,
+     so one line closes it. */
+  .pv-glass-surface {
+    background: var(--glass-bg);
+  }
+
+  .cc-hud { background-image: none; }
+  .cc-grid-bg::before, .cc-spot::after { display: none; }
+}
+
+/* ==========================================================================
+   4 · prefers-contrast: more
+   --------------------------------------------------------------------------
+   Near-solid backgrounds with a defined, contrasting border. Same
+   `:root, body.theme-light` rule as above, for the same substitution reason.
+   Values are written out rather than chained through each other so that
+   reading one line tells you what it resolves to.
+   ========================================================================== */
+
+@media (prefers-contrast: more) {
+  :root, body.theme-light {
+    --glass-filter: none;
+    --hud-filter: none;
+    --glass-bg: var(--bg-primary);
+    --glass-bg-strong: var(--bg-primary);
+    --panel-translucent: var(--bg-primary);
+    --cc-surface: var(--bg-primary);
+    --cc-surface-strong: var(--bg-primary);
+
+    /* every hairline becomes a real, visible border */
+    --glass-border:    var(--text-secondary);
+    --glass-border-hi: var(--text-primary);
+    --cc-hairline:     var(--text-secondary);
+    --cc-hairline-hi:  var(--text-primary);
+    --border:          var(--text-secondary);
+    --border-hover:    var(--accent);
+    --rule:            var(--text-secondary);
+    --rule-soft:       var(--text-secondary);
+
+    /* muted text stops being muted: 5.91:1 instead of 4.64:1 on --bg-card */
+    --text-muted:  var(--text-secondary);
+    --warm-faint:  var(--warm-mute);
+
+    /* Parity with the reduced-transparency block, which already switched these
+       off. The instrument scanlines and grid are low-contrast decorative
+       texture laid over readable surfaces — the opposite of what this query
+       asks for. */
+    --cc-scanline: none;
+    --cc-grid: none;
+    --composer-bloom: none;
+  }
+
+  /* Same reasoning as the reduced-transparency block: no backdrop-filter
+     compensation is needed (the token above already reads none) and the
+     background must be restated so style.css's no-backdrop-filter fallback
+     cannot be poisoned by a colour in a non-final layer. */
+  .pv-glass-surface {
+    background: var(--glass-bg);
+  }
+
+  /* Also parity: a user asking for more contrast gets no blurred scrim either.
+     Separate by opacity instead, exactly as above. */
+  .modal-backdrop,
+  .capture-dialog .capture-backdrop {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: rgba(0,0,0,0.82);
+  }
+}

@@ -1,0 +1,80 @@
+/* ==========================================================================
+   PointillViz — the "?" beside a parameter, and its description popover
+   (frontend/js/paramHelp.js). One look app-wide: a parameter shows a short
+   label and this "?"; what the parameter means opens on demand.
+   Tokens only, so both themes follow body.theme-light.
+   ========================================================================== */
+
+/* A 14px ring with a "?" in it: quiet at rest, accent when hovered or open.
+   The ::before widens the target to 24px (WCAG 2.5.8) without moving the
+   label it sits beside. Its own font, case and spacing, because it is placed
+   inside uppercase mono labels as often as beside sentence-case ones. */
+.pv-help {
+  position: relative; flex: 0 0 auto;
+  display: inline-flex; align-items: center; justify-content: center;
+  box-sizing: border-box; width: 14px; height: 14px; min-width: 0; min-height: 0;
+  margin: 0 0 0 var(--sp-1); padding: 0;
+  border: 1px solid color-mix(in srgb, var(--text-muted) 55%, transparent);
+  border-radius: var(--radius-pill);
+  background: transparent; color: var(--text-muted);
+  font-family: var(--font-mono); font-size: 9px; font-weight: 600; font-style: normal;
+  line-height: 1; letter-spacing: 0; text-transform: none; text-decoration: none;
+  vertical-align: middle; cursor: pointer;
+  transition: color var(--transition), border-color var(--transition), background var(--transition);
+}
+.pv-help::before { content: ""; position: absolute; inset: -5px; border-radius: var(--radius-pill); }
+.pv-help:hover,
+.pv-help[aria-expanded="true"] { color: var(--accent); border-color: var(--accent); }
+.pv-help[aria-expanded="true"] { background: var(--accent-soft); }
+.pv-help:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: var(--radius-pill); }
+.pv-help:disabled { opacity: 0.45; cursor: default; }
+/* In a flex row that already spaces its items with a gap, the gap is the
+   space: no margin of its own. */
+.pv-help.pv-help-flush { margin-left: 0; }
+/* No hover on a touch screen: the resting ring is the only cue, so it is
+   drawn at full strength there. */
+@media (pointer: coarse) {
+  .pv-help { border-color: var(--text-muted); }
+}
+
+/* A label and its "?" on one line, for the places where the label is a block
+   of its own (a form row's caption, a section heading). Baseline, not
+   centre: those labels carry their own vertical margins, and the "?" should
+   sit on the label's text line, not in the middle of its margin box. */
+.pv-help-row { display: flex; align-items: baseline; gap: 0; min-width: 0; }
+.pv-help-row > .pv-help { margin-left: var(--sp-1); }
+/* A panel's own heading row (tabs.js panelHead) already spaces its children. */
+.panel-head > .pv-help { align-self: center; margin-left: calc(-1 * var(--sp-1)); }
+
+/* The description. Portaled to <body> and fixed, so no panel, dock or modal
+   can clip it; above every layer (modals, the capture dialog, toasts), since
+   it only ever opens from a "?" the user just pressed. */
+.pv-help-pop {
+  position: fixed; left: 0; top: 0; z-index: calc(var(--z-toast) + 20);
+  box-sizing: border-box; width: max-content; max-width: 300px;
+  margin: 0; padding: var(--sp-2) var(--sp-3);
+  background: var(--bg-elevated); color: var(--text-secondary);
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  box-shadow: var(--elev-2);
+  font-family: var(--font-sans); font-size: var(--fs-12); font-weight: 400;
+  line-height: var(--lh-normal); letter-spacing: var(--tracking-body);
+  text-align: left; text-transform: none; white-space: pre-line; overflow-wrap: anywhere;
+  cursor: default;
+}
+.pv-help-pop[hidden] { display: none; }
+/* The text scrolls inside the box on a very short window, so the arrow below
+   (outside the box) is never clipped by that scrolling. */
+.pv-help-pop-text {
+  max-height: calc(100vh - 2 * var(--sp-2) - 2 * var(--sp-2) - 2px);
+  overflow-y: auto; overscroll-behavior: contain;
+}
+/* The arrow: a rotated square in the popover's own colours, on the side that
+   faces the "?", at the "?"'s x (set by paramHelp.js). */
+.pv-help-pop::before {
+  content: ""; position: absolute; left: var(--pv-help-arrow-x, 50%);
+  width: 8px; height: 8px; margin-left: -4px;
+  background: var(--bg-elevated); border: 1px solid var(--border);
+  transform: rotate(45deg); pointer-events: none;
+}
+.pv-help-pop[data-side="below"]::before { top: -5px; border-right: 0; border-bottom: 0; }
+.pv-help-pop[data-side="above"]::before { bottom: -5px; border-left: 0; border-top: 0; }

@@ -1,0 +1,325 @@
+/* ==========================================================================
+   examples.css: the Example Datasets page (#view-examples, examples.js), and an
+   example's conversion on the wizard's convert step.
+
+   The page is Home's: the field of points behind the title at the place of Home's
+   wordmark, the ink ground, Home's ghost button to go back. Under it, one shelf per
+   category in the websites' case colours (2D gold, 3D violet, atlas cyan,
+   multimodal pink): two shelves to a row on a wide screen, a shelf with one dataset
+   laid out as one wide card. A card's picture sits on the viewer's dark canvas in
+   both themes, lit from behind in its shelf's colour; while a job runs it turns grey
+   and fills with colour as the job advances, the edge of the colour moving with it.
+   Theme tokens only, but the case colours and the canvas.
+   ========================================================================== */
+
+#view-examples {
+  --ex-gutter: calc(max(0px, (100vw - 2400px) / 2) + var(--hb-gutter));
+  /* The line of Home's controls: the title stands where the wordmark's dots were. */
+  --ex-line: calc(var(--hb-top) + var(--hb-word) * 0.481);
+  --ex-title: clamp(28px, min(3.1vw, 5.6vh), 72px);
+  --ex-stage: #0A0C10;                       /* the viewer's dark canvas, as the pictures' own ground */
+  --ex-c-2d: #E2B25A; --ex-c-3d: #A77BFF; --ex-c-atlas: #43C7F0; --ex-c-multimodal: #FF5FA2;
+  --ex-card: color-mix(in srgb, var(--warm) 3.5%, var(--ink-deep));   /* opaque: cards pass under the field */
+  --ex-card-line: var(--rule);
+  position: relative; isolation: isolate; overflow: hidden;
+  background: var(--ink-deep); color: var(--warm);
+}
+body.theme-light #view-examples {
+  --ex-c-2d: #7E5B0E; --ex-c-3d: #6B3FC4; --ex-c-atlas: #076A8E; --ex-c-multimodal: #B8326F;
+  --ex-card: color-mix(in srgb, #ffffff 80%, var(--ink-deep));
+  --ex-card-line: color-mix(in srgb, var(--warm) 13%, transparent);
+}
+
+/* ---- the masthead, on the field -------------------------------------------------- */
+/* Quieter behind the title, full towards Home's button. */
+#view-examples > .ex-field {
+  position: absolute; inset: 0 0 auto 0; z-index: 0; pointer-events: none;
+  height: calc(var(--hb-band) + var(--hb-fade));
+  -webkit-mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.28) 0, rgba(0, 0, 0, 0.28) 34%, #000 78%);
+          mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.28) 0, rgba(0, 0, 0, 0.28) 34%, #000 78%);
+}
+#view-examples > .app-header.ex-mast {
+  position: relative; z-index: 2; flex: none;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 32px; align-items: start;
+  height: auto; padding: 0 var(--ex-gutter) clamp(18px, 3vh, 34px);
+  background: none; border: 0; box-shadow: none;
+}
+#view-examples .ex-head { min-width: 0; margin-top: calc(var(--ex-line) - var(--ex-title) * 0.62); }
+#view-examples .ex-title {
+  margin: 0; outline: none;
+  font-family: var(--font-sans); font-weight: 500; font-size: var(--ex-title); line-height: 1.08;
+  letter-spacing: -0.018em; text-transform: none; color: var(--warm);
+  animation: exRise calc(var(--dur-slow) * 1.2) var(--ease-out) backwards;
+}
+/* Home's ghost button, standing on the field with a little of the ground. */
+#view-examples .ex-home {
+  display: inline-flex; align-items: center; gap: 7px;
+  height: 38px; margin-top: calc(var(--ex-line) - 19px); padding: 0 15px 0 12px; border-radius: 10px;
+  border: 1px solid var(--rule); color: var(--warm);
+  background: color-mix(in srgb, var(--ink-deep) 74%, transparent);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  font: 500 13.5px/1 var(--font-sans); letter-spacing: 0;
+}
+#view-examples .ex-home:hover { border-color: var(--warm); background: color-mix(in srgb, var(--ink-deep) 88%, transparent); }
+#view-examples .ex-home .material-symbols-outlined { font-size: 17px !important; line-height: 1; }
+
+/* ---- the shelves --------------------------------------------------------------------- */
+/* The one scroller. Cards fade under the masthead rather than meeting an edge. */
+#view-examples > .ex-body {
+  position: relative; z-index: 1; flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden;
+  padding: 8px var(--ex-gutter) 96px;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 22px);
+          mask-image: linear-gradient(to bottom, transparent 0, #000 22px);
+  scrollbar-width: thin; scrollbar-color: var(--rule) transparent;
+}
+#view-examples .ex-shelves {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(34px, 5vh, 56px) clamp(28px, 2.6vw, 48px);
+  padding-top: 6px;
+}
+/* A shelf fills its row's height, so the cards of a row end on one line. */
+#view-examples .ex-shelf { grid-column: span 2; min-width: 0; display: flex; flex-direction: column; --ex-case: var(--accent); --ex-lamp: #6FE0BD; }
+#view-examples .ex-shelf.is-wide { grid-column: 1 / -1; }
+#view-examples .ex-shelf[data-case="2d"]         { --ex-case: var(--ex-c-2d);         --ex-lamp: #E2B25A; }
+#view-examples .ex-shelf[data-case="3d"]         { --ex-case: var(--ex-c-3d);         --ex-lamp: #A77BFF; }
+#view-examples .ex-shelf[data-case="atlas"]      { --ex-case: var(--ex-c-atlas);      --ex-lamp: #43C7F0; }
+#view-examples .ex-shelf[data-case="multimodal"] { --ex-case: var(--ex-c-multimodal); --ex-lamp: #FF5FA2; }
+
+#view-examples .ex-shelf-head {
+  display: flex; align-items: center; gap: 10px; margin: 0 0 clamp(12px, 1.8vh, 18px);
+  animation: exRise var(--dur-slow) var(--ease-out) backwards calc(var(--ex-i, 0) * 70ms);
+}
+#view-examples .ex-shelf-icon { font-size: 20px !important; color: var(--ex-case); }
+#view-examples .ex-shelf-name {
+  margin: 0; font-family: var(--font-sans); font-weight: 600; font-size: 19px; line-height: 1.2;
+  letter-spacing: -0.01em; text-transform: none; color: var(--warm); white-space: nowrap;
+}
+/* The rule starts in the shelf's colour and thins out into the ground. */
+#view-examples .ex-shelf-rule {
+  flex: 1; height: 4px; min-width: 24px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--ex-case) 70%, transparent) 1px, transparent 1.4px) 0 50% / 6px 4px repeat-x;
+  -webkit-mask-image: linear-gradient(90deg, #000, transparent 85%);
+          mask-image: linear-gradient(90deg, #000, transparent 85%);
+}
+
+#view-examples .ex-cards {
+  flex: 1 1 auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(14px, 1.4vw, 22px);
+  margin: 0; padding: 0; list-style: none;
+}
+#view-examples .ex-shelf.is-wide .ex-cards { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+#view-examples .ex-card-slot { display: flex; min-width: 0; }
+#view-examples .ex-shelf.is-single .ex-card-slot { grid-column: 1 / -1; }
+
+/* ---- a card ------------------------------------------------------------------------------- */
+#view-examples .ex-card {
+  position: relative; isolation: isolate; display: flex; flex-direction: column; flex: 1; min-width: 0;
+  overflow: hidden; border-radius: var(--radius-lg);
+  background: var(--ex-card); border: 1px solid var(--ex-card-line);
+  box-shadow: 0 18px 40px -28px rgba(0, 0, 0, 0.7);
+  transition: transform var(--dur) var(--ease-out), border-color var(--dur-fast) var(--ease-std), box-shadow var(--dur) var(--ease-out);
+  animation: exRise calc(var(--dur-slow) * 1.1) var(--ease-out) backwards calc(var(--ex-i, 0) * 70ms + var(--ex-k, 0) * 55ms + 60ms);
+}
+body.theme-light #view-examples .ex-card { box-shadow: 0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 14px 34px -24px rgba(40, 36, 24, 0.35); }
+#view-examples .ex-card:hover,
+#view-examples .ex-card:focus-within {
+  transform: translateY(-3px);
+  border-color: color-mix(in srgb, var(--ex-case) 42%, var(--ex-card-line));
+  box-shadow: 0 26px 52px -30px color-mix(in srgb, var(--ex-lamp) 60%, transparent);
+}
+/* The light under the pointer (examples.js sets --mx, --my). */
+#view-examples .ex-card::after {
+  content: ""; position: absolute; inset: 0; z-index: 3; pointer-events: none; border-radius: inherit;
+  background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 30%), color-mix(in srgb, var(--ex-lamp) 9%, transparent), transparent 70%);
+  opacity: 0; transition: opacity var(--dur) var(--ease-std);
+}
+#view-examples .ex-card:hover::after { opacity: 1; }
+
+/* The picture: the viewer's dark canvas, a lamp in the shelf's colour behind the tissue. */
+#view-examples .ex-art {
+  position: relative; flex: none; aspect-ratio: 16 / 10; overflow: hidden; isolation: isolate;
+  background: var(--ex-stage);
+  --p: 1;
+}
+#view-examples .ex-art::before {
+  content: ""; position: absolute; inset: -10%; z-index: 0; pointer-events: none;
+  background: radial-gradient(52% 58% at 50% 54%, color-mix(in srgb, var(--ex-lamp) 20%, transparent), transparent 72%);
+  opacity: 0.75; transition: opacity var(--dur) var(--ease-std), transform calc(var(--dur-slow) * 1.2) var(--ease-out);
+}
+#view-examples .ex-card:hover .ex-art::before { opacity: 1; transform: scale(1.06); }
+#view-examples .ex-art > img {
+  position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; object-fit: contain;
+  mix-blend-mode: lighten; user-select: none;
+  transition: transform calc(var(--dur-slow) * 1.2) var(--ease-out), filter var(--dur) var(--ease-std), opacity var(--dur) var(--ease-std);
+}
+#view-examples .ex-card:hover .ex-art > img { transform: scale(1.035); }
+#view-examples .ex-art-fill { opacity: 0; }
+/* While a job runs: grey, filling with colour from the left as it advances. */
+#view-examples .ex-card[data-state="busy"] .ex-art-img { filter: grayscale(1) brightness(0.45); }
+#view-examples .ex-card[data-state="busy"] .ex-art-fill {
+  opacity: 1; z-index: 2;
+  clip-path: inset(0 calc(100% - var(--p) * 100%) 0 0);
+  transition: transform calc(var(--dur-slow) * 1.2) var(--ease-out), clip-path 0.45s linear;
+}
+#view-examples .ex-art-edge {
+  position: absolute; top: 6%; bottom: 6%; left: calc(var(--p) * 100%); z-index: 3; width: 2px; margin-left: -1px;
+  background: linear-gradient(transparent, var(--ex-lamp) 30%, var(--ex-lamp) 70%, transparent);
+  box-shadow: 0 0 14px 1px color-mix(in srgb, var(--ex-lamp) 70%, transparent);
+  opacity: 0; transition: left 0.45s linear, opacity var(--dur) var(--ease-std);
+}
+#view-examples .ex-card[data-state="busy"] .ex-art-edge { opacity: 0.85; }
+/* No picture: the shelf's colour as a lattice of points. */
+#view-examples .ex-art.is-missing > img { display: none; }
+#view-examples .ex-art.is-missing::after {
+  content: ""; position: absolute; inset: 18% 22%; z-index: 1; border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--ex-lamp) 75%, transparent) 1.3px, transparent 1.8px) 0 0 / 9px 9px;
+  -webkit-mask-image: radial-gradient(closest-side, #000 40%, transparent);
+          mask-image: radial-gradient(closest-side, #000 40%, transparent);
+}
+
+/* The words: the name, the facts in one order, the layers, the action. */
+#view-examples .ex-info {
+  position: relative; z-index: 1; display: flex; flex-direction: column; gap: 14px; flex: 1;
+  min-width: 0; padding: clamp(14px, 1.3vw, 20px) clamp(16px, 1.4vw, 22px) clamp(14px, 1.3vw, 18px);
+}
+#view-examples .ex-name {
+  margin: 0; font-family: var(--font-sans); font-weight: 600; font-size: 16.5px; line-height: 1.3;
+  letter-spacing: -0.01em; text-transform: none; color: var(--warm); text-wrap: balance;
+}
+#view-examples .ex-name-src { font-weight: 500; color: var(--warm-faint); }
+#view-examples .ex-facts {
+  display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 14px; margin: 0;
+}
+#view-examples .ex-fact { display: contents; }
+#view-examples .ex-facts dt {
+  font-family: var(--font-mono); font-size: 10.5px; font-weight: 500; line-height: 19px;
+  letter-spacing: var(--tracking-eye); text-transform: uppercase; color: var(--warm-faint);
+}
+#view-examples .ex-facts dd {
+  margin: 0; min-width: 0; font-family: var(--font-sans); font-size: 13.5px; line-height: 19px;
+  font-variant-numeric: tabular-nums; color: var(--warm); overflow-wrap: anywhere;
+}
+#view-examples .ex-layers { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+#view-examples .ex-layer {
+  padding: 4px 9px; border-radius: var(--radius-pill);
+  border: 1px solid color-mix(in srgb, var(--ex-case) 32%, transparent);
+  background: color-mix(in srgb, var(--ex-case) 8%, transparent);
+  font: 500 11.5px/1.25 var(--font-sans); color: var(--warm-mute); white-space: nowrap;
+}
+
+/* ---- the action, by state ----------------------------------------------------------------------- */
+/* One height for every state, so a card does not grow when its job starts. */
+#view-examples .ex-act {
+  display: flex; align-items: center; gap: 12px; min-height: 62px; margin-top: auto; padding-top: 14px;
+  border-top: 1px solid var(--rule-soft);
+}
+#view-examples .ex-meta {
+  display: inline-flex; align-items: center; gap: 6px; margin-right: auto; min-width: 0;
+  font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.02em; color: var(--warm-faint);
+}
+#view-examples .ex-meta .material-symbols-outlined { font-size: 16px !important; }
+#view-examples .ex-here { color: var(--ex-case); }
+#view-examples .ex-btn {
+  flex: none; height: 36px; padding: 0 16px 0 12px; gap: 7px; border-radius: 10px;
+  font-size: 13.5px; font-weight: 600;
+}
+#view-examples .ex-btn .material-symbols-outlined { font-size: 17px !important; line-height: 1; }
+#view-examples .ex-btn.ghost { font-weight: 500; }
+#view-examples .ex-btn[data-act="open"],
+#view-examples .ex-btn.ex-watch { padding: 0 12px 0 16px; }
+
+/* A job: its phase and share on top, a bar of points, the amount and the speed under it. */
+#view-examples .ex-prog { flex: 1 1 auto; min-width: 0; display: grid; gap: 4px; outline: none; border-radius: 6px; }
+#view-examples .ex-prog:focus-visible { box-shadow: var(--focus-ring); }
+#view-examples .ex-prog-top, #view-examples .ex-prog-sub { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; min-width: 0; }
+#view-examples .ex-phase { font: 600 13px/1.2 var(--font-sans); color: var(--warm); white-space: nowrap; }
+#view-examples .ex-pct { font: 500 12.5px/1.2 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--ex-case); }
+#view-examples .ex-prog-sub { font: 400 11.5px/1.3 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--warm-faint); }
+#view-examples .ex-amount { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#view-examples .ex-speed { flex: none; white-space: nowrap; }
+#view-examples .ex-bar {
+  position: relative; height: 8px; overflow: hidden;
+  background: radial-gradient(circle at 3px 4px, color-mix(in srgb, var(--warm) 20%, transparent) 1.05px, transparent 1.45px) 0 0 / 6px 8px repeat-x;
+}
+#view-examples .ex-bar > i {
+  position: absolute; inset: 0 auto 0 0; width: 0;
+  background: radial-gradient(circle at 3px 4px, var(--ex-case) 1.75px, transparent 2.15px) 0 0 / 6px 8px repeat-x;
+  transition: width 0.45s linear;
+}
+#view-examples .ex-bar.is-unknown > i { width: 28%; animation: exSweep 1.5s var(--ease-std) infinite; }
+@keyframes exSweep { from { transform: translateX(-100%); } to { transform: translateX(360%); } }
+#view-examples .ex-act-btns { display: flex; align-items: center; gap: 6px; flex: none; }
+#view-examples .ex-act-btns [hidden] { display: none; }
+#view-examples .ex-icon-btn {
+  display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border-radius: 50%;
+  border: 1px solid var(--rule); background: transparent; color: var(--warm-mute); cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease-std), color var(--dur-fast) var(--ease-std), background-color var(--dur-fast) var(--ease-std);
+}
+#view-examples .ex-icon-btn:hover { border-color: var(--warm); color: var(--warm); }
+#view-examples .ex-icon-btn .material-symbols-outlined { font-size: 17px !important; }
+/* A failure: the whole message on its own line, Retry under it at the end. */
+#view-examples .ex-card[data-state="error"] .ex-act,
+#view-examples .ex-card[data-state="lost"] .ex-act { flex-wrap: wrap; row-gap: 10px; }
+#view-examples .ex-err {
+  display: flex; align-items: flex-start; gap: 7px; flex: 1 1 100%; min-width: 0; margin: 0;
+  font: 400 12.5px/1.45 var(--font-sans); color: var(--danger); overflow-wrap: anywhere;
+}
+#view-examples .ex-err .material-symbols-outlined { font-size: 17px !important; flex: none; margin-top: 1px; }
+#view-examples .ex-err + .ex-btn { margin-left: auto; }
+
+/* The listing could not be read. */
+#view-examples .ex-note {
+  display: flex; align-items: center; gap: 12px; max-width: 720px; margin: 8px 0 0; padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--danger) 40%, var(--rule)); border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--danger) 7%, transparent); color: var(--warm);
+  font: 400 13.5px/1.4 var(--font-sans);
+}
+#view-examples .ex-note[hidden] { display: none; }
+#view-examples .ex-note > .material-symbols-outlined { color: var(--danger); font-size: 20px !important; }
+#view-examples .ex-note-text { flex: 1; min-width: 0; }
+
+@keyframes exRise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+
+/* ---- room ------------------------------------------------------------------------------------------ */
+/* A shelf with one dataset: the card lies wide, the picture beside the words. */
+@media (min-width: 700px) {
+  #view-examples .ex-shelf.is-single .ex-card { flex-direction: row; }
+  #view-examples .ex-shelf.is-single .ex-art { flex: 0 0 50%; aspect-ratio: auto; min-height: 280px; }
+}
+@media (max-width: 1179px) {
+  #view-examples .ex-shelves { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #view-examples .ex-shelf { grid-column: 1 / -1; }
+}
+@media (max-width: 699px) {
+  #view-examples { --ex-gutter: 16px; --ex-title: 28px; --ex-line: 40px; }
+  #view-examples > .app-header.ex-mast { padding-left: 48px; column-gap: 12px; }
+  #view-examples .ex-home { padding: 0 11px; }
+  #view-examples .ex-home > span:last-child { display: none; }
+  #view-examples .ex-shelves { grid-template-columns: minmax(0, 1fr); }
+  #view-examples .ex-cards { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #view-examples .ex-title, #view-examples .ex-shelf-head, #view-examples .ex-card { animation: none; }
+  #view-examples .ex-card:hover, #view-examples .ex-card:focus-within { transform: none; }
+  #view-examples .ex-card:hover .ex-art > img, #view-examples .ex-card:hover .ex-art::before { transform: none; }
+  #view-examples .ex-bar > i, #view-examples .ex-art-edge, #view-examples .ex-card[data-state="busy"] .ex-art-fill { transition: none; }
+  #view-examples .ex-bar.is-unknown > i { animation: none; width: 100%; opacity: 0.35; }
+}
+
+/* ==========================================================================
+   An example's conversion on the wizard's convert step: its own header in
+   place of the wizard's (examples.js swaps the two), styled as the wizard's.
+   ========================================================================== */
+#view-wizard > .app-header[hidden] { display: none; }
+#view-wizard > .wiz-ex-header .wiz-ex-steps { display: flex; align-items: center; justify-self: center; min-width: 0; }
+#view-wizard #wizard-ex-back {
+  height: 28px; padding: 0 10px 0 6px; gap: 4px; flex: none;
+  background: transparent; border-color: transparent; color: var(--bn-ink-2);
+  border-radius: var(--bn-r-small);
+}
+#view-wizard #wizard-ex-back:hover { background: var(--bn-raised); color: var(--bn-ink); border-color: transparent; }
+#view-wizard #wizard-ex-back .material-symbols-outlined { font-size: 16px !important; }
+#view-wizard #wizard-ex-title { color: var(--bn-ink); }
+@media (max-width: 600px) {
+  #view-wizard > .wiz-ex-header .wiz-ex-steps { flex: 1 1 100%; }
+}

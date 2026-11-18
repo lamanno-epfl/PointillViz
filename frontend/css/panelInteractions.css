@@ -1,0 +1,141 @@
+/* ==========================================================================
+   panelInteractions.css — minimal CSS for the shared panel drag/resize
+   manager (frontend/js/panelInteractions.js). Reuses existing design
+   tokens only; no panel header/background/border/shadow/typography is
+   redesigned here.
+   ========================================================================== */
+
+.pv-panel-draggable { cursor: grab; }
+.pv-panel-dragging { cursor: grabbing; }
+
+/* Applied to <body> ONLY for the duration of an active panel drag/resize
+   (added in panelInteractions.js's begin/endPanelGesture + the internal
+   drag/resize handlers, and also used by the self-managed violin popup).
+   Descendant `*` + !important + the -webkit- prefix make it hold on WebKit/
+   Safari and win against any element that sets its own user-select — so a
+   drag across labels can never start a selection. Never permanent: the class
+   is removed the instant the gesture ends (or on window blur / tab hide). */
+body.pv-panel-noselect,
+body.pv-panel-noselect * { user-select: none !important; -webkit-user-select: none !important; }
+
+/* Direction-specific resize cursor, held for the WHOLE drag even once the
+   pointer leaves the small corner handle. */
+body.pv-panel-resizing-horizontal { cursor: col-resize !important; }
+body.pv-panel-resizing-vertical   { cursor: row-resize !important; }
+body.pv-panel-resizing-diagonal   { cursor: nwse-resize !important; }
+
+/* Loaded after viewer.css/style.css (see index.html <link> order), so this
+   !important wins the cascade tie against those files' own !important
+   z-index rules (#minimap-container, #scatter-control) — bumping a panel
+   above its siblings only while actively dragged/resized. Comfortably below
+   dropdowns/popovers/modals (see tokens.css's --z-dropdown/--z-popover/
+   --z-modal) so this never permanently breaks, or even temporarily
+   outranks, the rest of the application's stacking order.
+
+   NB: deliberately NO z-index for the free-floating analysis panels. Their
+   stacking order belongs to PANEL_INTERACTIONS.bringToFront() alone, which
+   sets an INLINE z-index from 21 up. A `z-index: 15 !important` would
+   override that and push a panel being dragged behind the others
+   (z-index >= 21).
+
+   The exception is written GENERICALLY on `.pv-panel-floating`: it is the one
+   state boundary that every floating analysis panel carries while it floats;
+   docked, the dockable panels do not carry it and take no part in the
+   floating z-order anyway. An exception naming classes instead
+   (`:not(.analysis-popup):not(.alluvial-floating)`) would miss the dockable
+   panels (Colocalization, Marker Dot Plot), which would drop to level 15
+   while dragged or resized.
+
+   The other users of this class (#minimap-container, #scatter-control) do not
+   carry `.pv-panel-floating` and need the lift, so the rule applies to them. */
+.pv-panel-active-interaction:not(.pv-panel-floating) {
+  z-index: 15 !important;
+}
+
+/* Resizable panels apply their JS-computed width/height through these CSS
+   custom properties rather than a plain inline style. #minimap-container
+   has a pre-existing `width/height: ... !important` rule (viewer.css) for
+   its default docked size — a stylesheet !important always beats a plain
+   inline style, so a direct `el.style.width = ...` would be silently
+   ignored during resize. Setting the --pv-w/--pv-h custom properties
+   inline still works (custom properties aren't subject to that same
+   override), and this rule's OWN !important, combined with this file
+   loading after viewer.css (see index.html <link> order), wins the
+   cascade tie and takes over once .pv-panel-explicit-size is applied. */
+.pv-panel-explicit-size {
+  width: var(--pv-w) !important;
+  height: var(--pv-h) !important;
+}
+/* #minimap-container's own width/height are ALSO !important (viewer.css).
+   Within the same "important" cascade tier, an ID selector's specificity
+   always beats a plain class selector regardless of source order — so the
+   generic rule above needs an ID-qualified twin to actually win here. */
+#minimap-container.pv-panel-explicit-size {
+  width: var(--pv-w) !important;
+  height: var(--pv-h) !important;
+}
+
+/* Same reasoning, for position: #scatter-control and #minimap-container both
+   have pre-existing `right`/`bottom: ... !important` rules. Leaving those
+   active while ALSO setting an explicit top (drag) can, for a panel whose
+   height is otherwise 'auto' (Style has no resize path at all), stretch the
+   panel to fill the gap between the old !important bottom and the new top —
+   an unwanted size change from a pure drag. Clearing right/bottom here too
+   (with matching !important + ID-qualified specificity) prevents that. */
+.pv-panel-explicit-position {
+  left: var(--pv-left) !important;
+  top: var(--pv-top) !important;
+  right: auto !important;
+  bottom: auto !important;
+}
+#scatter-control.pv-panel-explicit-position,
+#minimap-container.pv-panel-explicit-position {
+  left: var(--pv-left) !important;
+  top: var(--pv-top) !important;
+  right: auto !important;
+  bottom: auto !important;
+}
+
+/* Corner resize handles — subtle diagonal-gradient corner grips, same
+   visual recipe as the existing violin-popup resize handle
+   (frontend/css/analysis.css's .violin-resize-handle), so they read as one
+   consistent affordance across every resizable panel. */
+.pv-resize-handle {
+  position: absolute;
+  width: 14px; height: 14px;
+  /* 0.55 so the grip reads on both themes. On the light theme it is
+     --text-muted over a white panel, where 0.45α gives only ~1.9:1 —
+     an affordance you have to already know about to find. */
+  opacity: 0.55;
+  z-index: 2;
+  /* Feedback on the grip itself, on the shared clock. Safe to transition:
+     opacity is compositor-only and the class flips once per gesture, not per
+     pointermove — the drag geometry goes through --pv-w/--pv-h, which is
+     deliberately NOT transitioned. */
+  transition: opacity var(--transition);
+  /* The handle itself never needs to be selectable, and touch drags on it must
+     resize (not scroll/zoom) — permanent here is fine (it carries no text). */
+  user-select: none; -webkit-user-select: none;
+  touch-action: none;
+}
+.pv-resize-handle:hover, .pv-resize-handle.pv-resize-active { opacity: 0.9; }
+.pv-resize-tl {
+  top: 2px; left: 2px; cursor: nwse-resize;
+  background: linear-gradient(315deg, transparent 50%, var(--text-muted) 50%);
+  border-top-left-radius: var(--radius);
+}
+.pv-resize-tr {
+  top: 2px; right: 2px; cursor: nesw-resize;
+  background: linear-gradient(45deg, transparent 50%, var(--text-muted) 50%);
+  border-top-right-radius: var(--radius);
+}
+.pv-resize-bl {
+  bottom: 2px; left: 2px; cursor: nesw-resize;
+  background: linear-gradient(225deg, transparent 50%, var(--text-muted) 50%);
+  border-bottom-left-radius: var(--radius);
+}
+.pv-resize-br {
+  bottom: 2px; right: 2px; cursor: nwse-resize;
+  background: linear-gradient(135deg, transparent 50%, var(--text-muted) 50%);
+  border-bottom-right-radius: var(--radius);
+}

@@ -1,0 +1,59 @@
+/* closeApp.css — the Close button, and the screen that covers the page once it
+   has stopped the server (closeApp.js). The Yes / No panel itself is the app's
+   ordinary .modal. Built from the theme tokens, so it follows light and dark. */
+
+/* One round button in the top-left corner of every page. Icon only, because the
+   viewer's header has no room for a label: the dataset's title is the first
+   thing to shrink there. It looks like the home bar's buttons (.cmdbar-icon-btn).
+   Above the floating panels (21..28) and the rail (29), so a panel dragged there
+   cannot hide it; below the modals, so the Yes / No panel covers it. */
+.cmdbar-icon-btn.pv-close-app {
+  position: fixed;
+  top: 13px;
+  left: 6px;
+  z-index: var(--z-popover);
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+/* The headers that start at the left edge make room for it. */
+#view-viewer > .app-header,
+#view-chooser > .app-header,
+#view-wizard > .app-header { padding-left: 40px; }
+
+.app-closed {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+}
+.app-closed[hidden] { display: none; }
+
+.app-closed-card {
+  max-width: 460px;
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+  text-align: center;
+}
+.app-closed-logo { font-size: 28px; margin-bottom: 6px; }
+.app-closed h1 { margin: 0; font-size: 22px; font-weight: 600; color: var(--text-primary); }
+.app-closed p { margin: 0; color: var(--text-secondary); line-height: 1.5; }
+.app-closed-hint { font-size: 13px; }
+.app-closed code {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  color: var(--text-primary);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 1px 6px;
+}
+
+body.pv-app-closed { overflow: hidden; }

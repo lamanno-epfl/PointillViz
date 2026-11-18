@@ -1,0 +1,3119 @@
+/* ==========================================================================
+   analysis.css — gradient + region-comparison popups, transect chart,
+   volcano plot, in the app's editorial style.
+
+   COLOUR CONTRACT.
+   Chrome reads --accent / --accent-soft / --accent-glow (phosphor, and
+   theme-aware), never a literal colour, so every analysis panel follows
+   body.theme-light; text sitting ON an accent fill reads --accent-ink.
+   The ONE indigo is DATA: --cmp-a is the A side of a region
+   comparison and --cmp-b is the B side. Those two encode which region a bar
+   belongs to, so they must never be folded into the accent.
+   Shadows likewise use the --elev-* ramp rather than literal rgba(0,0,0,…):
+   it has real light-theme values, and a black shadow on cream paper is a
+   smudge, not depth.
+   ========================================================================== */
+
+/* Inline canvas overlay used by the gradient tool to draw curves anchored
+   to the line / polygon edges. Pointer-events pass through except on the
+   transient hover tooltip so the underlying lasso + draw events still work.
+   z-index 4 is deliberately one BELOW --z-overlay (5): the readout chips and
+   tooltips that use that token must float over this overlay, not under it. */
+.gradient-overlay {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  pointer-events: none; z-index: 4;
+}
+
+/* ============================ Floating popups =========================== */
+/* Shared default size of ALL free-floating analysis panels. The panels
+   reference these variables, so the default is stated in ONE place. */
+:root {
+  --analysis-panel-default-width: 380px;
+  --analysis-panel-max-height: calc(100vh - 100px);
+  /* Shared default POSITION: right-aligned in the viewer area, below the
+     viewer toolbar. The reference box is the same positioned ancestor as
+     Region Comparison's (#compare-popup) — not the browser window. */
+  --analysis-panel-default-top: 70px;
+  --analysis-panel-default-right: 16px;
+}
+
+/* ===================== Shared panel chrome (generic) ======================
+   The reusable shell of ALL dockable analysis panels.
+
+   Two clearly separate layers:
+
+     .pv-panel-chrome    permanent, applies docked AND floating. It therefore
+                         holds only structure that does not change a docked
+                         section.
+     .pv-panel-floating  the free-floating state only: the complete popup
+                         look. Set on Alluvial when it is undocked and removed
+                         when it is docked, so the docked panel stays a plain
+                         Stats section without background, border, shadow or
+                         popup spacing.
+
+   POSITION and SIZE are deliberately NOT here: the .analysis-popup family
+   starts at the top right of the viewer, and Alluvial is placed by
+   PANEL_INTERACTIONS via --pv-left/--pv-top. Both stay with their panels.
+   ------------------------------------------------------------------------ */
+.pv-panel-chrome {
+  /* Reference box for absolutely positioned children (resize handles,
+     tooltips), as on .alluvial-panel; the floating rules further down
+     override it with `absolute`. */
+  position: relative;
+}
+.pv-panel-floating {
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(180deg, rgba(20,24,48,0.94), rgba(10,12,28,0.88));
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  /* The same token viewer.css forces on the .analysis-popup family with
+     !important anyway, so a floating Alluvial gets exactly the same
+     shadow. */
+  box-shadow: var(--elev-3);
+  /* A shared token, not a private blur: it matches every other glass surface
+     and prefers-reduced-transparency can switch it off.
+     --hud-filter, NOT --glass-filter (28px): these 380px panels float
+     directly over the live deck.gl canvas, which is the exact case the cheap
+     tier exists for — a 28px backdrop re-blur is per-frame GPU cost on the
+     surfaces least able to pay it. Their own ground is a 0.88-0.96 alpha
+     gradient, so almost none of the blur is visible anyway. Still fully
+     token-driven, so both a11y overrides still reach it. */
+  backdrop-filter: var(--hud-filter);
+  -webkit-backdrop-filter: var(--hud-filter);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--fs-13);
+  animation: fadeIn var(--dur) var(--ease-out);
+}
+body.theme-light .pv-panel-floating {
+  background: linear-gradient(180deg, rgba(255,252,244,0.96), rgba(245,239,223,0.88));
+}
+/* system.css switches --glass-filter to `none` for both of these preferences,
+   which is only half the job for this panel: its ground is its OWN gradient,
+   not --glass-bg, and at 0.88α with no blur left to soften it the cell map
+   reads straight through the text. Opaque, in both themes — and the light
+   selector has to be restated, because the rule above out-specifies a bare
+   .pv-panel-floating no matter which media block it sits in. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .pv-panel-floating,
+  body.theme-light .pv-panel-floating { background: var(--bg-card); }
+}
+/* Header and title. Padding, divider, cursor:move and the title typography
+   are popup chrome ONLY and therefore bound to .pv-panel-floating: a dockable
+   panel must not get a popup header while docked, but look like an ordinary
+   sidebar section there. The four .analysis-popup panels carry
+   .pv-panel-floating permanently. Panels with a different header (Alluvial
+   uses a sidebar-friendly mono line) keep their own rule anyway. */
+.pv-panel-floating > .pv-panel-header {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  cursor: move; user-select: none;
+}
+.pv-panel-floating .pv-panel-title {
+  display: inline-flex; align-items: center; gap: 8px;
+  font-family: var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-eye);
+  font-size: var(--fs-14);
+  font-weight: 500;
+  flex: 1;
+}
+/* Deliberately NOT floating-scoped: the action cluster and the grip geometry
+   apply in both states (Alluvial uses both while docked). Only the grip's
+   visible dot texture further down depends on the floating state. */
+.pv-panel-actions {
+  display: flex; align-items: center; gap: 6px; flex: 0 0 auto; margin-left: auto;
+}
+/* Drag surface. A dedicated grip is needed because neither PANEL_INTERACTIONS'
+   NON_DRAG_SELECTOR nor the panels' own gestures accept a button in the
+   header as a drag start. The visible dot texture appears only while
+   floating — docked, the grip stays an invisible spacer. */
+.pv-panel-grip {
+  flex: 1 1 24px; min-width: 24px; align-self: stretch;
+}
+.pv-panel-floating .pv-panel-grip {
+  cursor: grab;
+  background-image: radial-gradient(currentColor 1px, transparent 1px);
+  background-size: 4px 4px; background-position: center;
+  background-repeat: repeat-x; color: var(--text-muted); opacity: 0.4;
+}
+.pv-panel-floating .pv-panel-grip:hover { opacity: 0.7; }
+/* Inner scrolling content area: the header stays reachable; only the body
+   takes the remaining height and scrolls. */
+.pv-panel-floating > .pv-panel-body {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden;
+}
+
+/* .analysis-popup carries only position and size — the look comes from
+   .pv-panel-chrome/.pv-panel-floating, which the markup sets as well.
+   style.css, viewer.css, violin.js and panelRegistry.js rely on the class. */
+.analysis-popup {
+  position: absolute;
+  /* ONLY the default: once the user drags a panel, the drag implementations
+     set left/top inline and override right, so nothing jumps back to the
+     right. */
+  top: var(--analysis-panel-default-top);
+  /* Plus the minimize rail's width (panelRail.css), which is 0px until the
+     rail holds a tab. Mirrors PANEL_INTERACTIONS.placeAtDefault, so a panel
+     that has never been dragged sits in the same column whichever of the two
+     positioned it. */
+  right: calc(var(--analysis-panel-default-right) + var(--pv-rail-width, 0px));
+  /* Every floating analysis panel sits on the same tier (20), and the name
+     is what the popover-tier children inside it (--z-popover, e.g.
+     .dotplot-suggest) are ordered against. */
+  z-index: var(--z-dropdown);
+  width: var(--analysis-panel-default-width);
+  max-height: var(--analysis-panel-max-height);
+}
+.analysis-popup-badge {
+  font-family: var(--font-mono);
+  font-size: var(--fs-10);
+  letter-spacing: 0.06em;
+  color: var(--accent);
+  background: var(--accent-soft);
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+}
+.analysis-popup-close {
+  background: transparent;
+  border: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-18);
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 6px;
+}
+.analysis-popup-close:hover { color: var(--text-primary); }
+/* A header's buttons never give way. With a long title and badge (the Violin
+   panel's "Expression distribution · <gene>" and "<n> expressing cells"), the
+   header row, with the rail's minimize button in it too, would come out wider
+   than the panel and push its last item, the close button, past the panel's
+   edge and out of reach. So the buttons keep their size and the badge wraps
+   instead; where everything fits, nothing changes. */
+.analysis-popup-head > .analysis-popup-close,
+.analysis-popup-head > .pv-panel-min-btn { flex: 0 0 auto; }
+.analysis-popup-head > .analysis-popup-badge { min-width: 0; white-space: normal; }
+
+/* Mode tabs (Line / Polygon) */
+.analysis-mode-tabs {
+  display: flex;
+  padding: 8px 12px 0;
+  gap: 4px;
+}
+.analysis-mode-btn {
+  flex: 1;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 6px 10px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  /* No `transition` here: system.css loads last and gives .analysis-mode-btn
+     the shared press+hover transition, so a declaration here would only ever
+     lose. The press state comes from there too. */
+}
+.analysis-mode-btn:hover { color: var(--text-primary); border-color: var(--accent); }
+.analysis-mode-btn.active {
+  background: var(--accent);
+  /* NOT #fff. The accent is phosphor, a bright mid-tone: white on it measures
+     1.61:1. --accent-ink is near-black on dark (12.5:1) and white on cream. */
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
+
+/* Controls block */
+.analysis-controls {
+  padding: 10px 12px;
+  display: flex; flex-direction: column; gap: 10px;
+  overflow-y: auto;
+  max-height: 50vh;
+}
+.feature-row, .ctrl-row {
+  display: flex; align-items: center; gap: 6px;
+  flex-wrap: wrap;
+}
+.ctrl-label {
+  font-family: var(--font-mono); font-size: var(--fs-10);
+  letter-spacing: var(--tracking-cap); text-transform: uppercase;
+  color: var(--text-muted);
+  min-width: 50px;
+}
+.feature-row .compact, .ctrl-row .input.compact {
+  flex: 1; height: 26px; padding: 2px 8px; font-size: var(--fs-12);
+}
+/* A compact <select> must keep the 26px right gutter that style.css's shared
+   .pv-select chevron is drawn into; the symmetric 8px above out-specifies that
+   recipe and would lay the arrow straight over the option text. Applies to the
+   Violin panel's resolution and sort selects, which carry .input.compact and
+   nothing else. */
+.feature-row select.compact, .ctrl-row select.input.compact {
+  padding: 2px 26px 2px 8px;
+}
+.feature-row select.pv-flat-select {
+  height: 24px;
+  padding: 0 26px 0 10px;
+  line-height: 24px;
+}
+
+/* Inline segmented buttons (Direction, Metric) */
+.seg-group {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+}
+.seg-btn {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 3px 9px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  /* Transition (and the press state) come from system.css, which loads last
+     and owns the whole control-family response layer. */
+}
+.seg-btn:hover { color: var(--text-primary); }
+/* --accent-ink, never #fff — see .analysis-mode-btn.active above. */
+.seg-btn.active { background: var(--accent); color: var(--accent-ink); }
+
+/* Tune row (sliders).
+   A flex item's automatic minimum size is its min-content size, and an
+   <input type="range"> reports 129px there — it cannot shrink. Flex items do
+   not clip, so at the 380px panel width a slider's value label would spill
+   over the NEXT slider's caption.
+   `min-width: 0` on the range defeats min-width:auto so the TRACK absorbs
+   the shortfall (the label and the value are the parts that must stay
+   readable), and a real flex-basis makes the row wrap at a width where the
+   track is still draggable instead of overflowing. */
+.tune-row { gap: 10px 14px; }
+.tune {
+  display: flex; align-items: center; gap: 6px;
+  flex: 1 1 150px; min-width: 0;
+  font-family: var(--font-mono); font-size: var(--fs-10);
+  letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--text-muted);
+}
+.tune > span:first-child { flex: 0 0 auto; }
+.tune input[type="range"] {
+  /* min-width:0 lets the track shrink; the 40px basis is the narrowest track
+     that still reads as draggable when two sliders share one row. */
+  flex: 1 1 40px; min-width: 0;
+  height: 20px; padding: 0; accent-color: var(--accent);
+}
+.tune-val {
+  flex: 0 0 auto;
+  font-family: var(--font-mono); font-size: var(--fs-10);
+  min-width: 36px; text-align: right; color: var(--text-primary);
+}
+
+/* Feature list (search-filtered) */
+.feature-list {
+  max-height: 28vh;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+  padding: 4px;
+}
+.feature-list li {
+  font-family: var(--font-sans);
+}
+.feature-list .group-hdr {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  padding: 6px 8px 2px;
+  pointer-events: none;
+  background: transparent;
+}
+.feature-list .group-hdr:hover { background: transparent; }
+
+.analysis-status {
+  padding: 6px 12px 10px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  border-top: 1px solid var(--border);
+  white-space: pre-wrap;
+}
+
+/* ============================ Violin plot popup ========================== */
+/* TALLER than the base .analysis-popup — needs room for multiple violins +
+   a cell-type checklist. The WIDTH is the shared default; only the explicit
+   height differs (the base rule sets max-height only), so the resize handle
+   has a starting value to adjust; JS clamps both min/max on drag/resize. */
+/* Violin opens with the same default WIDTH as every other analysis panel.
+   The explicit height stays: violin.js sizes its canvas against the panel
+   height, and an auto height would collapse it. It is also capped at the
+   shared maximum. Violin keeps its own drag/resize logic
+   (_wireDrag/_wireResize). */
+.violin-popup {
+  width: var(--analysis-panel-default-width);
+  height: min(580px, var(--analysis-panel-max-height));
+  position: absolute;
+}
+.violin-group-context {
+  padding: 4px 12px 0; font-family: var(--font-mono); font-size: 10.5px;
+}
+.violin-controls {
+  padding: 8px 12px; display: flex; flex-direction: column; gap: 6px;
+  border-bottom: 1px solid var(--border); flex: 0 0 auto;
+}
+/* Group-family buttons reuse the same .btn-mini.active persistent-blue
+   convention as every other PointillViz mode-selector group (Cells/Markers,
+   Raw/Multi-RGB/Pathway, Percentage/Count, ...) — see style.css. */
+.violin-group-buttons { display: flex; gap: 4px; }
+.violin-sel-count { margin-left: auto; font-family: var(--font-mono); font-size: 10.5px; align-self: center; }
+.violin-ct-list {
+  max-height: 130px; overflow-y: auto;
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--bg-secondary); padding: 4px;
+}
+.violin-ct-list .cb-row { padding: 3px 6px; }
+.violin-ct-list .cb-swatch { width: 9px; height: 9px; border-radius: 2px; flex: 0 0 9px; }
+.violin-summary { font-family: var(--font-mono); font-size: 10.5px; padding: 2px 2px 0; }
+.violin-chart-wrap {
+  display: flex; flex: 1 1 auto; min-height: 0; overflow: hidden;
+  background: var(--bg-card);
+}
+.violin-axis-canvas { flex: 0 0 auto; display: block; }
+/* position:relative so the drag ghost/insertion-marker (absolutely
+   positioned siblings of the canvas, added for manual violin reordering)
+   are placed relative to the scrollable content and scroll together with
+   it automatically — no manual scrollLeft bookkeeping needed in JS. */
+.violin-scroll { flex: 1; overflow-x: auto; overflow-y: hidden; position: relative; }
+.violin-canvas { display: block; cursor: default; }
+.violin-canvas.violin-dragging { cursor: grabbing; }
+.violin-tooltip { display: none; }
+/* Manual violin reordering (drag-and-drop) — a lightweight DOM overlay
+   rather than a canvas redraw, so dragging never triggers histogram/
+   statistics recomputation (see violin.js's _wireReorder). */
+.violin-drag-ghost {
+  position: absolute; top: 0; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 5px;
+  padding: 3px 8px; border-radius: var(--radius-pill);
+  background: var(--bg-card); border: 1px solid var(--border-hover);
+  /* --elev-1, not a literal black shadow: the ramp has real light-theme values
+     (rgba(40,36,24,0.10)), where a 35%-black drop would be a smudge on cream. */
+  box-shadow: var(--elev-1);
+  font-family: var(--font-sans); font-size: var(--fs-11); color: var(--text-primary);
+  white-space: nowrap; pointer-events: none; z-index: var(--z-overlay);
+}
+.violin-drag-ghost-swatch { width: 8px; height: 8px; border-radius: 2px; flex: 0 0 8px; }
+.violin-drag-marker {
+  position: absolute; top: 0; width: 2px;
+  /* z-index 4 is intentionally one below the ghost's --z-overlay: the label
+     the user is dragging must stay on top of the insertion marker. */
+  background: var(--accent); opacity: 0.85; pointer-events: none; z-index: 4;
+}
+/* Applied to <body> only while a violin reorder-drag is armed, so dragging
+   quickly across the checklist/labels can't select their text. */
+body.violin-noselect { user-select: none; }
+.violin-resize-handle {
+  position: absolute; right: 2px; bottom: 2px; width: 14px; height: 14px;
+  cursor: nwse-resize;
+  background: linear-gradient(135deg, transparent 50%, var(--text-muted) 50%);
+  opacity: 0.5; border-bottom-right-radius: var(--radius);
+  /* Carries no text; a touch drag on it must resize, never scroll/zoom. */
+  user-select: none; -webkit-user-select: none; touch-action: none;
+}
+.violin-resize-handle:hover { opacity: 0.9; }
+.violin-empty-msg {
+  display: flex; align-items: center; justify-content: center;
+  flex: 1; color: var(--text-muted); font-family: var(--font-sans); font-size: 12.5px;
+  padding: 20px; text-align: center;
+}
+
+/* ============================ 3D Section Series popup ==================== */
+/* Uses .analysis-popup as its base (see #sections-popup in index.html) and
+   is drag/resized entirely by the shared PANEL_INTERACTIONS manager — no
+   panel-specific drag/resize CSS/handles are defined here (contrast with
+   .violin-resize-handle above, which IS self-managed).
+   Sized so the DEFAULT Gene Expression analysis (large image + metadata +
+   thumbnails + Analysis Type/Gene/Display controls + the full mirrored
+   Mean/Median/% expressing chart + its legend) is visible without an
+   immediate manual resize on an ordinary desktop viewport.
+   The WIDTH is the shared analysis-panel default; the HEIGHT uses min() so
+   it NEVER exceeds the current viewport (the existing 100px top+bottom
+   margin — see .analysis-popup's own max-height) — smaller
+   laptop screens get a proportionally shorter popup with .sections-body's
+   existing internal scrolling (overflow-y:auto, set above) as the
+   fallback, rather than any content being clipped outright.
+   This CSS rule only ever applies BEFORE the user's first manual drag/
+   resize gesture: PANEL_INTERACTIONS (panelInteractions.js) never sets
+   left/top/width/height itself until that first gesture, and afterward
+   the explicit inline style it applies takes precedence over this rule
+   for the rest of the session (surviving close/reopen, tab switches,
+   Analysis Type/gene/section changes, and dataset switches, none of which
+   touch those inline styles) — no additional persistence code is needed
+   here for that. */
+/* Width = the shared analysis-panel default (380px). The larger HEIGHT is
+   deliberate: sections.js sizes its chart canvas against the panel
+   height. */
+.sections-popup {
+  width: var(--analysis-panel-default-width);
+  height: min(900px, var(--analysis-panel-max-height));
+}
+.sections-body {
+  flex: 1; min-height: 0; display: flex; flex-direction: column;
+  padding: 12px 14px; gap: 8px; overflow-y: auto; overflow-x: hidden;
+}
+/* Subtle focus indication for the ArrowLeft/ArrowRight navigation container
+   — an inset accent ring, never a large distracting border around the
+   whole popup. Plain :focus (not :focus-visible) since this element is
+   focused programmatically as often as by keyboard/Tab, and both cases
+   should show the same indication. */
+.sections-body:focus { outline: none; box-shadow: inset 0 0 0 2px var(--accent); border-radius: var(--radius-sm); }
+.sections-nav-hint { font-size: 10.5px; margin: 0; }
+.sections-selected-head {
+  font-family: var(--font-mono); font-size: var(--fs-10); letter-spacing: var(--tracking-cap);
+  text-transform: uppercase; color: var(--text-muted);
+}
+.sections-large-wrap {
+  flex: 0 0 auto; display: flex; justify-content: center; align-items: center;
+  background: var(--canvas-bg); border-radius: var(--radius-sm); overflow: hidden;
+}
+#sections-large-canvas { width: 100%; height: 200px; display: block; }
+.sections-meta {
+  font-family: var(--font-mono); font-size: var(--fs-11); color: var(--text-secondary);
+  display: grid; grid-template-columns: repeat(2, 1fr); gap: 2px 12px;
+}
+.sections-thumb-grid {
+  flex: 0 0 auto; max-height: 190px; overflow-y: auto;
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
+  grid-auto-rows: minmax(64px, 1fr);
+  gap: 6px; padding: 4px;
+  background: rgba(0,0,0,0.15); border-radius: var(--radius-sm);
+}
+body.theme-light .sections-thumb-grid { background: rgba(0,0,0,0.05); }
+.sections-thumb {
+  position: relative; cursor: pointer; border-radius: var(--radius-xs); overflow: hidden;
+  border: 1px solid var(--border); background: var(--canvas-bg); aspect-ratio: 1;
+}
+.sections-thumb canvas { width: 100%; height: 100%; display: block; }
+.sections-thumb.active { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+/* The label sits on the thumbnail canvas, whose ground is --canvas-bg — and
+   that token flips to cream in light theme, so a fixed `#fff` on a black
+   shadow would be white-on-cream, i.e. invisible. --warm/--ink are the editorial
+   pair and flip together: bright ink over the dark canvas, dark ink with a
+   cream halo over the light one. */
+.sections-thumb-label {
+  position: absolute; bottom: 2px; left: 3px;
+  font-family: var(--font-mono); font-size: 9px; color: var(--warm);
+  text-shadow: 0 1px 2px var(--ink); pointer-events: none;
+}
+.sections-order-labels {
+  display: flex; justify-content: space-between;
+  font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.1em;
+  text-transform: uppercase; color: var(--text-muted);
+}
+
+/* ---- Linked section analysis (same popup, added below the thumbnails —
+   see sections.js's _renderCompChart/_buildCompLegend/_renderExpressionChart).
+   Two Analysis Types (Categorical composition / Gene expression) share this
+   block; .sections-analysis-context toggles which contextual controls show,
+   and #sections-cat-chart-block/#sections-gene-chart-block toggle which
+   chart shows — hidden ones keep their DOM/state, never destroyed. ---- */
+.sections-analysis { flex: 0 0 auto; display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.sections-analysis-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sections-analysis-context { display: flex; flex-direction: column; gap: 6px; }
+.sections-analysis-label {
+  font-family: var(--font-mono); font-size: var(--fs-10); letter-spacing: var(--tracking-cap);
+  text-transform: uppercase; color: var(--text-muted); flex: 0 0 auto;
+}
+.sections-analysis-h {
+  font-family: var(--font-mono); font-size: var(--fs-10); letter-spacing: var(--tracking-cap);
+  text-transform: uppercase; color: var(--text-muted); margin: 6px 0 0;
+}
+.sections-mode-group { display: flex; gap: 4px; flex-wrap: wrap; }
+.sections-analyze-empty { font-family: var(--font-sans); font-size: var(--fs-11); color: var(--text-muted); }
+.sections-comp-notice, .sections-comp-status, .sections-expr-status {
+  font-family: var(--font-sans); font-size: var(--fs-11); color: var(--text-secondary);
+}
+.sections-comp-notice {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  border-radius: var(--radius-sm); padding: 5px 8px;
+}
+.sections-comp-chart-wrap { display: flex; height: 170px; flex: 0 0 auto; }
+.sections-comp-axis-canvas { width: 34px; height: 100%; flex: 0 0 34px; display: block; }
+.sections-comp-scroll { flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; }
+#sections-comp-chart, #sections-expr-chart { height: 100%; display: block; cursor: pointer; }
+#sections-expr-chart:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.sections-comp-tooltip { position: absolute; z-index: var(--z-overlay); }
+.sections-comp-legend {
+  display: flex; flex-wrap: wrap; gap: 4px 10px;
+  max-height: 90px; overflow-y: auto; padding: 2px;
+  font-family: var(--font-mono); font-size: 10.5px; color: var(--text-secondary);
+}
+.sections-comp-legend-item { display: inline-flex; align-items: center; gap: 5px; padding: 1px 4px; border-radius: var(--radius-xs); }
+.sections-comp-legend-item .swatch { width: 9px; height: 9px; border-radius: 2px; flex: 0 0 9px; }
+.sections-comp-legend-item.hovered { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--text-primary); }
+
+/* ---- Gene-expression contextual "GENE" row (picker + empty state) ----
+   No dedicated gene-change/select button lives here — gene
+   selection only ever happens in Genes -> Raw itself (reached through
+   normal PointillViz navigation) and syncs back automatically via
+   onGeneChanged/onGenesTabActivated; see sections.js's _renderGeneControls.
+   The ONE exception is "Switch to Raw" (Multi-RGB/Pathway state below),
+   which performs a real action the automatic sync deliberately does not. */
+.sections-gene-picker { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.sections-gene-name {
+  font-family: var(--font-mono); font-size: var(--fs-12); font-weight: 600; color: var(--text-primary);
+  overflow-wrap: break-word; word-break: break-word; min-width: 0;
+}
+.sections-gene-empty { font-family: var(--font-sans); font-size: var(--fs-11); color: var(--text-muted); }
+
+/* Brief accessible/visual indication when the user tries to hide the last
+   remaining visible metric (see SECTIONS._showMetricRequiredHint) — the
+   button itself stays active/unchanged; this is purely an explanation. */
+.sections-summary-hint {
+  font-family: var(--font-sans); font-size: 10.5px; color: var(--text-secondary);
+  min-height: 1.2em;
+}
+.sections-summary-hint.flash { color: var(--accent); }
+
+/* Screen-reader-only accessible description of the mirrored expression /
+   % expressing layout — visually hidden, never rendered on screen. */
+.sections-expr-desc {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0;
+}
+
+/* Expression-profile chart wrap — taller only when the mirrored layout
+   (an Expression metric AND % expressing both visible) needs the extra
+   room for the lower percentage zone; compact otherwise (bars, or Mean +
+   Median lines with no lower area) — see _renderExpressionChart().
+   Deliberately NO transition here: _renderExpressionChart() reads
+   scrollWrap.clientHeight synchronously immediately after toggling
+   .mirrored to size the canvas bitmap — an animated height would make
+   that same-tick read return the PRE-transition value, baking a wrong
+   (stale) canvas size that then visually mismatches the (correctly)
+   taller/shorter CSS box. */
+.sections-expr-chart-wrap { height: 170px; }
+.sections-expr-chart-wrap.mirrored { height: 230px; }
+
+/* Expression-profile legend — same swatch convention as the categorical
+   legend, but with line/dash/bar-style samples matching the CURRENT
+   rendering mode (see _renderExpressionLegend). */
+.sections-expr-legend .swatch-line, .sections-expr-legend .swatch-bar {
+  display: inline-block; width: 16px; height: 9px; flex: 0 0 16px; position: relative;
+}
+.sections-expr-legend .swatch-line::before {
+  content: ""; position: absolute; left: 0; right: 0; top: 50%;
+  height: 2px; background: var(--swatch-color, #888); transform: translateY(-1px);
+}
+.sections-expr-legend .swatch-line.dashed::before {
+  background-image: linear-gradient(to right, var(--swatch-color, #888) 60%, transparent 0%);
+  background-size: 6px 2px; background-repeat: repeat-x; background-color: transparent;
+}
+.sections-expr-legend .swatch-bar { border-radius: 2px; height: 9px; background: var(--swatch-color, #888); }
+
+/* ============================ Transect chart axes / labels ============== */
+.gradient-overlay .grad-line { stroke-linecap: round; stroke-linejoin: round; }
+.gradient-overlay .grad-area  { opacity: 0.4; }
+/* --warm already flips (cream ink on the dark canvas, #2A2417 on the light
+   one), so no light override is needed. */
+.gradient-overlay .grad-axis-text {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  fill: var(--warm);
+}
+
+/* Transect annotation — chrome, not an encoding: one series, one colour, and
+   the colour says "this is the thing you drew", so it follows --accent.
+   (The A/B comparison bars further down are the opposite case and keep their
+   data tokens.) color-mix carries the alphas and, unlike fixed rgba
+   literals, follows the theme. */
+.gradient-overlay .grad-band-fill {
+  fill: color-mix(in srgb, var(--accent) 8%, transparent);
+  stroke: color-mix(in srgb, var(--accent) 40%, transparent);
+  stroke-dasharray: 4 4;
+  stroke-width: 1;
+}
+/* NOTE: gradient.js currently paints the A→B line and its endpoint dots with
+   presentation attributes from its own A_VS_OUTLINE_COLOR constant and never
+   adds these two classes, so both rules match nothing today. They are kept as
+   the styling contract for when that constant is retired in favour of the
+   token — author CSS beats a presentation attribute, so adding the class is
+   all that will be required. */
+.gradient-overlay .grad-line-stroke {
+  stroke: color-mix(in srgb, var(--accent) 85%, transparent);
+  stroke-width: 2;
+  fill: none;
+}
+.gradient-overlay .grad-line-dot {
+  fill: color-mix(in srgb, var(--accent) 95%, transparent);
+  /* --warm, not --accent-ink: this ring separates the marker from the MAP
+     behind it, not from the fill it sits on, so it has to contrast with
+     --canvas-bg. --warm is the pair that flips with the canvas (cream over the
+     dark map, near-black over the light one); --accent-ink would have gone
+     exactly the wrong way in both themes. */
+  stroke: var(--warm);
+  stroke-width: 1.5;
+}
+/* The curve's band (gradient.js _drawCurveGeom): one stroke 2·bandHalf wide,
+   so it is the union of the curve's perpendiculars and never folds where the
+   curve bends tighter than the band. Same 8% fill and 40% edge as the line's
+   rectangle; the edge is that stroke 2 px wider with the band masked out, and
+   the two end caps are dashed like the rectangle's sides. The rgba attributes
+   gradient.js also sets are only the fallback for an exported SVG. */
+.gradient-overlay .grad-band-ribbon { stroke: color-mix(in srgb, var(--accent) 8%, transparent); }
+.gradient-overlay .grad-band-edge   { stroke: color-mix(in srgb, var(--accent) 40%, transparent); }
+.gradient-overlay .grad-band-cap {
+  stroke: color-mix(in srgb, var(--accent) 40%, transparent);
+  stroke-dasharray: 4 4;
+}
+/* The bin under the profile panel's crosshair, as the slice of the band whose
+   cells make it. */
+.gradient-overlay .grad-hover-slab { stroke: color-mix(in srgb, var(--accent) 26%, transparent); }
+
+/* ============================ Profile panel ============================== */
+/* #gradient-profile, under the gradient popup's controls: the curve's profile
+   always, the line's and the polygon's on request. When the popup is short,
+   .analysis-controls above it gives way first (its shrink factor dwarfs this
+   one); only once the controls are scrolled down to nothing does the chart
+   itself scroll. Text is tokens; the two series are the on-tissue chart's own
+   mint and orange on the dark theme, and a darker step of each hue on the
+   light one (3:1 or better on cream, both validated). Polygon sectors are data
+   and keep SECTOR_PALETTE in both themes. */
+#gradient-popup > .analysis-controls { flex-shrink: 100; }
+.grad-profile {
+  --gp-mean: #6FE0BD;
+  --gp-pct:  #FFB74D;
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 8px 12px 6px;
+  border-top: 1px solid var(--border);
+  min-width: 0;
+}
+body.theme-light .grad-profile { --gp-mean: #1A8F70; --gp-pct: #C06A00; }
+.grad-profile[hidden] { display: none; }
+.grad-profile-head {
+  display: flex; align-items: baseline; gap: 8px; min-width: 0;
+  margin-bottom: 2px;
+}
+.grad-profile-head .ctrl-label { flex: 0 0 auto; min-width: 0; }
+.grad-profile-feature {
+  flex: 1 1 auto; min-width: 0; text-align: right;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--font-mono); font-size: var(--fs-10); color: var(--text-secondary);
+}
+.grad-profile-empty {
+  padding: 10px 0 6px;
+  font-size: var(--fs-12); color: var(--text-muted);
+}
+.grad-profile-key {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px;
+  margin: 2px 0 4px;
+  font-family: var(--font-mono); font-size: var(--fs-10); color: var(--text-secondary);
+}
+.grad-profile-key-label { color: var(--text-muted); text-transform: uppercase; letter-spacing: var(--tracking-cap); }
+.grad-profile-key-item { display: inline-flex; align-items: center; gap: 3px; }
+.grad-profile-key-swatch { display: inline-block; width: 10px; height: 2px; border-radius: 1px; }
+.grad-profile-chart { position: relative; }
+.grad-profile-svg { display: block; overflow: visible; }
+.grad-profile-svg:focus { outline: none; }
+.grad-profile-svg:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+.grad-profile-svg .gp-grid { stroke: color-mix(in srgb, var(--border) 70%, transparent); stroke-width: 1; shape-rendering: crispEdges; }
+.grad-profile-svg .gp-axis { stroke: var(--border); stroke-width: 1; shape-rendering: crispEdges; }
+.grad-profile-svg .gp-tick,
+.grad-profile-svg .gp-axis-title { font-family: var(--font-mono); font-size: 9px; fill: var(--text-muted); }
+.grad-profile-svg .gp-title {
+  font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.08em;
+  fill: var(--text-secondary);
+}
+.grad-profile-svg .gp-line { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.grad-profile-svg .gp-sector-line { stroke-width: 1.8; }
+.grad-profile-svg .gp-mean-line { stroke: var(--gp-mean); }
+.grad-profile-svg .gp-pct-line  { stroke: var(--gp-pct); }
+.grad-profile-svg .gp-area { stroke: none; opacity: 0.18; }
+.grad-profile-svg .gp-mean-area { fill: var(--gp-mean); }
+.grad-profile-svg .gp-pct-area  { fill: var(--gp-pct); }
+.grad-profile-svg .gp-cross { stroke: var(--text-secondary); stroke-width: 1; shape-rendering: crispEdges; pointer-events: none; }
+.grad-profile-svg .gp-hit { cursor: crosshair; }
+/* The readout: values lead in primary ink, labels follow in muted, each row
+   keyed by a short stroke of its series colour. */
+.grad-profile-tip {
+  position: absolute; z-index: 1; pointer-events: none;
+  min-width: 120px; padding: 6px 8px;
+  background: var(--bg-elevated); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); box-shadow: var(--elev-2);
+  font-family: var(--font-mono); font-size: var(--fs-10); line-height: 1.5;
+  color: var(--text-muted); white-space: nowrap;
+}
+.grad-profile-tip[hidden] { display: none; }
+.grad-profile-tip .gp-tip-range { color: var(--text-secondary); margin-bottom: 2px; }
+.grad-profile-tip .gp-tip-row { display: flex; align-items: center; gap: 6px; }
+.grad-profile-tip .gp-tip-key { flex: 0 0 auto; width: 10px; height: 2px; border-radius: 1px; background: var(--gp-key, var(--text-muted)); }
+.grad-profile-tip .gp-tip-key-mean { --gp-key: var(--gp-mean); }
+.grad-profile-tip .gp-tip-key-pct  { --gp-key: var(--gp-pct); }
+.grad-profile-tip .gp-tip-sector { min-width: 8px; color: var(--text-secondary); }
+.grad-profile-tip .gp-tip-val { color: var(--text-primary); font-weight: 600; }
+
+/* ============================ Compare popup ============================= */
+.cmp-tabs {
+  display: flex;
+  padding: 6px 12px 0;
+  gap: 2px;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+.cmp-tab {
+  padding: 6px 10px;
+  background: transparent;
+  border: 0;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border-bottom: 2px solid transparent;
+  /* Transition + press: system.css (loads last, owns the control families). */
+}
+.cmp-tab:hover { color: var(--text-primary); }
+.cmp-tab.active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+.cmp-panel {
+  display: none;
+  padding: 12px;
+  overflow-y: auto;
+  max-height: calc(100vh - 220px);
+}
+.cmp-panel.active { display: block; }
+/* Dataset-dependent tabs (currently Niches — compare.js _syncTabAvailability).
+   The project's usual [hidden] trap applies twice over here: an AUTHOR display
+   declaration outranks the UA sheet's [hidden] { display: none }, and
+   .cmp-panel.active has the same (0,2,0) specificity as .cmp-panel[hidden], so
+   only source order settles it. These two rules must therefore stay AFTER the
+   .active rule above. Without them a hidden-but-still-active panel would render
+   as an empty area, and the tab row would keep a dead button. */
+.cmp-panel[hidden] { display: none; }
+.cmp-tab[hidden] { display: none; }
+
+/* Compare bar rows — A blue, B orange.
+   THIS IS DATA. The blue/orange pair is the only thing telling the reader
+   which region a bar belongs to, so it does NOT follow --accent: it reads
+   --cmp-a (indigo) / --cmp-b, the tokens that exist for exactly this and are
+   deliberately identical in both themes, because an encoding that changes hue
+   with the theme is not an encoding. */
+.cmp-legend {
+  display: flex; gap: 16px;
+  margin-bottom: 10px;
+  font-family: var(--font-mono); font-size: var(--fs-10);
+  color: var(--text-muted);
+}
+.cmp-legend-badge {
+  display: inline-block;
+  width: 10px; height: 10px;
+  border-radius: 2px;
+  vertical-align: middle;
+  margin-right: 5px;
+}
+.cmp-bar-row {
+  display: grid;
+  grid-template-columns: 110px 1fr 50px;
+  align-items: center;
+  gap: 8px;
+  margin: 3px 0;
+  font-size: var(--fs-11);
+}
+.cmp-bar-row .cmp-label {
+  font-family: var(--font-sans);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cmp-bar-row .cmp-bars {
+  display: flex; flex-direction: column; gap: 2px;
+}
+.cmp-bars .cmp-bar-a, .cmp-bars .cmp-bar-b {
+  height: 7px;
+  background: var(--bg-secondary);
+  border-radius: 1px;
+  position: relative;
+  overflow: hidden;
+}
+.cmp-bars .cmp-fill {
+  position: absolute; left: 0; top: 0; bottom: 0;
+  background: color-mix(in srgb, var(--cmp-a) 75%, transparent);
+  /* Transitioning `width` is normally a layout-thrash smell. It is fine here
+     and stays: compare.js writes these widths exactly once, when a result
+     arrives, so this is a one-shot entrance for a bar chart, not per-frame
+     work. (Contrast viewer.css's .sb3-line, which is rewritten on every
+     camera move.) */
+  transition: width var(--dur) var(--ease-out);
+}
+.cmp-bar-b .cmp-fill { background: color-mix(in srgb, var(--cmp-b) 75%, transparent); }
+.cmp-bar-row .cmp-pct {
+  font-family: var(--font-mono);
+  font-size: var(--fs-10);
+  text-align: right;
+  color: var(--text-secondary);
+  line-height: 1.25;
+}
+
+/* Differential genes — bar layout with center axis */
+.diff-help {
+  font-size: var(--fs-10); color: var(--text-muted);
+  margin: 6px 0;
+}
+.diff-gene-row {
+  display: grid;
+  grid-template-columns: 80px 1fr 50px 28px;
+  gap: 8px;
+  align-items: center;
+  font-size: var(--fs-11);
+  margin: 3px 0;
+}
+.diff-gene-name {
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  color: var(--text-primary);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.diff-bar-container {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 2px 1fr;
+  height: 12px;
+  align-items: center;
+}
+/* Same A/B encoding as .cmp-fill above — data tokens, not the accent. */
+.diff-bar-fill-a {
+  background: color-mix(in srgb, var(--cmp-a) 70%, transparent);
+  height: 8px;
+  border-radius: 1px 0 0 1px;
+  justify-self: end;
+}
+.diff-bar-fill-b {
+  background: color-mix(in srgb, var(--cmp-b) 70%, transparent);
+  height: 8px;
+  border-radius: 0 1px 1px 0;
+  justify-self: start;
+}
+.diff-bar-center {
+  background: var(--text-muted);
+  width: 2px; height: 12px;
+}
+.diff-score {
+  font-family: var(--font-mono);
+  font-size: var(--fs-10);
+  text-align: right;
+  color: var(--text-secondary);
+}
+.diff-sig {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  text-align: center;
+}
+
+/* Volcano */
+/* The Compare volcano's own legend: how many genes each colour holds (the
+   share that is not significant included) and the "?" for reading it. */
+.volcano-legend { margin-top: 14px; align-items: center; }
+.volcano-legend-ns { background: rgba(130, 130, 150, 0.6); }
+.volcano-wrap {
+  position: relative;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 4px;
+  margin-top: 8px;
+}
+.volcano-wrap canvas {
+  display: block;
+  cursor: crosshair;
+}
+.volcano-tooltip {
+  position: absolute;
+  display: none;
+  pointer-events: none;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 6px 10px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-10);
+  color: var(--text-primary);
+  z-index: var(--z-overlay);
+  white-space: nowrap;
+}
+
+/* Region-B "compare" button injected into the existing region panel */
+.region-compare-cta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  justify-content: center;
+  padding: 8px;
+  margin-top: 8px;
+  background: var(--bg-card);
+  border: 1px dashed var(--accent);
+  border-radius: var(--radius-sm);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+.region-compare-cta:hover {
+  background: var(--accent-soft);
+}
+.region-compare-cta .material-symbols-outlined { font-size: var(--fs-14) !important; }
+
+/* Loader + empty hint in panels */
+.cmp-loading {
+  display: flex; align-items: center; gap: 8px;
+  padding: 18px; color: var(--text-muted);
+  font-family: var(--font-mono); font-size: var(--fs-11);
+}
+.cmp-loading .spinner {
+  width: 14px; height: 14px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+/* Reduced motion, spinner 1 of 3 in this sheet. tokens.css already stops the
+   rotation (`animation: none` + opacity 0.6) — but a stopped spinner is a ring
+   with ONE accent arc parked at 12 o'clock, which reads as a broken glyph
+   rather than as work in progress. Closing the ring turns it into a lit
+   indicator lamp: unambiguously "on", and honest, because it no longer implies
+   progress it cannot show. Reduced motion asks for a gentler equivalent, not
+   for nothing.
+   The other two spinners get the identical treatment at their own rules. */
+@media (prefers-reduced-motion: reduce) {
+  .cmp-loading .spinner { border-color: var(--accent); }
+}
+.cmp-empty {
+  padding: 18px;
+  text-align: center;
+  color: var(--text-muted);
+  font-family: var(--font-mono); font-size: var(--fs-11);
+}
+
+/* When a popup is in the way of the toolbar/widget */
+@media (max-width: 1200px) {
+  .analysis-popup { width: 320px; }
+}
+
+/* --------------------------------------------------------------------------
+   Section comparison block.
+   Lives inside the Stats tab below the Sections list. Renders grouped
+   horizontal bars: one block per category, one bar per picked section
+   colored by the shared section palette. Layout matches the editorial
+   stats-bar look (mono labels, faint backgrounds, accent badges).
+   -------------------------------------------------------------------------- */
+.section-comparison {
+  margin-top: 6px;
+  border-top: 1px dashed var(--border);
+  padding-top: 6px;
+}
+.section-comparison .cmp-sub-lbl {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: var(--fs-10);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin: 6px 0 4px;
+}
+.section-comparison .cmp-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 18vh;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+  padding: 4px;
+}
+.cmp-sec-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cmp-sec-swatch {
+  width: 10px; height: 10px;
+  border-radius: 2px;
+  display: inline-block;
+  flex: 0 0 10px;
+}
+
+.section-comparison .cmp-result {
+  margin-top: 10px;
+}
+.section-comparison .cmp-grouped-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-10);
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+.cmp-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.section-comparison .cmp-grouped-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cmp-grouped-row {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  gap: 8px;
+  align-items: start;
+}
+.cmp-grouped-row .cmp-grouped-label {
+  font-family: var(--font-sans);
+  font-size: var(--fs-11);
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-top: 2px;
+}
+.cmp-grouped-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cmp-grouped-bar {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 4px;
+  height: 10px;
+}
+.cmp-grouped-fill {
+  height: 6px;
+  border-radius: 1px;
+  min-width: 1px;
+  /* One-shot entrance when a comparison result lands, same as .cmp-fill — the
+     width is written once per compute, never per frame. */
+  transition: width var(--dur) var(--ease-out);
+  grid-column: 1;
+}
+.cmp-grouped-v {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--text-muted);
+  grid-column: 2;
+  white-space: nowrap;
+  text-align: right;
+}
+
+/* --------------------------------------------------------------------------
+   Niche enrichment heatmap (sidebar inline).
+   Compact, sidebar-friendly. The icefire palette below is rendered live
+   into the canvas; the colorbar uses an inline gradient.
+   -------------------------------------------------------------------------- */
+.enrichment-mode { margin-top: 8px; }
+.enrich-stats {
+  font-family: var(--font-mono);
+  font-size: var(--fs-10);
+  letter-spacing: 0.06em;
+  margin: 4px 0 6px;
+}
+.enrich-canvas-wrap {
+  position: relative;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 4px;
+  overflow: auto;
+}
+.enrich-plot-heading { padding: 10px 10px 6px; }
+.enrich-canvas {
+  display: block;
+  cursor: crosshair;
+}
+.enrich-tooltip {
+  position: absolute;
+  pointer-events: none;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 6px 8px;
+  font-family: var(--font-sans);
+  font-size: var(--fs-11);
+  color: var(--text-primary);
+  z-index: var(--z-overlay);
+  min-width: 160px;
+  /* --elev-2 is the shared "floating chrome" depth, used by all four tooltips
+     and the suggest dropdown in this sheet, so they follow the cream theme. */
+  box-shadow: var(--elev-2);
+}
+.enrich-tt-row { line-height: 1.35; }
+.enrich-tt-row .mono { font-family: var(--font-mono); font-size: 10.5px; }
+.enrich-scale { margin: 8px 0 4px; }
+.enrich-scale-title {
+  margin-bottom: 5px;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  text-align: center;
+}
+.enrich-colorbar {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--text-muted);
+}
+.enrich-cb-bar {
+  height: 8px;
+  border-radius: 2px;
+  background: linear-gradient(to right, #00d5ff, #4d6df8, #1a1a1a, #ff5252, #ffd600);
+}
+.enrich-scale-directions {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 9px;
+}
+
+/* --------------------------------------------------------------------------
+   Markers sub-mode — per-(type, gene) dot plot. Rows are cell types,
+   columns are a user-curated list of genes added via search or the
+   "Top markers" preset, on PointillViz's design tokens.
+   -------------------------------------------------------------------------- */
+.markers-mode { margin-top: 8px; display: flex; flex-direction: column; gap: 8px; }
+/* The Markers sub-mode is only a HOST: markerdotplot.js mounts its one panel
+   instance inside it. The panel carries the column layout, and its BODY
+   carries the 8px rhythm between search, actions, chips and plot. */
+#marker-dotplot-panel { display: flex; flex-direction: column; gap: 8px; }
+#marker-dotplot-panel > .dp-body { display: flex; flex-direction: column; gap: 8px; }
+/* Docked header. Deliberately the project's existing mono-uppercase section
+   language (identical values to .coloc-h) so the panel reads like every other
+   analysis section rather than introducing a second heading style. */
+.dp-header {
+  font-family: var(--font-mono);
+  font-size: var(--fs-10);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+  color: var(--text-primary);
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.dp-heading {
+  margin: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+}
+/* View · Group by · Resolution on one row (each a .pv-profile-view label,
+   radial.css); a narrow docked panel wraps them. */
+.dp-controls-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; }
+.dp-controls-row > label { white-space: nowrap; }
+
+/* Floating: background, border, radius, shadow, backdrop, colour/typography,
+   column layout, light theme and the fade-in all come from the shared
+   .pv-panel-floating chrome. Only this panel's own size lives here, and it is
+   deliberately the SAME opening size as the Violin popup (see .violin-popup
+   above): the shared default width plus a 580px starting height, so the two
+   analysis panels open identically instead of each inventing a size. The
+   responsive layout in markerdotplot.js simply solves for whatever box this
+   produces, and the user can still resize freely from there.
+   Position itself still comes from PANEL_INTERACTIONS via the shared
+   --analysis-panel-default-top/-right variables. */
+#marker-dotplot-panel.pv-panel-floating {
+  position: absolute;
+  z-index: var(--z-dropdown);   /* same tier as .analysis-popup — see there */
+  width: var(--analysis-panel-default-width);
+  height: min(580px, var(--analysis-panel-max-height));
+  max-width: calc(100vw - 24px);
+  max-height: var(--analysis-panel-max-height);
+  overflow: hidden;
+}
+/* Only the body scrolls — the generic rule supplies flex/overflow, this adds
+   the popup's content padding. The plot canvas keeps its own
+   .dotplot-canvas-wrap overflow-x, so a wide matrix scrolls inside that box and
+   never breaks out of the panel chrome. */
+#marker-dotplot-panel.pv-panel-floating > .pv-panel-body {
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+/* Height chain: panel -> body -> canvas wrapper. The wrapper absorbs the
+   remaining height and is the ONLY scroll container, which is also the box
+   markerdotplot.js measures to size the grid. min-height/min-width: 0 at each
+   flex boundary is what stops a wide canvas from forcing the panel open. */
+#marker-dotplot-panel.pv-panel-floating .dp-canvas-wrap {
+  flex: 1 1 auto;
+  min-height: 120px;
+  min-width: 0;
+  overflow: auto;
+}
+/* Search, actions, chips, progress and legends keep their natural height so
+   only the plot area scrolls. */
+#marker-dotplot-panel.pv-panel-floating .dotplot-search-wrap,
+#marker-dotplot-panel.pv-panel-floating .dotplot-actions,
+#marker-dotplot-panel.pv-panel-floating .dotplot-chips,
+#marker-dotplot-panel.pv-panel-floating .dotplot-legends { flex: 0 0 auto; }
+
+.dotplot-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  transition: border-color var(--transition);
+}
+.dotplot-search-wrap:focus-within { border-color: var(--accent); }
+.dotplot-search-input {
+  flex: 1;
+  background: none;
+  border: none;
+  color: var(--text-primary);
+  font-size: var(--fs-12);
+  font-family: var(--font-mono, 'JetBrains Mono', monospace);
+  outline: none;
+}
+.dotplot-search-input::placeholder {
+  color: var(--text-muted);
+  font-family: var(--font-sans, 'DM Sans', sans-serif);
+}
+.dotplot-suggest {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  max-height: 220px;
+  /* --z-popover, one tier above the --z-dropdown the host panel sits on, so
+     the suggestions escape the panel's own stacking order. */
+  z-index: var(--z-popover);
+  box-shadow: var(--elev-2);
+  display: none;
+}
+.dotplot-suggest.visible { display: block; }
+body.theme-light .dotplot-suggest { background: rgba(255,255,255,0.98); }
+.dotplot-suggest li {
+  padding: 6px 10px;
+  font-family: var(--font-mono, 'JetBrains Mono', monospace);
+  font-size: var(--fs-12);
+  color: var(--text-primary);
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.dotplot-suggest li:hover,
+.dotplot-suggest li.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+/* An <li> cannot carry [disabled], so system.css's generic disabled rule
+   cannot reach it; the values match its 0.42 / not-allowed so the two read as
+   one vocabulary. */
+.dotplot-suggest li.disabled { opacity: 0.42; cursor: not-allowed; }
+.dotplot-suggest li .axis-suggest-nnz {
+  color: var(--text-muted);
+  font-size: var(--fs-10);
+}
+
+.dotplot-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.dp-norm-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  font-family: var(--font-mono, 'JetBrains Mono', monospace);
+  font-size: var(--fs-10);
+  color: var(--text-muted);
+}
+.dp-norm-row label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+.dp-norm-label {
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-cap);
+  font-weight: 600;
+}
+/* COLOR mode (raw / z / unit) — the only native form control left in an
+   otherwise fully custom panel. `accent-color` alone recolours the platform
+   dot but keeps the platform's shape, weight and focus behaviour, so three
+   OS-grey circles would sit inside an instrument panel that draws everything
+   else itself.
+   Built from the same primitives as every other control here: a 12px ring in
+   the panel's border colour, an accent ring plus centre pip when checked (two
+   inset shadows — the first paints the gap in the panel ground, the second
+   fills the core, so the pip stays centred at any zoom and needs no
+   pseudo-element, which <input> could not host anyway).
+   A radio is not one of system.css's control families, so the press and the
+   focus ring are restated here rather than inherited. */
+.dp-norm-row input[type="radio"] {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--bg-card);
+  cursor: pointer;
+  transition: border-color var(--transition),
+              box-shadow   var(--transition),
+              transform    var(--dur-press) var(--ease-std);
+}
+.dp-norm-row label:hover input[type="radio"] { border-color: var(--border-hover); }
+.dp-norm-row input[type="radio"]:checked {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 2px var(--bg-card), inset 0 0 0 6px var(--accent);
+}
+.dp-norm-row input[type="radio"]:active { transform: scale(0.9); }
+/* tokens.css's global :focus-visible would be out-specified by :checked above,
+   which would silently drop the focus ring on the selected radio — the one the
+   user is most likely to be arrowing away from. Both states, both rings. */
+.dp-norm-row input[type="radio"]:focus-visible { box-shadow: var(--focus-ring); }
+.dp-norm-row input[type="radio"]:checked:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--bg-card), inset 0 0 0 6px var(--accent),
+              var(--focus-ring);
+}
+@media (prefers-reduced-motion: reduce) {
+  .dp-norm-row input[type="radio"]:active { transform: none; }
+}
+
+.dotplot-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 4px;
+}
+.dotplot-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 4px 3px 8px;
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-11);
+  font-family: var(--font-mono, 'JetBrains Mono', monospace);
+  color: var(--text-primary);
+  font-weight: 500;
+}
+.dotplot-chip-x {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 0 4px;
+  font-size: var(--fs-14);
+  line-height: 1;
+  border-radius: var(--radius-pill);
+  transition: color var(--transition);
+}
+.dotplot-chip-x:hover { color: var(--danger); }
+
+.dotplot-progress {
+  font-family: var(--font-mono, 'JetBrains Mono', monospace);
+  font-size: var(--fs-10);
+  color: var(--text-muted);
+  min-height: 14px;
+}
+.dotplot-progress-text { color: var(--text-muted); }
+
+.dotplot-empty {
+  font-family: var(--font-sans, 'DM Sans', sans-serif);
+  font-size: var(--fs-11);
+  color: var(--text-muted);
+  line-height: 1.5;
+  padding: 8px 4px;
+}
+
+.dotplot-canvas-wrap {
+  position: relative;
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+}
+.dp-plot-heading {
+  padding: 14px 16px 8px;
+}
+.dp-plot-title {
+  color: var(--text-primary);
+  font-family: var(--font-serif, 'DM Serif Display', serif);
+  font-size: var(--fs-18);
+  font-weight: 700;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+.dp-plot-subtitle {
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-family: var(--font-mono, 'JetBrains Mono', monospace);
+  font-size: var(--fs-10);
+  font-weight: 400;
+  line-height: 1.3;
+}
+.dp-canvas { display: block; cursor: crosshair; }
+.dotplot-tooltip {
+  display: none;
+  position: absolute;
+  background: rgba(16, 18, 30, 0.96);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 6px 10px;
+  font-family: var(--font-sans, 'DM Sans', sans-serif);
+  font-size: var(--fs-11);
+  color: var(--text-primary);
+  pointer-events: none;
+  /* Between --z-dropdown (20, the host panel) and --z-popover (30, the
+     suggest list): a hover tooltip must clear the panel's own content but
+     never cover an open dropdown. No token names that half-step, so the
+     literal stays, documented. */
+  z-index: 25;
+  line-height: 1.5;
+  box-shadow: var(--elev-2);
+  white-space: nowrap;
+}
+body.theme-light .dotplot-tooltip {
+  background: rgba(255,255,255,0.97);
+  color: var(--text-primary);
+}
+
+.dotplot-legends {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 6px 4px 0;
+}
+.dotplot-encoding-title {
+  grid-column: 1 / -1;
+  font-family: var(--font-mono, 'JetBrains Mono', monospace);
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.dotplot-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-family: var(--font-mono, 'JetBrains Mono', monospace);
+  font-size: var(--fs-10);
+  color: var(--text-muted);
+}
+.dotplot-legend-title {
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-cap);
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.dotplot-legend-subtitle {
+  color: var(--text-secondary);
+  font-size: var(--fs-10);
+  font-weight: 500;
+}
+.dotplot-legend-note {
+  min-height: 2.4em;
+  color: var(--text-muted);
+  font-family: var(--font-sans, 'DM Sans', sans-serif);
+  font-size: 9px;
+  line-height: 1.2;
+}
+.dotplot-color-bar {
+  height: 8px;
+  width: 100%;
+  border-radius: 2px;
+  background: linear-gradient(to right,
+    #440154, #482878, #3e4a89, #31688e, #26828e,
+    #1f9e89, #35b779, #6ece58, #b5de2b, #fde725);
+}
+.dotplot-color-labels {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono, 'JetBrains Mono', monospace);
+  width: 100%;
+  font-size: 9px;
+}
+.dotplot-size-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-height: 14px;
+}
+.dotplot-size-dot {
+  background: var(--text-secondary);
+  border-radius: 50%;
+  display: inline-block;
+}
+
+/* --------------------------------------------------------------------------
+   Ridgeline Plot — docked host + stable panel instance.
+
+   Docked, the panel is an ordinary column of Continuous-tab content: the same
+   controls, colourbar, search, plot and note in the same order, with only the
+   header row added. Floating, everything visual comes from the shared
+   .pv-panel-floating chrome — there is deliberately no Ridgeline copy of the
+   background, border, radius or shadow, and no height: the outer box belongs
+   to PANEL_INTERACTIONS (--pv-h) alone, and a content-fit height would turn
+   the plot into a second size authority.
+   -------------------------------------------------------------------------- */
+#ridgeline-panel { display: flex; flex-direction: column; gap: 8px; }
+#ridgeline-panel > .ridge-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+/* Docked header in the project's existing mono-uppercase section language,
+   identical values to .ne-header / .coloc-h / .ct-header. */
+.ridge-header {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-primary);
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#ridgeline-panel.pv-panel-floating {
+  position: absolute;
+  z-index: 20;
+  width: var(--analysis-panel-default-width);
+  max-width: calc(100vw - 24px);
+  max-height: var(--analysis-panel-max-height);
+  overflow: hidden;
+}
+#ridgeline-panel.pv-panel-floating > .ridge-header { flex: 0 0 auto; }
+#ridgeline-panel.pv-panel-floating > .ridge-header .pv-panel-title { margin: 0; }
+/* Controls, colourbar and search stay pinned; only the stack scrolls, so the
+   value picker never scrolls out of reach on a short panel. */
+#ridgeline-panel.pv-panel-floating > .ridge-body {
+  padding: 10px 12px 12px;
+  overflow: hidden;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+#ridgeline-panel.pv-panel-floating .cont-ridge-controls,
+#ridgeline-panel.pv-panel-floating .ridge-gene-pick,
+#ridgeline-panel.pv-panel-floating .cb-host { flex: 0 0 auto; }
+#ridgeline-panel.pv-panel-floating .cont-ridge-section {
+  display: flex; flex-direction: column; gap: 6px;
+  flex: 1 1 auto; min-height: 0;
+}
+#ridgeline-panel.pv-panel-floating .cont-ridge-search { flex: 0 0 auto; }
+#ridgeline-panel.pv-panel-floating .cont-ridge-plot {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  /* Reserve the scrollbar track: without it the appearance of a scrollbar
+     narrows the plot, which re-lays it out, which can remove the scrollbar
+     again — the width feedback loop that makes a panel visibly vibrate. */
+  scrollbar-gutter: stable;
+}
+
+/* --------------------------------------------------------------------------
+   Cell-Type Distribution — docked host + stable panel instance.
+
+   The heading, the display toggle and the bar list sit in one instance,
+   which is a single flex item of .stats-block (a flex column with
+   `gap: 10px`), so it reproduces the same column and gap for its own
+   children.
+
+   Deliberately no margin, border, padding or background: the panel adds no
+   chrome. The host is a plain positional placeholder.
+   -------------------------------------------------------------------------- */
+#cell-type-distribution-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+#cell-type-distribution-panel > .ct-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+/* Docked header. The heading itself keeps the inline typography of a plain
+   <h4>; this rule only turns the row into a flex line that can carry the grip
+   and the undock button. No background, border or extra height of its own. */
+.ct-header {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+/* Floating: background, border, radius, shadow, colour, column layout, light
+   theme and the fade-in all come from the shared .pv-panel-floating chrome —
+   there is deliberately no CTD copy of any of it. Only the panel's own size
+   lives here, matching the .analysis-popup family's default width.
+
+   NO height: the outer size of a floating panel is owned by exactly one path,
+   PANEL_INTERACTIONS' .pv-panel-explicit-size (--pv-h). A content-fit height
+   would let the bar list write back into the panel height — a measure ->
+   resize -> measure loop. Position comes from the same manager via
+   --pv-left/--pv-top. Docked, none of this applies. */
+#cell-type-distribution-panel.pv-panel-floating {
+  position: absolute;
+  z-index: 20;
+  width: var(--analysis-panel-default-width);
+  max-width: calc(100vw - 24px);
+  max-height: var(--analysis-panel-max-height);
+  overflow: hidden;
+}
+/* The heading's docked top margin would push the title off the floating
+   header's centre line. */
+#cell-type-distribution-panel.pv-panel-floating > .ct-header .pv-panel-title { margin: 0; }
+/* Floating layout. The panel is a flex column whose OUTER size comes from
+   PANEL_INTERACTIONS (--pv-h); everything below only divides that height up:
+
+     header      fixed        stays visible at any size
+     .ct-body    flex 1       absorbs the rest
+       controls  fixed        Top/All + status stay reachable above the bars
+       .ct-bars  flex 1       the ONLY scroller — more height shows more rows,
+                              less height scrolls
+
+   Making .ct-bars the scroller (rather than .ct-body) is what keeps the
+   Display toggle and its status line pinned; scrolling the whole body would
+   carry them out of view.
+
+   The bar rows need no rule of their own: .stats-bar is a grid whose first
+   track is `1fr`, so labels and bars already follow the panel width, and the
+   fixed 15ch value column keeps the numbers aligned. That is deliberate —
+   .stats-bar is SHARED with the Sections block and must not be touched. */
+#cell-type-distribution-panel.pv-panel-floating > .ct-header { flex: 0 0 auto; }
+#cell-type-distribution-panel.pv-panel-floating > .ct-body {
+  padding: 10px 12px 12px;
+  overflow: hidden;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+#cell-type-distribution-panel.pv-panel-floating .ct-controls { flex: 0 0 auto; }
+#cell-type-distribution-panel.pv-panel-floating .ct-bars {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  /* Reserve the scrollbar track even when it is not needed. Without it the
+     appearance of a scrollbar narrows the content, which can re-wrap a row,
+     change the content height and remove the scrollbar again — the width
+     feedback loop that makes a panel visibly vibrate. */
+  scrollbar-gutter: stable;
+}
+
+/* --------------------------------------------------------------------------
+   Colocalization heatmap (sidebar inline).
+   Two control rows, then the per-pair curve right under the slider, then the
+   heatmap, which colocalization.js FITS to the panel (width and height) so
+   slider, curve and heatmap are on screen together at the default size.
+   -------------------------------------------------------------------------- */
+.colocalization-block {
+  margin-top: 10px;
+  border-top: 1px dashed var(--border);
+  padding-top: 8px;
+}
+/* Floating: background, border, radius, shadow, backdrop, colour/typography,
+   column layout, light theme and the fade-in all come from the shared
+   .pv-panel-floating chrome. Only the panel's own size and spacing live here.
+   Position itself comes from PANEL_INTERACTIONS via --pv-left/--pv-top/
+   --pv-w/--pv-h. Docked, none of this applies. */
+#colocalization-panel.pv-panel-floating {
+  position: absolute;
+  z-index: var(--z-dropdown);   /* same tier as .analysis-popup — see there */
+  width: var(--analysis-panel-default-width);
+  max-width: calc(100vw - 24px);
+  max-height: var(--analysis-panel-max-height);
+  overflow: hidden;
+}
+#colocalization-panel.pv-panel-floating > .coloc-h { margin: 0; }
+#colocalization-panel.pv-panel-floating > .pv-panel-body {
+  padding: 8px 12px 10px;
+  display: flex;
+  flex-direction: column;
+}
+#colocalization-panel.pv-panel-floating .coloc-result {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+/* Takes the leftover height when the user sizes the panel; the heatmap is
+   fitted to it, so its own scrollbars are only a safety net. */
+#colocalization-panel.pv-panel-floating .coloc-canvas-wrap {
+  flex: 1 1 auto;
+  min-height: 60px;
+}
+/* The panel header: the mono-uppercase heading row, with the grip and the two
+   window controls. A real <header>, a direct child of #colocalization-panel,
+   so PANEL_INTERACTIONS' `:scope > header` drags it while floating. */
+.coloc-h {
+  font-family: var(--font-mono);
+  font-size: var(--fs-10);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+  color: var(--text-primary);
+  margin: 8px 0 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.coloc-title {
+  margin: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+}
+.coloc-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.coloc-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.coloc-sub-lbl {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-10);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+/* K / radius: the label, the slider taking the row, the value. */
+.coloc-knn-controls,
+.coloc-radius-controls { flex: 1 1 auto; min-width: 0; }
+.coloc-sub-lbl input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  accent-color: var(--accent);
+}
+.coloc-sub-lbl input[type="number"] {
+  width: 64px;
+  height: 22px;
+  padding: 0 6px;
+  font-size: var(--fs-11);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+}
+/* DENSITY ONLY for the <select>: the surface belongs to style.css's
+   `.pv-select, select.input` recipe (its chevron sits in the 22px right
+   gutter kept here). */
+.coloc-row select.input {
+  flex: 0 0 auto;
+  width: 86px;
+  height: 22px;
+  padding: 0 22px 0 8px;
+  font-size: var(--fs-11);
+}
+.coloc-k-val, .coloc-r-val {
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  min-width: 5ch;
+  text-align: right;
+  color: var(--text-primary);
+  /* The value carries a unit: uppercased, "30 µm" reads as "30 ΜM". */
+  text-transform: none;
+  font-variant-numeric: tabular-nums;
+}
+.coloc-actions { justify-content: flex-end; }
+.coloc-actions .coloc-maxdist-lbl { margin-right: auto; }
+.coloc-actions .btn { padding: 3px 12px; }
+.coloc-status {
+  font-family: var(--font-mono);
+  font-size: var(--fs-10);
+  margin: 0 0 4px;
+}
+.coloc-status:empty { display: none; }
+.coloc-status .err { color: var(--danger); }
+.coloc-status-text {
+  font-family: var(--font-mono);
+  font-size: var(--fs-10);
+  color: var(--accent);
+}
+.coloc-empty { margin: 0; font-size: var(--fs-11); }
+/* The hovered / pinned pair across every rung, directly under the slider. */
+.coloc-curve-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 6px;
+  min-width: 0;
+}
+.coloc-curve-title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-10);
+  color: var(--text-secondary);
+}
+.coloc-curve-pair {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
+.coloc-curve-pin[hidden] { display: none; }
+.coloc-curve-pin { color: var(--accent); }
+.coloc-curve-val { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+.coloc-curve {
+  display: block;
+  max-width: 100%;
+  background: var(--bg-secondary);
+  border-radius: var(--radius-sm);
+}
+.coloc-canvas-wrap {
+  position: relative;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 3px;
+  overflow: auto;
+}
+.coloc-canvas {
+  display: block;
+  cursor: crosshair;
+}
+.coloc-tooltip {
+  position: absolute;
+  pointer-events: none;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 5px 7px;
+  font-family: var(--font-sans);
+  font-size: var(--fs-11);
+  color: var(--text-primary);
+  z-index: var(--z-overlay);
+  max-width: 220px;
+  box-shadow: var(--elev-2);
+}
+.coloc-tt-row { line-height: 1.35; }
+.coloc-tt-row .mono, .coloc-tt-row.mono { font-family: var(--font-mono); font-size: var(--fs-10); }
+/* One line: 0% — viridis — 100%; what it measures is the tooltip. */
+.coloc-colorbar {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-10);
+  color: var(--text-muted);
+}
+.coloc-cb-bar.viridis {
+  height: 8px;
+  border-radius: 2px;
+  background: linear-gradient(to right, #440154, #3b528b, #21918c, #5dc863, #fde725);
+}
+
+/* ============================ Capture dialog =========================== */
+.capture-dialog {
+  /* Above --z-modal (100) on purpose: the capture dialog can be raised FROM a
+     modal, so it takes the next tier up. No token names it. */
+  position: fixed; inset: 0; z-index: 110;
+  display: flex; align-items: center; justify-content: center;
+}
+/* The scrim stays literal black in both themes, and that is correct: "dim to
+   focus" means pushing the background back, and a cream-tinted veil
+   on a cream page dims nothing. system.css raises it to 0.82 and drops the
+   blur under prefers-reduced-transparency. */
+.capture-dialog .capture-backdrop {
+  position: absolute; inset: 0;
+  background: rgba(0,0,0,0.6);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+.capture-dialog .capture-panel {
+  position: relative;
+  width: min(440px, 92vw);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--elev-3);
+  display: flex; flex-direction: column;
+  animation: fadeIn var(--dur) var(--ease-out);
+}
+.capture-dialog .capture-head {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between;
+}
+.capture-dialog .capture-head > span {
+  display: inline-flex; align-items: center; gap: 8px;
+  font-family: var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-eye); font-size: var(--fs-16); font-weight: 500;
+  color: var(--text-primary);
+}
+.capture-dialog .capture-body {
+  padding: 18px;
+  display: flex; flex-direction: column; gap: 14px;
+}
+.capture-dialog .capture-row {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  align-items: center;
+  gap: 12px;
+}
+.capture-dialog .capture-label {
+  font-family: var(--font-mono);
+  font-size: var(--fs-10);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-cap);
+  color: var(--text-muted);
+}
+.capture-dialog .capture-options {
+  display: inline-flex; flex-wrap: wrap; gap: 6px;
+}
+.capture-dialog .capture-opt {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+  cursor: pointer;
+  font-family: var(--font-sans); font-size: var(--fs-12);
+  color: var(--text-primary);
+  /* Only these two properties change, so only they transition — never
+     `all`, which would animate every property this rule or a future one
+     sets. */
+  transition: border-color var(--transition), background-color var(--transition);
+}
+.capture-dialog .capture-opt:hover { border-color: var(--accent); }
+.capture-dialog .capture-opt input[type="radio"] { accent-color: var(--accent); margin: 0; }
+.capture-dialog .capture-opt:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+/* A <label> takes no [disabled] attribute, so system.css's generic rule cannot
+   see these; the numbers match its vocabulary. */
+.capture-dialog .capture-opt.disabled,
+.capture-dialog .capture-opt:has(input:disabled) {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+.capture-dialog .capture-checkbox {
+  display: inline-flex; align-items: center; gap: 8px;
+  font-family: var(--font-sans); font-size: var(--fs-12);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.capture-dialog .capture-checkbox input { accent-color: var(--accent); }
+.capture-dialog .capture-legend-row.disabled .capture-checkbox {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+.capture-dialog .capture-scale-controls {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.capture-dialog .capture-scale-value {
+  width: 88px;
+  min-width: 0;
+  padding: 6px 8px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+}
+.capture-dialog .capture-scale-unit {
+  min-width: 24px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  color: var(--text-secondary);
+}
+.capture-dialog .capture-scale-row.disabled .capture-scale-value,
+.capture-dialog .capture-scale-row.disabled .capture-scale-unit,
+.capture-dialog .capture-scale-row.disabled .capture-scale-auto {
+  opacity: 0.42;
+}
+.capture-dialog .capture-filename {
+  width: 100%;
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  padding: 6px 10px;
+}
+.capture-dialog .capture-status {
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  min-height: 14px;
+  color: var(--text-muted);
+}
+.capture-dialog .capture-foot {
+  display: flex; justify-content: flex-end; gap: 8px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-secondary);
+  border-bottom-left-radius: var(--radius);
+  border-bottom-right-radius: var(--radius);
+}
+
+/* --------------------------------------------------------------------------
+   Niche Enrichment panel (Niches tab > Enrichment sub-mode).
+   Docked it is an ordinary Niches section; the floating look comes entirely
+   from the shared .pv-panel-floating chrome — no second copy here.
+   -------------------------------------------------------------------------- */
+#niche-enrichment-panel { display: flex; flex-direction: column; gap: 8px; }
+#niche-enrichment-panel > .ne-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+/* Docked header, deliberately the project's existing mono-uppercase section
+   language (identical values to .coloc-h / .dp-header) so the panel reads like
+   every other analysis section rather than introducing a third heading style. */
+.ne-header {
+  font-family: var(--font-mono);
+  font-size: var(--fs-10);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+  color: var(--text-primary);
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ne-heading {
+  margin: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+}
+/* Floating: background, border, radius, shadow, backdrop, colour/typography,
+   column layout, light theme and the fade-in all come from the shared
+   .pv-panel-floating chrome. Only this panel's own size lives here, matching
+   the opening size the other analysis panels use. Position still comes from
+   PANEL_INTERACTIONS. */
+/* The shared chrome opens every floating panel with `fadeIn`, which MOVES the
+   element (translateY(6px) -> 0 over --dur). On the content-fit niche panel
+   that slide reads as vibration rather than a reveal, because the panel has no
+   fixed height to anchor the eye. This panel therefore fades WITHOUT moving.
+   Deliberately local: the global fadeIn keyframes and the .pv-panel-floating
+   rule stay as they are for every other panel. */
+@keyframes nicheEnrichmentFadeIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+#niche-enrichment-panel.pv-panel-floating {
+  /* Overrides the shared `fadeIn var(--dur)` — opacity only, no transform, so
+     the panel appears in place. Deliberately the FAST duration: with no
+     movement to read there is nothing for a longer curve to describe. */
+  animation: nicheEnrichmentFadeIn var(--dur-fast) var(--ease-out);
+  position: absolute;
+  z-index: var(--z-dropdown);   /* same tier as .analysis-popup — see there */
+  width: var(--analysis-panel-default-width);
+  /* NO height here on purpose. The outer size of the floating panel is owned
+     by exactly one path: PANEL_INTERACTIONS' .pv-panel-explicit-size (--pv-h),
+     pinned once when the panel opens and thereafter only by a real user
+     resize. A content-fit height would let the canvas write back into the
+     panel height, which is a measure -> resize -> measure loop. */
+  max-width: calc(100vw - 24px);
+  max-height: var(--analysis-panel-max-height);
+  overflow: hidden;
+}
+/* Only the body scrolls — the generic rule supplies flex/overflow, this adds
+   the popup's content padding. The heatmap keeps its own wrapper overflow, so
+   a wide matrix scrolls there and never breaks out of the panel chrome. */
+#niche-enrichment-panel.pv-panel-floating > .pv-panel-body {
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+/* Height chain: panel -> body -> canvas wrapper. The wrapper absorbs the
+   remaining height and is the ONLY scroll container, which is also the box
+   nicheenrichment.js measures to size the grid. min-height/min-width: 0 at each
+   flex boundary is what stops a wide canvas from forcing the panel open. */
+/* ONE rule, no state split: the wrapper absorbs whatever height the pinned
+   panel leaves and may shrink to zero, so it — and only it — becomes the
+   scroll area when the plot does not fit. Nothing here can feed a height back
+   into the panel.
+
+   scrollbar-gutter: stable reserves the scrollbar's ~15px unconditionally.
+   Without it the wrapper's WIDTH would change whenever the scrollbar appeared
+   or disappeared, and width IS a layout input — so the plot could alternate
+   between two sizes forever, one flip per ResizeObserver pass. */
+#niche-enrichment-panel.pv-panel-floating .enrich-canvas-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+#niche-enrichment-panel.pv-panel-floating .enrich-stats,
+#niche-enrichment-panel.pv-panel-floating .enrich-scale { flex: 0 0 auto; }
+
+/* --------------------------------------------------------------------------
+   Categorical relationships (Alluvial Plot) — Stats sidebar, inline SVG.
+   Lives between Section comparison and Colocalization. Collapsible using the
+   same dashed-rule + mono-uppercase-heading language as .colocalization-block
+   above. Buttons reuse the project's existing .btn/.btn-primary/.btn-mini
+   (and .btn-mini.active for the mode toggles) rather than defining new button
+   styling — the only additions here are layout and a tightened size for the
+   header's primary action, which has to fit a sidebar header row.
+   -------------------------------------------------------------------------- */
+.alluvial-block {
+  margin-top: 10px;
+  border-top: 1px dashed var(--border);
+  padding-top: 8px;
+}
+/* Header row: disclosure control on the left, Compute/Reset pushed right.
+   flex-wrap means that when the Stats panel is at its narrowest the actions
+   drop onto their own line rather than being clipped or overlapping the
+   title — every element stays visible at any panel width. */
+.alluvial-header {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin-bottom: 2px;
+}
+.alluvial-toggle {
+  display: flex; align-items: center; gap: 6px;
+  flex: 0 1 auto; min-width: 0; background: none; border: none; margin: 0; padding: 2px 0;
+  font: inherit; color: inherit; text-align: left; cursor: pointer;
+}
+/* Dedicated drag surface. The disclosure control is a <button>, and both this
+   module's undock gesture and PANEL_INTERACTIONS' NON_DRAG_SELECTOR correctly
+   refuse to start a panel drag from a button — so the header needs a
+   non-button area to grab. Layout and the floating-only dot texture come
+   from the generic .pv-panel-grip; the .alluvial-grip class on the element
+   is this module's own hook. */
+.alluvial-toggle:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: var(--radius-xs); }
+.alluvial-toggle:hover .alluvial-heading { color: var(--text-primary); }
+
+/* The action cluster's flex layout comes from the generic .pv-panel-actions;
+   only the sidebar-tightened button sizing stays alluvial-specific. */
+/* Reuses .btn/.btn-primary/.btn-mini verbatim (same accent fill, radius and
+   transitions as the Colocalization block's own Compute/Reset pair) — only
+   the padding/size is tightened so the primary action fits a sidebar header
+   rather than a full-width action row. */
+.alluvial-header-actions .btn { padding: 4px 11px; font-size: 11.5px; }
+/* Opacity and cursor come from system.css's generic [disabled] rule (0.42
+   / not-allowed); what stays here is the one thing that rule deliberately does
+   NOT do — take the button out of the hit-testing entirely, so a disabled
+   Compute cannot swallow a click meant for the panel behind it. */
+.alluvial-header-actions .btn:disabled,
+.alluvial-header-actions .btn-mini:disabled {
+  pointer-events: none;
+}
+.alluvial-heading {
+  font-family: var(--font-mono); font-size: var(--fs-10); letter-spacing: var(--tracking-cap);
+  text-transform: uppercase; color: var(--text-primary);
+}
+.alluvial-body { display: flex; flex-direction: column; gap: 8px; }
+
+.alluvial-controls { display: flex; flex-direction: column; gap: 6px; margin-bottom: 4px; }
+.alluvial-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.alluvial-lbl {
+  display: flex; flex-direction: column; gap: 2px; flex: 1 1 120px; min-width: 0;
+  font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.06em;
+  text-transform: uppercase; color: var(--text-muted);
+}
+/* Density only, and the padding keeps the shared recipe's 26px chevron
+   gutter. See .coloc-sub-lbl select.input. */
+.alluvial-lbl select.input {
+  height: 24px; min-width: 0; padding: 0 26px 0 8px; font-size: var(--fs-11);
+}
+.alluvial-lbl-static {
+  font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.06em;
+  text-transform: uppercase; color: var(--text-muted); flex: 0 0 auto;
+}
+.alluvial-btn-group { display: flex; gap: 4px; flex-wrap: wrap; }
+.alluvial-clear-highlight { margin-left: auto; }
+.alluvial-empty { margin: 4px 0; }
+
+.alluvial-plot-wrap { position: relative; width: 100%; transition: opacity var(--dur-fast) var(--ease-std); }
+.alluvial-plot-title {
+  margin: 2px 0 6px;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-eye);
+  font-size: var(--fs-16);
+  font-weight: 600;
+}
+/* Stale result: dimmed for context and inert. The JS also refuses to resolve
+   any hover/click target while stale (see _resolveTarget) — this rule is the
+   visual half of that, never the source of truth for the state. */
+.alluvial-plot-wrap.alluvial-stale { opacity: 0.4; pointer-events: none; }
+.alluvial-status { min-height: 14px; margin-bottom: 4px; }
+/* Mirrors .coloc-status-text / .coloc-status .err so the Alluvial lifecycle
+   messages read identically to the Colocalization block's own. */
+.alluvial-status-text { font-family: var(--font-mono); font-size: var(--fs-10); color: var(--accent); }
+.alluvial-status .err { color: var(--danger); }
+.alluvial-svg { display: block; width: 100%; height: auto; }
+/* fill-opacity only — hover FEEDBACK on a data mark, which the data-honesty
+   rule allows; the mark's colour, position and area never move. */
+.alluvial-node { cursor: pointer; transition: fill-opacity var(--dur-fast) var(--ease-std); }
+.alluvial-node:focus-visible { outline: none; stroke: var(--accent); stroke-width: 2; }
+.alluvial-node.pinned { stroke: var(--text-primary); stroke-width: 1.5; }
+.alluvial-flow { cursor: pointer; transition: fill-opacity var(--dur-fast) var(--ease-std); }
+.alluvial-flow:focus-visible { outline: none; stroke: var(--accent); stroke-width: 1.5; }
+.alluvial-flow.pinned { stroke: var(--text-primary); stroke-width: 1; stroke-dasharray: 2 2; }
+.alluvial-label-text { pointer-events: none; user-select: none; }
+.alluvial-column-heading { pointer-events: none; user-select: none; }
+
+/* Reuses .dotplot-tooltip's visual style verbatim (background/border/font/
+   shadow/theme variants); only the positioning strategy differs — fixed to
+   the viewport (via clientX/clientY in alluvial.js) rather than absolute
+   within a container, since the Stats sidebar panel scrolls internally. */
+.alluvial-tooltip { position: fixed; max-width: 240px; white-space: normal; }
+
+/* --------------------------------------------------------------------------
+   Docked vs floating. #alluvial-panel is ONE element that alluvial.js
+   reparents between .alluvial-block (Stats sidebar) and #viewer-canvas-wrap;
+   only these classes change with it. Docked it is a plain block in the
+   sidebar flow with no chrome of its own — the .alluvial-block section rule
+   above already supplies the dashed rule and spacing.
+   -------------------------------------------------------------------------- */
+.alluvial-panel { position: relative; }
+
+/* Temporary drag feedback (JS toggles .is-dragging only between the movement
+   threshold and the end of the gesture). An `outline` rather than a border, so
+   it adds no layout box: the panel keeps its exact size and its content never
+   shifts. Outlines follow border-radius, giving the same rounded corners as
+   the other PointillViz panels, and neither outlines nor box-shadows ever
+   intercept pointer events. The outer shadow ring is what keeps the thin
+   white line legible against a light background. */
+/* GENERIC drag feedback, applied by the shared dock gestures to whichever
+   panel is being dragged, with the same values as Alluvial's .is-dragging
+   rule. An outline (plus an outer ring for light-theme contrast) rather than
+   a border, so it never changes the panel's size, never shifts content and
+   never intercepts pointer events. */
+.pv-panel-dragging {
+  outline: 1px solid rgba(255, 255, 255, 0.9);
+  outline-offset: 2px;
+  border-radius: var(--radius);
+  box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.28);
+}
+body.theme-light .pv-panel-dragging {
+  box-shadow: 0 0 0 3px rgba(20, 26, 60, 0.38);
+}
+
+/* While ANY panel drag is in flight the pointer is captured, so a control the
+   pointer happens to pass over is not really being hovered — suppressing the
+   hover tint for that moment stops tab-strip items lighting up as the panel is
+   dragged across them. Scoped to body.pv-panel-noselect (present only during a
+   drag) and to :hover only, so normal hover styling and the .active state are
+   both untouched. */
+body.pv-panel-noselect .tab-strip-btn:not(.active):hover {
+  color: var(--text-muted);
+  background: transparent;
+}
+
+/* Corner resize handles are created once by PANEL_INTERACTIONS and stay
+   attached to the panel element for its lifetime. Hiding them while docked is
+   what keeps the inline panel non-resizable, without ever detaching and
+   re-attaching (and so risking duplicating) the handles themselves.
+   GENERIC: keyed on the shared chrome classes, so every dockable panel is
+   covered by this one rule instead of a per-panel copy. */
+.pv-panel-chrome:not(.pv-panel-floating) .pv-resize-handle { display: none; }
+
+/* Floating: background, border, radius, shadow, backdrop filter, text
+   colour/font, column layout, light theme and the fade-in all come from the
+   shared .pv-panel-floating chrome — only Alluvial's own size and spacing
+   rules stay here. Position itself comes from PANEL_INTERACTIONS via
+   --pv-left/--pv-top/--pv-w/--pv-h. The Alluvial docked in Stats is not
+   affected by any of this. */
+.alluvial-panel.alluvial-floating {
+  position: absolute;
+  z-index: var(--z-dropdown);   /* same tier as .analysis-popup — see there */
+  width: var(--analysis-panel-default-width);
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 120px);
+  overflow: hidden;
+  padding: 10px 12px 12px;
+}
+/* Alluvial's exception to the generic body-scroll rule: here the header
+   ALSO takes the remaining height and scrolls with it. */
+.alluvial-panel.alluvial-floating > .alluvial-header {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden;
+}
+
+/* Window controls sit after Compute/Reset, visually quieter and squarer than
+   the text buttons so they read as chrome rather than analysis actions. */
+.pv-panel-dock-btn,
+.alluvial-undock, .alluvial-dock {
+  padding: 3px 6px; line-height: 1; min-width: 22px; text-align: center;
+}
+.pv-panel-dock-btn[hidden],
+.alluvial-undock[hidden], .alluvial-dock[hidden] { display: none; }
+
+/* --------------------------------------------------------------------------
+   Inline placeholder — occupies the panel's original Stats position while it
+   is floating, and doubles as the drag-and-drop target for docking it back.
+   -------------------------------------------------------------------------- */
+/* GENERIC: every dockable panel's inline placeholder, with Alluvial's values
+   as the visual reference. `.alluvial-placeholder` is emitted alongside so
+   any module-specific rule keeps its hook. */
+.pv-dock-placeholder {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+  padding: 10px; border: 1px dashed var(--border); border-radius: var(--radius-sm);
+  background: transparent;
+  transition: border-color var(--dur-fast) var(--ease-std),
+              background   var(--dur-fast) var(--ease-std),
+              box-shadow   var(--dur-fast) var(--ease-std);
+}
+.pv-dock-placeholder-message { margin: 0; }
+/* Active drop target only — set by the shared dock gestures exclusively while
+   a drag of the floating panel is over this zone, removed the moment it
+   leaves. */
+.pv-dock-placeholder.drop-active {
+  border-color: var(--accent);
+  border-style: solid;
+  background: var(--accent-glow);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.pv-dock-placeholder.drop-active .pv-dock-placeholder-message {
+  color: var(--accent); font-weight: 500;
+}
+
+/* --------------------------------------------------------------------------
+   Genes > Analysis — Differential Expression (diffexp.js).
+   Reuses the project's existing analysis-section language: the same mono
+   uppercase heading as .coloc-h / .dp-header / .ne-header, the same .input
+   pv-flat-select controls, the same .btn-primary action. The only additions
+   are the group swatches, the summary block and the state messages, none of
+   which had an existing equivalent.
+
+   The sub-mode has two views behind one switch (Differential Analysis,
+   Spatial Analysis), each a STACK of sections, so an analysis can be added to
+   either without restyling the other.
+   -------------------------------------------------------------------------- */
+.analysis-sections { display: flex; flex-direction: column; gap: 14px; }
+/* The flex display above would beat the [hidden] attribute's own rule. */
+.analysis-view[hidden] { display: none; }
+/* The view switch: the shared .pv-seg, spaced from the stack below like its
+   sections are from each other. */
+.analysis-view-switch.pv-seg { margin: 0 0 14px; }
+/* Stable dock host + stable panel root for Differential Expression. Both are
+   deliberately weightless: the same flex column as .de-section, with
+   min-width:0 so the narrow sidebar still shrinks it. No padding, border,
+   background, shadow or gap of their own — docked, the analysis must look
+   exactly like a .de-section sitting directly in .analysis-sections.
+   Floating, everything visual comes from the shared .pv-panel-floating chrome;
+   there is deliberately no Differential Expression copy of the background,
+   border, radius or shadow, and no height: the outer box belongs to
+   PANEL_INTERACTIONS (--pv-h) alone. */
+.differential-expression-block,
+.differential-expression-panel,
+.differential-expression-panel > .de-panel-body { display: flex; flex-direction: column; min-width: 0; }
+/* The header row. Same mono-uppercase section language and the same values as
+   .ridge-header / .ne-header / .ct-header; the body keeps the 6px gap below
+   it. */
+.de-panel-header {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-primary);
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+/* 6px between the header row and the body. */
+.differential-expression-panel { gap: 6px; }
+.differential-expression-panel.pv-panel-floating {
+  position: absolute;
+  z-index: 20;
+  width: var(--analysis-panel-default-width);
+  max-width: calc(100vw - 24px);
+  max-height: var(--analysis-panel-max-height);
+  overflow: hidden;
+}
+.differential-expression-panel.pv-panel-floating > .de-panel-header { flex: 0 0 auto; }
+.differential-expression-panel.pv-panel-floating > .de-panel-header .pv-panel-title { margin: 0; }
+/* The body scrolls as ONE column: the table alone can be 200 rows and the
+   violin strip is 190px tall, so a floating panel has to be able to reach the
+   bottom of its own content. The strip keeps its own horizontal scroller. */
+.differential-expression-panel.pv-panel-floating > .de-panel-body {
+  padding: 10px 12px 12px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
+}
+.de-section { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.de-h {
+  font-family: var(--font-mono);
+  font-size: var(--fs-10);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+  color: var(--text-primary);
+  margin: 0;
+}
+
+.de-controls { display: flex; flex-direction: column; gap: 4px; }
+.de-lbl {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+/* The swatch sits OUTSIDE the select so it never fights the native control's
+   own padding, and it is aria-hidden: the group name in the option text is
+   what conveys the identity, colour only reinforces it. */
+.de-group-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.de-group-row .input { flex: 1 1 auto; min-width: 0; }
+.de-swatch {
+  flex: 0 0 auto;
+  width: 10px; height: 10px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+}
+.de-swatch-empty { background: transparent; border-style: dashed; }
+
+.de-actions { display: flex; gap: 6px; margin-top: 6px; }
+.de-actions .btn { flex: 1 1 auto; }
+
+/* Minimum total expression: the label, its "?" and the value on one line, the
+   two groups' histograms on one canvas, the slider under them. The canvas
+   keeps the slider's horizontal inset (diffexp.js TOTAL_INSET), so the
+   threshold line sits under the thumb. */
+.de-total { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.de-total-pending { height: 132px; }
+.de-total-head { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.de-total-head .de-lbl {
+  flex: 0 1 auto; min-width: 0;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+/* Scoped so it outranks the app-wide input[type="number"] width. */
+.de-total-head .de-total-num {
+  flex: 0 0 auto;
+  width: 72px; height: 22px;
+  margin-left: auto;
+  padding: 0 6px;
+  font-size: var(--fs-11);
+}
+.de-total-hist { display: block; width: 100%; height: 92px; }
+.de-total-range {
+  display: block;
+  width: 100%; height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+/* Source-driven comparison (UMAP Communities). Takes the place of the
+   category + two-level selectors, so it gets the same vertical rhythm as
+   .de-controls and reuses .de-vs / .de-swatch for the pair itself rather than
+   restating them. Accent left edge: this is a comparison the panel was HANDED
+   rather than one its own controls express, and the reader should see that
+   before reading the numbers. */
+.de-source {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+}
+.de-source-note { margin: 0; font-size: 10px; line-height: 1.45; }
+/* "Medium · UMAP" — which clustering produced these groups. Mono, because it
+   names a preset and an embedding rather than prose, and the same --fs-11
+   muted treatment the other secondary lines in this panel use. */
+.de-source-sub {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  letter-spacing: var(--tracking-body);
+}
+.de-source .btn-mini { align-self: flex-start; }
+
+.de-body { margin-top: 4px; }
+.de-state {
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--text-muted);
+  padding: 8px 10px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+}
+.de-state strong { color: var(--text-primary); }
+.de-error { border-style: solid; border-color: var(--danger); }
+.de-invalid, .de-outdated { border-style: solid; border-color: var(--accent); }
+.de-running { display: flex; align-items: center; gap: 8px; }
+.de-spinner {
+  flex: 0 0 auto;
+  width: 11px; height: 11px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+/* Spinner 2 of 3 — static busy lamp when the rotation is off. See the note at
+   .cmp-loading .spinner. */
+@media (prefers-reduced-motion: reduce) {
+  .de-spinner { border-color: var(--accent); }
+}
+
+.de-summary { display: flex; flex-direction: column; gap: 6px; }
+.de-vs {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  font-size: 11.5px; color: var(--text-primary);
+}
+.de-vs-group { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.de-vs-sep { font-family: var(--font-mono); font-size: 9.5px; color: var(--text-muted); }
+/* One statistic per line. Flowing inline, they would wrap and run one
+   group's count straight into the next; stacking them keeps each figure on
+   its own line and lets the values align in a column. */
+.de-stats { display: flex; flex-direction: column; gap: 3px; margin: 0; }
+.de-stats > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.de-stats dt {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.de-stats dd { margin: 0; font-family: var(--font-mono); font-size: var(--fs-11); color: var(--text-primary); }
+/* The test row: its label keeps the "?" beside it, and a long test name wraps
+   to the right, between words. */
+.de-stats .de-test-dt, .de-stats .de-nowrap { white-space: nowrap; }
+.de-stats .de-test { text-align: right; }
+.de-empty { font-size: 10.5px; }
+
+/* Split violins. Left half = group A, right half = group B, one shared y
+   scale so the five genes stay comparable. The halves are opaque enough to
+   read as one silhouette but keep a visible outline, the same treatment the
+   ridgeline uses. */
+.de-violins { display: flex; flex-direction: column; gap: 4px; position: relative; }
+.de-legend {
+  display: flex; flex-wrap: wrap; gap: 4px 12px;
+  font-size: var(--fs-10); color: var(--text-primary);
+}
+.de-legend-item { display: flex; align-items: center; gap: 5px; }
+.de-legend-side { color: var(--text-muted); font-family: var(--font-mono); font-size: 9px; }
+/* How many genes each class holds: the share that does not pass is stated as
+   plainly as the two that do. */
+.de-legend-n {
+  font-family: var(--font-mono); font-size: 9px; color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+/* Fixed y-axis on the left, the plot itself in its own scroller. Each violin
+   keeps a fixed pixel slot, so more genes make the plot WIDER rather than
+   thinner; the scrollbar therefore appears only once the content outgrows the
+   panel. overflow-y is hidden on purpose: the plot has a fixed height and must
+   never scroll vertically. */
+.de-violin-frame { display: flex; align-items: flex-start; min-width: 0; }
+.de-violin-axis { flex: 0 0 auto; display: block; }
+.de-violin-scroll {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+}
+/* No width:100% here — the SVG carries its own pixel width so it can exceed
+   the scroller and actually scroll. */
+.de-violin-svg { display: block; }
+.de-v-half { fill-opacity: 0.55; stroke-width: 1; stroke-linejoin: round; }
+/* A violin locates its gene in the volcano, so it reads as pressable. */
+.de-violin { cursor: pointer; }
+.de-violin:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Transparent, but still a pointer target: fill:none would not be hit-tested. */
+.de-v-hit { fill: transparent; pointer-events: all; }
+/* The gene last picked in the Significant Genes table: its whole slot is
+   tinted and outlined in the accent, and its name turns accent, so it is found
+   at once in a strip of many. */
+.de-violin-focus > .de-v-hit {
+  fill: color-mix(in srgb, var(--accent) 14%, transparent);
+  stroke: var(--accent); stroke-width: 1;
+}
+.de-violin-focus .de-v-gene { fill: var(--accent); font-weight: 700; }
+.de-violin:hover .de-v-half { fill-opacity: 0.75; }
+.de-v-axis, .de-v-baseline { stroke: var(--border); stroke-width: 1; }
+.de-v-gene {
+  font-family: var(--font-mono); font-size: 8px;
+  fill: var(--text-primary); letter-spacing: 0.02em;
+}
+/* Direction is spelled out, so colour is never the only cue. */
+.de-v-dir { font-family: var(--font-mono); font-size: 7.5px; fill: var(--text-muted); }
+.de-v-tick, .de-v-ylabel {
+  font-family: var(--font-mono); font-size: 7.5px; fill: var(--text-muted);
+}
+/* One mark per cell, drawn instead of a curve when a side has too few
+   expressing cells to smooth. Deliberately unlike the filled silhouette: the
+   reader should see that these are individual values, not a distribution. */
+/* One dot per expressing cell, drawn instead of a curve when a side has too
+   few of them to smooth. Semi-transparent so a stack of overlapping values
+   still reads as several cells rather than one, and inert so the invisible
+   hit area over the whole slot keeps answering the pointer. */
+.de-v-cell-dot { fill-opacity: 0.55; pointer-events: none; }
+/* The violin's hover card. Small and structured — the gene and its two
+   numbers, then one short row per group — and placed ABOVE the strip by
+   diffexp.js, so it never covers a violin. */
+.de-violin-tip {
+  position: absolute;
+  pointer-events: none;
+  display: flex; flex-direction: column; gap: 1px;
+  max-width: min(210px, 94%);
+  background: var(--glass-bg-strong, var(--bg-card));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22);
+  padding: 4px 6px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  line-height: 1.35;
+  color: var(--text-primary);
+  z-index: var(--z-overlay);
+}
+.de-violin-tip[hidden] { display: none; }
+.de-vt-head { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.de-vt-head b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.de-vt-dir, .de-vt-note { color: var(--text-muted); white-space: nowrap; }
+.de-vt-stat { color: var(--text-secondary); white-space: nowrap; }
+.de-vt-side {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center; gap: 4px; min-width: 0;
+}
+.de-vt-side .de-swatch { width: 7px; height: 7px; }
+.de-vt-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); }
+.de-vt-num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.de-v-note { font-size: 9.5px; margin: 0; }
+
+/* --------------------------------------------------------------------------
+   Sub-sections of the result. The body of the panel is a stack of three —
+   Volcano Plot, Split Violin Plot, Significant Genes — under the one panel
+   title. The heading is .sgp-h2's language verbatim (mono, 9px, uppercase,
+   muted): a level BELOW the panel header, so the hierarchy reads without a
+   second visual idiom.
+   -------------------------------------------------------------------------- */
+.de-sub { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+/* A sub-section heading that carries an action. flex-wrap so the narrow docked
+   column drops the button onto its own line rather than pushing the row — and
+   min-width:0 so it can never widen .de-sub past the panel and give the plot a
+   box larger than the panel to measure. */
+.de-sub-head {
+  display: flex; align-items: baseline; justify-content: space-between;
+  gap: 6px; flex-wrap: wrap; min-width: 0;
+}
+.de-sub-head .de-h2 { flex: 1 1 auto; min-width: 0; }
+/* Sizing only — the active state is .btn-mini.active's own accent fill. */
+.de-vol-hl { flex: 0 0 auto; max-width: 100%; padding: 2px 7px; font-size: 9.5px; }
+.de-h2 {
+  font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--text-muted); margin: 8px 0 0;
+}
+
+/* --------------------------------------------------------------------------
+   Volcano plot. A <canvas>, not SVG: every tested gene is a point and there
+   are thousands of them, so this is the one plot in the panel where a DOM
+   node per mark would be the wrong trade. Nothing here fixes a size — the
+   canvas gets its CSS width and height from _drawVolcano, computed from the
+   measured container, which is what makes it work docked, floating and at any
+   manual size. The box only has to be a full-width, position:relative anchor
+   for the tooltip.
+   -------------------------------------------------------------------------- */
+.de-volcano { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.de-volcano-plot { position: relative; width: 100%; min-width: 0; }
+/* In the plot's header row, shown only while the volcano is zoomed. */
+.de-vol-reset[hidden] { display: none; }
+/* display:block kills the inline-baseline gap under the canvas; max-width
+   stops a stale backing store from ever widening its own container, which
+   would feed the ResizeObserver. */
+.de-volcano-canvas { display: block; max-width: 100%; }
+/* Same treatment as .de-violin-tip — one tooltip language in the panel. It is
+   positioned inside .de-volcano-plot and clamped there by the JS, so it can
+   never be clipped by the floating panel's overflow or run past the docked
+   column's right edge. */
+.de-volcano-tip {
+  position: absolute;
+  pointer-events: none;
+  /* pre-wrap, not pre: the line breaks the JS puts in are kept, but a long
+     gene or group name is allowed to wrap instead of pushing the box past the
+     plot. overflow-wrap breaks a single unbroken token as a last resort, which
+     `pre` and a plain `max-width` together cannot do — the box would simply
+     overflow. The measure-then-flip positioning is unaffected: the tooltip is
+     measured after its text is set, so it sees the wrapped size.
+     Deliberately scoped to this tooltip; .de-violin-tip and the other charts'
+     tooltips keep `pre`. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: min(100%, 260px);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 6px);
+  padding: 6px 8px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--text-primary);
+  box-shadow: var(--elev-1);
+  z-index: 5;
+}
+.de-volcano-tip[hidden] { display: none; }
+/* The locate pulse. ONE element, added by the JS at the position the point was
+   actually drawn at and removed on animationend — so it leaves nothing behind
+   and can never stack. Deliberately unlike the permanent selection ring: that
+   one is a thin outline on a static mark, this one grows and fades three times
+   and is gone. The fill comes from the point's own group colour (set inline),
+   the outline from the theme token, so neither invents a meaning. */
+.de-volcano-pulse {
+  position: absolute;
+  width: 20px; height: 20px;
+  margin: 0; padding: 0;
+  border-radius: 50%;
+  border: 2px solid var(--text-primary);
+  pointer-events: none;
+  z-index: 6;
+  transform: translate(-50%, -50%) scale(0.42);
+  animation: de-volcano-pulse 330ms ease-out 3;
+}
+@keyframes de-volcano-pulse {
+  0%   { transform: translate(-50%, -50%) scale(0.42); opacity: 0.95; }
+  45%  { transform: translate(-50%, -50%) scale(1);    opacity: 0.80; }
+  100% { transform: translate(-50%, -50%) scale(0.42); opacity: 0.95; }
+}
+/* The neutral key in the legend. Deliberately the same muted token the canvas
+   paints the below-threshold points with, so the key and the marks match. */
+.de-swatch-ns { background: var(--text-muted); opacity: 0.5; }
+
+/* Significance filters and results table. The table is the one component with
+   no existing equivalent in the project, so it is built here from the same
+   primitives everything else uses: mono uppercase headers, .input controls,
+   .btn-mini actions. */
+.de-thresholds { display: flex; gap: 8px; margin-top: 8px; }
+.de-th-item {
+  flex: 1 1 0;
+  display: flex; align-items: center; gap: 5px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.de-th-item .input { flex: 1 1 auto; min-width: 0; height: 24px; font-size: 10.5px; padding: 2px 6px; }
+
+.de-table-wrap { display: flex; flex-direction: column; gap: 5px; margin-top: 8px; }
+/* Inside a sub-section the heading already supplies the leading gap; the
+   block's own margin would double it. */
+.de-sub > .de-table-wrap { margin-top: 0; }
+.de-table-head { display: flex; gap: 6px; align-items: center; }
+.de-table-head .de-search { flex: 1 1 auto; min-width: 0; height: 26px; font-size: var(--fs-11); }
+
+/* Selected genes as removable chips, so the violin selection is visible even
+   when the table is scrolled away. */
+.de-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.de-chip {
+  display: inline-flex; align-items: center; gap: 3px;
+  font-family: var(--font-mono); font-size: 9.5px;
+  padding: 1px 3px 1px 6px;
+  border: 1px solid var(--border); border-radius: var(--radius-pill);
+  color: var(--text-primary);
+}
+.de-chip-x {
+  background: none; border: none; cursor: pointer;
+  color: var(--text-muted); font-size: var(--fs-12); line-height: 1;
+  padding: 0 3px;
+}
+.de-chip-x:hover { color: var(--danger); }
+
+.de-table-scroll { max-height: 260px; overflow: auto; scrollbar-gutter: stable; }
+/* This table is the primary numeric output of a differential-expression
+   run — numbers people read off the screen and put in a figure — so both
+   its parts are on the ramp: --fs-12 for the figures, --fs-11 for the column
+   names, with a 3px row padding. */
+.de-table { width: 100%; border-collapse: collapse; font-size: var(--fs-12); }
+.de-table thead th {
+  position: sticky; top: 0; z-index: var(--z-base);
+  background: var(--bg-card);
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  font-weight: 400;
+  text-align: right;
+  padding: 4px 3px;
+  white-space: nowrap;
+  /* No border-bottom: a sticky header is floating chrome, and a 1px rule
+     under it cuts the table in two even when nothing has scrolled beneath it.
+     The scroll edge below replaces it. */
+}
+/* Scroll edge. The header's own ground dissolves over the 6px under it, so
+   rows read as passing UNDERNEATH the header rather than being fenced off
+   from it. It hangs off the sticky <th>, so it travels with the header for
+   free — no scroll listener, no per-frame work. 6px and not more: the fade
+   must be spent before the first row's glyphs begin. */
+.de-table thead th::after {
+  content: "";
+  position: absolute; left: 0; right: 0; top: 100%;
+  height: 6px; pointer-events: none;
+  background: linear-gradient(to bottom, var(--bg-card), transparent);
+}
+.de-table thead th:first-child, .de-table td:first-child { text-align: left; }
+.de-th { cursor: pointer; }
+.de-th:hover, .de-th:focus-visible { color: var(--text-primary); }
+.de-th-on { color: var(--accent); }
+/* --rule-soft is the hairline token and it flips with the theme, so the row
+   rules show on cream paper too (a literal white 5% would be invisible
+   there). */
+.de-table tbody td { padding: 3px; border-bottom: 1px solid var(--rule-soft); }
+.de-num { text-align: right; font-family: var(--font-mono); }
+.de-td-gene { font-family: var(--font-mono); color: var(--text-primary); white-space: nowrap; }
+.de-row { cursor: pointer; }
+.de-row:hover { background: var(--bg-elevated); }
+.de-row-on { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.de-row-mark { color: var(--accent); margin-right: 3px; }
+/* Direction is a word plus a swatch — the swatch alone never carries it.
+   On the table body's ramp step: it sits in a row whose figures are --fs-12,
+   and a 9px word next to them would read as a footnote. */
+.de-dir { display: flex; align-items: center; gap: 4px; white-space: nowrap; font-size: var(--fs-11); }
+.de-show {
+  background: none; border: none; cursor: pointer;
+  color: var(--text-muted); font-size: var(--fs-11); line-height: 1; padding: 0 2px;
+}
+.de-show:hover { color: var(--accent); }
+.de-table-note { font-size: 9px; margin: 0; }
+.de-sr {
+  position: absolute; width: 1px; height: 1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+
+/* --------------------------------------------------------------------------
+   Genes > Analysis > Spatial Analysis — Spatial Gene Patterns (moran.js), the
+   first section of that view's stack. Reuses the same language as the
+   Differential Expression section in the other view: mono uppercase heading,
+   .input controls, .btn-primary action, the same table primitives. Nothing
+   here is a new visual idiom. It opens its view right under the switch, as
+   Differential Expression opens its own, so it has no rule above it.
+   -------------------------------------------------------------------------- */
+.sgp-section {
+  display: flex; flex-direction: column; gap: 6px; min-width: 0;
+}
+.sgp-h {
+  font-family: var(--font-mono); font-size: var(--fs-10); letter-spacing: var(--tracking-cap);
+  text-transform: uppercase; color: var(--text-primary); margin: 0;
+}
+.sgp-h2 {
+  font-family: var(--font-mono); font-size: 9px; letter-spacing: var(--tracking-cap);
+  text-transform: uppercase; color: var(--text-muted); margin: 8px 0 0;
+}
+.sgp-desc { font-size: 10.5px; margin: 0 0 4px; }
+.sgp-actions { display: flex; }
+.sgp-actions .btn { flex: 1 1 auto; }
+.sgp-body { margin-top: 4px; }
+
+.sgp-state {
+  font-size: 10.5px; line-height: 1.5; color: var(--text-muted);
+  padding: 8px 10px; border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+}
+.sgp-state strong { color: var(--text-primary); }
+.sgp-error { border-style: solid; border-color: var(--danger); }
+.sgp-running { display: flex; align-items: center; gap: 8px; }
+.sgp-spinner {
+  flex: 0 0 auto; width: 11px; height: 11px;
+  border: 2px solid var(--border); border-top-color: var(--accent);
+  border-radius: 50%; animation: spin 0.8s linear infinite;
+}
+/* Spinner 3 of 3 — see the note at .cmp-loading .spinner. */
+@media (prefers-reduced-motion: reduce) {
+  .sgp-spinner { border-color: var(--accent); }
+}
+
+.sgp-table-head { display: flex; gap: 6px; margin-top: 4px; }
+.sgp-table-head .sgp-search { flex: 1 1 auto; min-width: 0; height: 26px; font-size: var(--fs-11); }
+/* Bounded height AND a bounded row count (see PAGE in moran.js): thousands of
+   rows must never all reach the DOM. */
+.sgp-table-scroll { max-height: 240px; overflow: auto; scrollbar-gutter: stable; }
+/* Same type ramp and the same scroll edge as .de-table above — this is the same
+   table primitive carrying the same kind of numbers (Moran's I, p-values). */
+.sgp-table { width: 100%; border-collapse: collapse; font-size: var(--fs-12); }
+.sgp-table thead th {
+  position: sticky; top: 0; z-index: var(--z-base); background: var(--bg-card);
+  font-family: var(--font-mono); font-size: var(--fs-11); letter-spacing: 0.04em;
+  text-transform: uppercase; color: var(--text-muted); font-weight: 400;
+  text-align: right; padding: 4px 3px; white-space: nowrap;
+}
+.sgp-table thead th::after {
+  content: "";
+  position: absolute; left: 0; right: 0; top: 100%;
+  height: 6px; pointer-events: none;
+  background: linear-gradient(to bottom, var(--bg-card), transparent);
+}
+.sgp-table thead th:first-child, .sgp-table thead th:nth-child(2) { text-align: left; }
+.sgp-th { cursor: pointer; }
+.sgp-th:hover, .sgp-th:focus-visible { color: var(--text-primary); }
+.sgp-th-on { color: var(--accent); }
+/* --rule-soft, as on .de-table tbody td. */
+.sgp-table tbody td {
+  padding: 3px; border-bottom: 1px solid var(--rule-soft);
+}
+.sgp-rank { font-family: var(--font-mono); color: var(--text-muted); text-align: left; }
+.sgp-td-gene { font-family: var(--font-mono); color: var(--text-primary); white-space: nowrap; }
+.sgp-num { text-align: right; font-family: var(--font-mono); }
+.sgp-row { cursor: pointer; }
+.sgp-row:hover { background: var(--bg-elevated); }
+.sgp-table-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.sgp-count { font-size: 9px; }
+
+/* The selected row and the selected-gene summary. The comparison legend below
+   always carries BOTH the class name and a plain-language line, so the colour
+   is a reinforcement and never the only cue. */
+.sgp-row-on { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.sgp-row-mark { color: var(--accent); margin-right: 3px; }
+.sgp-hint { border-style: dashed; }
+
+.sgp-selected { display: flex; flex-direction: column; gap: 4px; }
+.sgp-gene-name {
+  font-family: var(--font-mono); font-size: var(--fs-12); font-weight: 700;
+  color: var(--text-primary);
+}
+.sgp-stats { display: flex; flex-direction: column; gap: 3px; margin: 0; }
+.sgp-stats > div { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.sgp-stats dt {
+  font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.06em;
+  text-transform: uppercase; color: var(--text-muted);
+}
+.sgp-stats dd { margin: 0; font-family: var(--font-mono); font-size: var(--fs-11); color: var(--text-primary); }
+
+/* The Hotspot comparison legend: one row per overlap class, swatch, words and
+   count. */
+.sgp-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.sgp-legend-item { display: flex; align-items: flex-start; gap: 6px; }
+/* The ring stays a literal 35% black in both themes on purpose: it is a
+   contrast keeper drawn ON a data swatch whose fill is an overlap class
+   colour, and it has to hold that swatch's edge against BOTH the dark
+   and the cream ground. A theme-following hairline would vanish against one of
+   the two saturated fills. */
+.sgp-dot {
+  flex: 0 0 auto; width: 9px; height: 9px; border-radius: 50%;
+  margin-top: 2px; border: 1px solid rgba(0,0,0,0.35);
+}
+.sgp-legend-copy { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.sgp-legend-label { font-size: 10.5px; color: var(--text-primary); }
+.sgp-legend-plain { font-size: 9px; color: var(--text-muted); line-height: 1.35; }
+.sgp-legend-n {
+  flex: 0 0 auto; font-family: var(--font-mono); font-size: 9.5px;
+  color: var(--text-muted);
+}
+.sgp-map-actions { margin-top: 2px; }
+.sgp-map-actions .btn-mini { flex: 1 1 auto; }
+
+/* Annotation Match, under the selected gene. The Best Match is a card so
+   it reads as one finding; everything else is the same table primitive the
+   ranking above uses. */
+.sgp-best {
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  display: flex; flex-direction: column; gap: 5px;
+  cursor: pointer;
+}
+.sgp-best:hover, .sgp-best:focus-visible { background: var(--bg-elevated); }
+.sgp-best-on { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.sgp-best-tag {
+  font-family: var(--font-mono); font-size: 8.5px; letter-spacing: var(--tracking-cap);
+  text-transform: uppercase; color: var(--accent);
+}
+.sgp-best-name { font-size: var(--fs-12); color: var(--text-primary); }
+.sgp-best-name strong { font-family: var(--font-mono); }
+.sgp-match-scroll { max-height: 160px; }
+.sgp-match-warn, .sgp-highlight-note { font-size: 9px; margin: 0; line-height: 1.45; }
+.sgp-highlight-note strong { color: var(--text-primary); }
+
+/* Similar Spatial Genes. Same table primitive as the ranking above; the only
+   additions are the two per-row actions and the scope line, which states the
+   bound on the search so a result never reads as dataset-wide. */
+.sgp-similar-scroll { max-height: 200px; }
+.sgp-scope-lead { font-size: 9px; margin: 0; line-height: 1.45; }
+.sgp-scope-lead { color: var(--text-primary); }
+.sgp-actions-cell { display: flex; gap: 2px; justify-content: flex-end; }
+.sgp-mini {
+  background: none; border: none; cursor: pointer;
+  color: var(--text-muted); font-size: var(--fs-11); line-height: 1; padding: 0 2px;
+}
+.sgp-mini:hover { color: var(--accent); }
+
+/* A previewed row is marked like a selection; a row whose hotspot comparison
+   is open gets a quieter outline, because the two are different states. */
+.sgp-row-cmp { outline: 1px solid var(--accent); outline-offset: -1px; }
+.sgp-preview-note, .sgp-preview-hint { font-size: 9px; margin: 0; line-height: 1.45; }
+.sgp-preview-note strong, .sgp-preview-hint strong { color: var(--text-primary); }
+
+/* The primary gene while a temporary preview is showing: still identifiable as
+   the analysis target, but visibly not what the viewer is painting. The full
+   .sgp-row-on highlight returns the moment the preview is toggled off. */
+.sgp-row-primary { outline: 1px dashed var(--border); outline-offset: -1px; }
+.sgp-row-mark-muted { color: var(--text-muted); }

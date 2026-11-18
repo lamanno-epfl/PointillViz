@@ -1,0 +1,2391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PointillViz · Spatial Omics Workbench</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <!-- The display face is JetBrains Mono (uppercase, --tracking-eye); DM Sans
+       carries body/UI, Codystar the wordmark. -->
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,300..700&family=JetBrains+Mono:wght@400;500;600&family=Codystar:wght@300;400&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet">
+
+  <link rel="stylesheet" href="/static/css/tokens.css">
+  <link rel="stylesheet" href="/static/css/style.css">
+  <link rel="stylesheet" href="/static/css/home.css">
+  <link rel="stylesheet" href="/static/css/homebar.css">
+  <link rel="stylesheet" href="/static/css/closeApp.css">
+  <link rel="stylesheet" href="/static/css/viewer.css">
+  <link rel="stylesheet" href="/static/css/analysis.css">
+  <link rel="stylesheet" href="/static/css/panelInteractions.css">
+  <link rel="stylesheet" href="/static/css/panelRail.css">
+  <link rel="stylesheet" href="/static/css/ligandreceptor.css">
+  <link rel="stylesheet" href="/static/css/plugins.css">
+  <link rel="stylesheet" href="/static/css/radial.css">
+  <link rel="stylesheet" href="/static/css/pathwayGallery.css">
+  <link rel="stylesheet" href="/static/css/atlas.css">
+  <!-- After style.css on purpose: it extends the .tool-launcher-* card rules
+       there for the full-workspace Tools view rather than restating them. -->
+  <link rel="stylesheet" href="/static/css/toolsgallery.css">
+  <link rel="stylesheet" href="/static/css/assistant.css">
+  <link rel="stylesheet" href="/static/css/transcripts.css">
+  <link rel="stylesheet" href="/static/css/image.css">
+  <link rel="stylesheet" href="/static/css/capture.css">
+  <link rel="stylesheet" href="/static/css/export.css">
+  <link rel="stylesheet" href="/static/css/design.css">
+  <link rel="stylesheet" href="/static/css/multiomics.css">
+  <link rel="stylesheet" href="/static/css/lens.css">
+  <link rel="stylesheet" href="/static/css/wizardExtras.css">
+  <link rel="stylesheet" href="/static/css/hierarchy.css">
+  <link rel="stylesheet" href="/static/css/gating.css">
+  <link rel="stylesheet" href="/static/css/replays.css">
+  <!-- Import wizard: the shared sheet, then one sheet per step. -->
+  <link rel="stylesheet" href="/static/css/wizardDesign.css">
+  <link rel="stylesheet" href="/static/css/wizardStep1.css">
+  <link rel="stylesheet" href="/static/css/wizardStep2.css">
+  <link rel="stylesheet" href="/static/css/wizardStep3.css">
+  <link rel="stylesheet" href="/static/css/wizardWires.css">
+  <link rel="stylesheet" href="/static/css/wizardMapWires.css">
+  <!-- The "?" beside a parameter and its popover (paramHelp.js), app-wide. -->
+  <link rel="stylesheet" href="/static/css/paramHelp.css">
+  <!-- The Split View's look (#view-chooser); its rules in style.css are overridden here. -->
+  <link rel="stylesheet" href="/static/css/splitview.css">
+  <!-- Post-hoc layers: the "+" beside Image, Boundaries and Transcripts and its sheet. -->
+  <link rel="stylesheet" href="/static/css/layerAttach.css">
+  <!-- Renaming a dataset from the home page. -->
+  <link rel="stylesheet" href="/static/css/datasetRename.css">
+  <!-- The Example Datasets page (examples.js), and an example's conversion on the convert step. -->
+  <link rel="stylesheet" href="/static/css/examples.css">
+  <!-- LAST on purpose: system.css holds the cross-cutting press / disabled /
+       reduced-transparency / prefers-contrast rules, which have to out-cascade
+       every component sheet above. Keep it at the bottom of this list. -->
+  <link rel="stylesheet" href="/static/css/system.css">
+  <script src="/static/vendor/deck.gl.min.js"></script>
+  <script src="/static/vendor/jspdf.umd.min.js"></script>
+  <!-- GSAP 3.12 (vendored, no CDN): core + ScrollTrigger + Flip -->
+  <script src="/static/vendor/gsap.min.js"></script>
+  <script src="/static/vendor/ScrollTrigger.min.js"></script>
+  <script src="/static/vendor/Flip.min.js"></script>
+  <!-- html2canvas 1.4.1 (vendored, MIT, no CDN): DOM/CSS rasterization for
+       the picture an export item keeps of a plot drawn in the DOM. See
+       frontend/vendor/html2canvas/NOTICE.md and frontend/js/domcapture.js. -->
+  <script src="/static/vendor/html2canvas/html2canvas.min.js"></script>
+</head>
+<body>
+
+<!-- ====================== HOME ====================== -->
+<section id="view-home" class="view active">
+  <div class="home-ambient" aria-hidden="true">
+    <canvas id="constellation-canvas"></canvas>
+    <svg class="home-ambient-svg" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id="meridian-grad" x1="0" x2="1">
+          <stop offset="0%"   stop-color="rgba(111,224,189,0)"/>
+          <stop offset="50%"  stop-color="rgba(111,224,189,0.55)"/>
+          <stop offset="100%" stop-color="rgba(111,224,189,0)"/>
+        </linearGradient>
+      </defs>
+      <line x1="0%" y1="38%" x2="100%" y2="38%" stroke="url(#meridian-grad)" stroke-width="1" stroke-dasharray="2 6"/>
+      <line x1="62%" y1="0%" x2="62%" y2="100%" stroke="rgba(239,230,210,0.05)" stroke-width="1"/>
+    </svg>
+    <div class="home-ambient-grain"></div>
+    <div class="home-ambient-vignette"></div>
+    <div class="home-scanbeam"></div>
+  </div>
+
+  <!-- The top bar (homebar.css, homebar.js): the field of points behind the
+       dotted wordmark, the controls centred under it, Help and the theme in the
+       top-right corner. -->
+  <header class="home-cmdbar hb" id="home-bar" aria-label="PointillViz">
+    <div class="hb-in">
+      <span class="pv-logo pv-logo-xl hb-wordmark" title="PointillViz · v1.0 · Spatial Omics Workbench">PointillViz</span>
+      <div class="hb-row">
+        <div class="hb-search">
+          <span class="material-symbols-outlined" aria-hidden="true">search</span>
+          <input type="text" id="home-search" placeholder="Search dataset" aria-label="Search datasets by name, code or modality" autocomplete="off" spellcheck="false">
+          <kbd aria-hidden="true">/</kbd>
+        </div>
+        <button type="button" id="btn-add" class="hero-cta-btn" title="Add a dataset">
+          <span class="material-symbols-outlined" aria-hidden="true">upload</span><span>Upload</span>
+        </button>
+        <button type="button" id="hero-cta-examples" class="hero-cta-btn ghost" title="Example datasets, ready in one click" aria-label="Example Datasets">
+          <span class="material-symbols-outlined" aria-hidden="true">dataset</span><span>Example Datasets</span>
+        </button>
+      </div>
+    </div>
+    <div class="hb-corner">
+      <button type="button" id="btn-help" class="cmdbar-icon-btn" title="How PointillViz works (?)" aria-label="Help">
+        <span class="material-symbols-outlined" aria-hidden="true">help</span>
+      </button>
+      <button type="button" id="btn-theme" class="cmdbar-icon-btn" title="Toggle theme (T)" aria-label="Toggle theme">
+        <span class="material-symbols-outlined" id="theme-icon" aria-hidden="true">light_mode</span>
+      </button>
+    </div>
+  </header>
+
+  <main>
+
+    <section class="home-index">
+      <header class="index-header">
+        <span class="index-label">Datasets</span>
+        <span class="index-rule" aria-hidden="true"></span>
+        <span class="index-action"><span>Click a plate to enter</span> <span>→</span></span>
+      </header>
+
+      <div class="pv-toolbar pv-glass-surface" role="toolbar" aria-label="Dataset manager controls">
+        <div class="pv-toolbar-group">
+          <div class="pv-segmented" role="radiogroup" aria-label="View density">
+            <button type="button" class="pv-seg active" data-density="carousel" title="Showcase view">
+              <span class="material-symbols-outlined">view_carousel</span><span>Showcase</span>
+            </button>
+            <button type="button" class="pv-seg" data-density="grid" title="Grid view">
+              <span class="material-symbols-outlined">view_module</span><span>Grid</span>
+            </button>
+            <button type="button" class="pv-seg" data-density="table" title="Table view">
+              <span class="material-symbols-outlined">view_list</span><span>Table</span>
+            </button>
+          </div>
+          <label class="pv-sort">
+            <span class="material-symbols-outlined">sort</span>
+            <select id="pv-sort-select" aria-label="Sort datasets">
+              <option value="recent">Name</option>
+              <option value="cells">Cells (desc)</option>
+              <option value="sections">Sections (desc)</option>
+              <option value="genes">Genes (desc)</option>
+            </select>
+          </label>
+        </div>
+        <div class="pv-toolbar-group pv-chips" role="group" aria-label="Filter datasets">
+          <button type="button" class="pv-chip active" data-filter="all">All</button>
+          <button type="button" class="pv-chip" data-filter="2d">2D</button>
+          <button type="button" class="pv-chip" data-filter="3d">3D</button>
+          <button type="button" class="pv-chip" data-filter="none">Non-spatial</button>
+          <!-- Atlas is a different axis from spatial mode: a cohort of sections
+               rather than a geometry. It therefore NARROWS whatever mode chips
+               are lit (Atlas + 2D = 2D atlases) instead of joining them — see
+               applyFilterSort. The rule separates the two axes visually. -->
+          <span class="pv-chip-sep" aria-hidden="true"></span>
+          <button type="button" class="pv-chip" data-filter="atlas"
+                  title="Only multi-section atlas cohorts">Atlas</button>
+        </div>
+        <div class="pv-toolbar-group pv-toolbar-right">
+          <span class="pv-toolbar-summary" id="pv-toolbar-summary">— / — specimens</span>
+          <button type="button" id="pv-refresh" class="pv-icon-btn" title="Refresh list">
+            <span class="material-symbols-outlined">refresh</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Two-column showcase. The left column browses (Showcase carousel /
+           Grid / Table), the right one shows whatever the left column has
+           selected as a lit object (the Plinth surface). Grid and Table set
+           `.is-wide` on the wrapper, which collapses the right column and gives
+           the survey its full width back — a 9-column table in half a screen
+           is a worse manifest, and one specimen is redundant next to a list
+           the user is already reading. -->
+      <div class="home-showcase" id="home-showcase">
+      <div class="showcase-left">
+      <div class="pv-carousel" id="pv-carousel">
+        <div class="pv-carousel-stage" id="pv-carousel-stage"></div>
+        <button type="button" class="pv-carousel-nav prev" id="pv-carousel-prev"
+                aria-label="Previous specimen">
+          <span class="material-symbols-outlined">chevron_left</span>
+        </button>
+        <button type="button" class="pv-carousel-nav next" id="pv-carousel-next"
+                aria-label="Next specimen">
+          <span class="material-symbols-outlined">chevron_right</span>
+        </button>
+        <div class="pv-carousel-rail" id="pv-carousel-rail" role="tablist"
+             aria-label="Specimen position"></div>
+      </div>
+      <div class="plate-grid" id="plate-grid"></div>
+      <div class="pv-table-wrap pv-glass-surface" id="pv-table-wrap" style="display:none">
+        <table class="pv-table" id="pv-table">
+          <thead>
+            <tr>
+              <th class="pv-th-thumb"></th>
+              <th>Name</th>
+              <th>Title</th>
+              <th class="num">Mode</th>
+              <th class="num">Cells</th>
+              <th class="num">Genes</th>
+              <th class="num">Sect.</th>
+              <th>Modality</th>
+              <th class="pv-th-actions"></th>
+            </tr>
+          </thead>
+          <tbody id="pv-tbody"></tbody>
+        </table>
+      </div>
+      <div id="datasets-empty" class="empty" style="display:none">
+        ⊕ &nbsp; No specimens yet. Press <b>Upload</b>, or open one of the <b>Example Datasets</b>.
+      </div>
+      </div><!-- /.showcase-left -->
+
+      <aside class="showcase-right" id="showcase-right" aria-label="Selected specimen">
+        <!-- The sizer holds the row's height (the carousel's front card ends
+             on it), and the surface is laid over the whole column, the
+             toolbar's margin and the gutter. -->
+        <div class="pv-surface-sizer" aria-hidden="true"></div>
+        <!-- Plinth: the specimen as one object under one lamp (specimen.js).
+             No numbers here by design — cells / genes / sections live on the
+             cards; the label gives only the name and real dimensions. -->
+        <section class="pv-surface" id="pv-surface" data-renderer="webgl">
+          <canvas id="pl-gl" role="img" aria-label="No specimen selected"></canvas>
+          <div class="pl-card" id="pl-card" hidden aria-hidden="true">
+            <div class="pl-card-frame"><img id="pl-card-img" alt=""></div>
+          </div>
+          <div class="pl-atmos" aria-hidden="true"></div>
+          <div class="pl-label" id="pl-label">
+            <i class="pl-rule" id="pl-rule" aria-hidden="true"></i>
+            <div class="pl-mask"><div id="pl-dim"></div></div>
+            <h2 id="pl-title" aria-live="polite"></h2>
+          </div>
+          <button type="button" class="pl-open" id="pl-open" hidden>
+            <span>Open</span><span class="material-symbols-outlined" aria-hidden="true">north_east</span>
+          </button>
+        </section>
+      </aside>
+      </div><!-- /.home-showcase -->
+    </section>
+
+    <footer class="home-footer">
+      <span>⊕</span><span>PointillViz · v1.0</span>
+      <span class="footer-rule"></span>
+      <span class="footer-keys">
+        <kbd>/</kbd><span>search</span>
+        <span style="margin:0 4px">·</span>
+        <kbd>T</kbd><span>theme</span>
+        <span style="margin:0 4px">·</span>
+        <kbd>Esc</kbd><span>back</span>
+      </span>
+    </footer>
+  </main>
+</section>
+
+<!-- ====================== EXAMPLE DATASETS ====================== -->
+<!-- Home's Example Datasets opens it. examples.js draws one shelf per category of
+     GET /api/examples and one card per dataset; examples.css. The field of points of
+     Home's top bar stands behind the title, at the same place. -->
+<section id="view-examples" class="view" aria-labelledby="ex-title">
+  <div class="ex-field" id="ex-field" aria-hidden="true"></div>
+  <header class="app-header ex-mast">
+    <div class="ex-head">
+      <h1 class="ex-title" id="ex-title" tabindex="-1">Example Datasets</h1>
+    </div>
+    <button type="button" id="ex-home" class="btn ex-home" aria-label="Home"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span><span>Home</span></button>
+  </header>
+  <main class="ex-body" id="ex-body">
+    <div class="ex-shelves" id="ex-shelves" aria-busy="true"></div>
+    <div class="ex-note" id="ex-note" hidden>
+      <span class="material-symbols-outlined" aria-hidden="true">cloud_off</span>
+      <span class="ex-note-text" id="ex-note-text" role="alert"></span>
+      <button type="button" class="hero-cta-btn ghost ex-btn" id="ex-reload">Try again</button>
+    </div>
+  </main>
+  <p class="sr-only" id="ex-live" role="status" aria-live="polite"></p>
+</section>
+
+<!-- ====================== WIZARD ====================== -->
+<section id="view-wizard" class="view">
+  <header class="app-header">
+    <div class="bn-header-left">
+      <button id="wizard-back" class="btn"><span class="material-symbols-outlined">close</span><span>Cancel</span></button>
+      <h1>New dataset</h1>
+    </div>
+    <!-- setWizardStep (wizard.js) sets .active and aria-current on the current step
+         and .done on the ones before it; wizardDesign.css draws the rest. -->
+    <div class="wizard-stepper" role="list" aria-label="Import steps">
+      <span class="wstep-chip active" data-step="upload" role="listitem" aria-current="step"><span class="wstep-mark" aria-hidden="true"></span><span class="wstep-name">Upload</span></span>
+      <span class="wstep-chip" data-step="map" role="listitem"><span class="wstep-mark" aria-hidden="true"></span><span class="wstep-name">Map</span></span>
+      <span class="wstep-chip" data-step="convert" role="listitem"><span class="wstep-mark" aria-hidden="true"></span><span class="wstep-name">Convert</span></span>
+    </div>
+  </header>
+  <!-- An example dataset's conversion (examples.js) shows its own header on the same
+       convert step: the way back to Example Datasets, the dataset's name, and its two
+       steps. The chips are outside .wizard-stepper, so setWizardStep leaves them alone. -->
+  <header class="app-header wiz-ex-header" id="wizard-ex-header" hidden>
+    <div class="bn-header-left">
+      <button type="button" id="wizard-ex-back" class="btn"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span><span>Example Datasets</span></button>
+      <h1 id="wizard-ex-title"></h1>
+    </div>
+    <div class="wiz-ex-steps" role="list" aria-label="Example dataset steps">
+      <span class="wstep-chip done" data-ex-step="download" role="listitem"><span class="wstep-mark" aria-hidden="true"></span><span class="wstep-name">Download</span></span>
+      <span class="wstep-chip active" data-ex-step="convert" role="listitem" aria-current="step"><span class="wstep-mark" aria-hidden="true"></span><span class="wstep-name">Convert</span></span>
+    </div>
+  </header>
+  <!-- The wizard's frame (wizardDesign.css): <main> is the scroller and
+       .wizard-surface a plain wrapper with no material of its own. Each step wraps
+       its content in .bn-page, with .bn-actionbar as the page's last child. -->
+  <main>
+   <div class="wizard-surface">
+    <div id="wstep-upload" class="wizard-step active" data-view="tray">
+      <!-- Step 1 (wizardStep1.css, wizardStep1.js). Three views on
+           #wstep-upload[data-view]: the tray, the sections of a multi-file load, the
+           report of a scanned folder. The tray has three faces, one per way in. The two
+           <details> are the Path and Folder faces: the switch opens them, and anything
+           that sets .open gets the same result (ATLAS_IMPORT.init listens to toggle). -->
+      <div class="bn-page">
+        <div class="bn-page-body bn-page-body--center bn1-stage">
+          <div class="bn1-comp">
+            <div class="bn-seg bn-seg--lg bn1-ways" role="radiogroup" aria-label="Way in">
+              <button type="button" class="bn-seg-opt" role="radio" aria-checked="true" data-way="upload">Browse</button>
+              <button type="button" class="bn-seg-opt" role="radio" aria-checked="false" data-way="path" tabindex="-1">Path</button>
+              <button type="button" class="bn-seg-opt" role="radio" aria-checked="false" data-way="folder" tabindex="-1">Folder</button>
+            </div>
+            <section class="bn-tile bn-tile--plate bn1-tray" id="drop-zone" data-way="upload" aria-label="Your file">
+              <div class="bn1-field" id="bn1-field" aria-hidden="true"></div>
+              <span class="bn-tile-end bn1-tray-help" id="bn1-tray-help"></span>
+              <button type="button" class="bn-btn bn1-resume" id="bn1-resume" hidden>
+                <span class="bn-mono" id="bn1-resume-name"></span>
+                <span class="bn-cap" id="bn1-resume-n"></span>
+                <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
+              </button>
+
+              <div class="bn1-face bn1-face--upload">
+                <span class="bn1-tray-word">Open .h5ad or .zarr</span>
+                <div class="bn1-choose-row">
+                  <button type="button" id="wizard-choose-files" class="bn-btn bn-btn--ink bn-btn--lg">
+                    <span class="material-symbols-outlined" aria-hidden="true">folder_open</span>
+                    <span class="bn1-choose-label">Choose files</span>
+                  </button>
+                  <button type="button" id="wizard-choose-store" class="bn-btn bn-btn--lg">
+                    <span class="material-symbols-outlined" aria-hidden="true">folder</span>
+                    <span class="bn1-choose-label">Choose a .zarr store</span>
+                  </button>
+                </div>
+                <button type="button" id="wizard-dialog-cancel" class="bn-btn bn-btn--ghost" hidden>Cancel</button>
+                <div class="bn1-msg-slot" data-for="upload"></div>
+              </div>
+
+              <details class="alt-path bn1-way" id="bn1-way-path">
+                <summary>Path</summary>
+                <div class="bn1-face bn1-face--path">
+                  <div class="bn1-pic"></div>
+                  <div class="bn1-path-row">
+                    <div class="bn1-path-box">
+                      <textarea id="server-paths" class="bn-textarea" rows="1" wrap="off" spellcheck="false" autocomplete="off" aria-label="Server paths" placeholder="/mnt/…/section.h5ad"></textarea>
+                      <span class="bn1-path-tag" id="bn1-path-tag"></span>
+                    </div>
+                    <button type="button" id="server-path-go" class="bn-btn bn-btn--ink bn-btn--lg" disabled>Open</button>
+                  </div>
+                  <div class="bn1-msg-slot" data-for="path"></div>
+                </div>
+              </details>
+
+              <details class="alt-path bn1-way" id="atlas-import-block">
+                <summary>Folder</summary>
+                <div class="bn1-face bn1-face--folder">
+                  <div class="bn1-addr">
+                    <input type="text" id="atlas-dir" class="bn-input bn-input--mono" spellcheck="false" autocomplete="off" aria-label="Folder path" placeholder="/mnt/…/spatial/colon">
+                    <nav class="bn1-crumbs" id="bn1-crumbs" aria-label="Folder"></nav>
+                  </div>
+                  <div class="bn1-folder-body">
+                    <div id="atlas-browse" class="bn1-dirs"></div>
+                    <div class="bn1-folder-side">
+                      <div class="bn1-pic"></div>
+                      <div class="bn1-folder-foot">
+                        <div class="bn-stat"><span class="bn-num" id="bn1-folder-n">0</span><span class="bn-unit" id="bn1-folder-unit">Sections</span></div>
+                        <button type="button" id="atlas-scan-go" class="bn-btn bn-btn--ink bn-btn--lg" disabled>Scan</button>
+                      </div>
+                    </div>
+                  </div>
+                  <div id="atlas-scan-status" class="status"></div>
+                  <div class="bn1-msg-slot" data-for="folder"></div>
+                </div>
+              </details>
+
+              <div class="bn1-reading" id="bn1-reading" role="status" aria-live="polite" hidden>
+                <span class="bn1-reading-name" id="bn1-reading-name"></span>
+                <span class="bn1-reading-line">
+                  <span class="bn-working" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+                  <span id="bn1-reading-phase">Reading</span>
+                  <span id="bn1-reading-time"></span>
+                </span>
+              </div>
+              <div class="bn1-arrive" id="bn1-arrive" hidden>
+                <span class="bn-mono" id="bn1-arrive-name"></span>
+                <span class="bn-cap" id="bn1-arrive-n"></span>
+              </div>
+              <!-- The record of what happened, read by tests and by wizardStep1.js, which
+                   shows it in plain words. A real percentage is never available here. -->
+              <div id="upload-status" class="status"></div>
+              <div id="upload-progress" class="progress" style="display:none"><div class="progress-bar"></div><span></span></div>
+            </section>
+          </div>
+        </div>
+
+        <!-- Several files: one tile per dataset (wizardStep1.js renderSections). -->
+        <div id="multi-section-block" style="display:none">
+          <div class="bn-page-body bn1-multi-body">
+            <div id="multi-section-table" class="bn1-groups"></div>
+          </div>
+          <div class="bn-actionbar">
+            <button type="button" id="bn1-multi-back" class="bn-btn bn-btn--ghost"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>Back</button>
+            <div class="bn-actionbar-mid">
+              <span class="bn-cap" id="bn1-multi-sum"></span>
+              <button type="button" class="pv-help" aria-label="About grouping sections into datasets" aria-expanded="false" aria-controls="pv-help-pop"
+                data-help="Each tile becomes one dataset: the same tissue is one dataset, with several sections; different tissues are separate datasets.&#10;Rename a tile to merge it with another of that name, or drag a section's picture onto another tile.">?</button>
+            </div>
+            <button type="button" id="multi-section-continue" class="bn-btn bn-btn--ink">Continue<span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button>
+          </div>
+        </div>
+
+        <!-- A scanned folder: atlasImport.js writes its report and action bar here. -->
+        <div id="atlas-scan-report"></div>
+      </div>
+    </div>
+
+    <div id="wstep-map" class="wizard-step">
+      <!-- The bench. Your file laid out as tiles, one per viewer tab, each a small
+           picture of what that tab will show. Every native control keeps its id and
+           stays the source of truth: each [data-wiz-field] sits in its tile
+           (display: contents), a tile's main select
+           lies invisibly over its value chip, and a tile's long list lives in a sheet
+           inside the same field. wizardStep2.js (WIZ_BENCH) only reads the controls,
+           draws the pictures and writes back through real events. -->
+      <div class="bn-page">
+        <div class="bn-page-body bn2-body" id="wiz-split" role="region" aria-label="Map fields to tabs">
+          <div class="bn2-strip">
+            <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">description</span>
+            <span class="bn2-strip-name" id="bn2-file-name"></span>
+            <span class="bn2-stat"><span class="bn2-stat-n" id="bn2-n-cells"></span> <span class="bn2-stat-u">cells</span></span>
+            <span class="bn2-stat"><span class="bn2-stat-n" id="bn2-n-genes"></span> <span class="bn2-stat-u">genes</span></span>
+            <span class="bn-tag" id="bn2-mode-tag"></span>
+            <span class="bn-tag" id="bn2-sections-tag" hidden></span>
+            <div class="wiz-store-bar" id="wiz-store-bar" hidden></div>
+            <span class="bn-tile-end">
+              <button type="button" class="bn-iconbtn" id="bn2-all-fields" title="All fields" aria-label="All fields" aria-haspopup="dialog"><span class="material-symbols-outlined" aria-hidden="true">tune</span></button>
+              <button type="button" class="bn-btn bn-btn--sm" id="bn2-open-file" aria-haspopup="dialog">Your file</button>
+            </span>
+          </div>
+          <div class="bn2-msgs" id="bn2-msgs"></div>
+
+          <div class="wiz-main bn2-main" id="wiz-main">
+            <div class="bn2-grid" id="bn2-grid">
+              <div class="bn2-left">
+
+                <section class="bn-tile bn-tile--plate bn2-space" data-tile="space" data-wiz-band="coordinates">
+                  <!-- Coordinates + Interpretation are ONE field with one "?" (the
+                       single map-coordinate-system registry entry). Interpretation
+                       is drawn as a segmented control; its native select lies under
+                       it and takes the keyboard. -->
+                  <div class="wiz-field wiz-field--group" data-wiz-field="map-coordinate-system">
+                    <div class="bn-tile-head">
+                      <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">my_location</span>
+                      <span class="bn-tile-label wiz-field-group-title">Space</span>
+                      <span class="bn-tile-end"><span class="bn-seg" id="bn2-mode-seg" role="presentation"></span></span>
+                    </div>
+                    <div class="bn-tile-body"><div class="bn-pic" id="bn2-space-pic"></div></div>
+                    <label class="bn-tile-foot bn2-sel"><span class="bn-sr">Coordinates</span><select id="map-spatial-key"></select><span class="bn-chip bn-chip--lg" aria-hidden="true"></span></label>
+                    <label class="bn2-mode"><span class="bn-sr">Interpretation</span><select id="map-spatial-mode"><option value="2d">2D spatial</option><option value="3d">3D spatial</option><option value="none">Non-spatial (use embedding)</option></select></label>
+                  </div>
+                  <div class="wiz-field bn2-units" data-wiz-field="map-spatial-units">
+                    <span class="bn2-scale" id="bn2-scale" aria-hidden="true"><i></i><span></span></span>
+                    <label><span class="bn-sr">Units</span><input type="text" id="map-spatial-units" class="input" placeholder="µm" spellcheck="false"></label>
+                    <!-- Pixel size: its popover is a small sheet (WIZ_BENCH places it above this
+                         button, with no scrim, so the scale bar stays in sight). -->
+                    <button type="button" class="bn-iconbtn bn2-px-open" id="bn2-px-open" aria-label="Pixel size" aria-haspopup="dialog" aria-expanded="false"><span class="material-symbols-outlined" aria-hidden="true">straighten</span><span class="bn2-px-val" id="bn2-px-val"></span></button>
+                    <div class="bn-sheet bn2-units-pop" id="bn2-units-pop" aria-label="Pixel size">
+                      <div class="wiz-field bn2-px" data-wiz-field="map-pixel-size">
+                        <label class="bn2-lab"><span>Pixel size (µm)</span><input type="number" id="map-pixel-size" class="input" min="0" step="any"></label>
+                        <div class="bn2-px-read" id="bn2-px-read"></div>
+                        <div id="map-pixel-size-status" class="status tx-status" role="status" aria-live="polite"></div>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="bn-tile bn2-card" data-tile="card" data-wiz-band="dataset">
+                  <!-- The Home specimen card, editable in place (wizardSpecimen.js).
+                       The internal dataset name stays hidden: schema.name reads it. -->
+                  <input type="hidden" id="map-name">
+                  <div class="bn2-card-plate bn-pic" id="bn2-card-pic" aria-hidden="true"><span class="bn2-card-mode" data-spec-val="mode"></span></div>
+                  <div class="bn2-card-text">
+                    <div class="bn-tile-head">
+                      <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">badge</span>
+                      <span class="bn-tile-label">Home card</span>
+                    </div>
+                    <div class="wiz-field bn2-card-title" data-wiz-field="map-title">
+                      <label><span class="bn-sr">Title</span><input type="text" id="map-title" class="input" placeholder="Title" spellcheck="false"></label>
+                    </div>
+                    <!-- Organism, Tissue and Modality are ONE field with one "?". -->
+                    <div class="wiz-field wiz-field--group bn2-card-meta" data-wiz-field="map-general-metadata">
+                      <label><span class="bn-sr">Organism</span><input type="text" id="map-organism" class="input" placeholder="Organism" spellcheck="false"></label>
+                      <label><span class="bn-sr">Tissue</span><input type="text" id="map-tissue" class="input" placeholder="Tissue" spellcheck="false"></label>
+                      <label><span class="bn-sr">Modality</span><input type="text" id="map-modality" class="input" placeholder="Modality" spellcheck="false"></label>
+                    </div>
+                  </div>
+                </section>
+              </div>
+
+              <div class="bn2-right">
+                <div class="bn2-upper">
+                  <section class="bn-tile bn2-types" data-tile="types" data-wiz-band="cells">
+                    <div class="wiz-field" data-wiz-field="map-celltype">
+                      <div class="bn-tile-head">
+                        <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">cell_tower</span>
+                        <span class="bn-tile-label">Cell types</span>
+                        <span class="bn-tile-end"></span>
+                      </div>
+                      <div class="bn-tile-body" data-face="types"></div>
+                      <label class="bn-tile-foot bn2-sel"><span class="bn-sr">Cell-type column</span><select id="map-celltype"><option value="">— none —</option></select><span class="bn-chip" aria-hidden="true"></span></label>
+                    </div>
+                  </section>
+
+                  <div class="bn2-col">
+                    <section class="bn-tile bn2-genes" data-tile="genes" data-wiz-band="genes">
+                      <!-- Whether gene expression is imported at all is Source's
+                           "— none —" option; buildSchema() sends genes.enabled. -->
+                      <div class="wiz-field" data-wiz-field="map-genes-source">
+                        <div class="bn-tile-head">
+                          <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">genetics</span>
+                          <span class="bn-tile-label">Genes</span>
+                          <span class="bn-tile-end"></span>
+                        </div>
+                        <div class="bn-tile-body" data-face="genes"></div>
+                        <label class="bn-tile-foot bn2-sel"><span class="bn-sr">Source</span><select id="map-genes-source"></select><span class="bn-chip" aria-hidden="true"></span></label>
+                      </div>
+                      <!-- What the matrix holds (backend/expression.py), read off the data for
+                           the person to confirm: every statistic then reads it on one scale,
+                           log1p(CP10K). The transforms below are for raw counts only. -->
+                      <div class="wiz-field bn2-subfield" data-wiz-field="map-genes-values">
+                        <label class="bn2-sel"><span class="bn-sr">Values</span><select id="map-genes-values"></select><span class="bn-chip" aria-hidden="true"></span></label>
+                      </div>
+                      <!-- The two transforms: log1p runs after CP10K, each works alone. -->
+                      <div class="wiz-field bn2-subfield bn2-transform" data-wiz-field="map-genes-transform">
+                        <label class="bn-tog"><input type="checkbox" id="map-genes-cp10k"><span>CP10K</span></label>
+                        <label class="bn-tog"><input type="checkbox" id="map-genes-log1p"><span>log1p</span></label>
+                        <span class="bn2-transform-f32" id="bn2-transform-f32" hidden>f32</span>
+                        <p id="map-genes-transform-note" class="status warn bn2-note" role="status" aria-live="polite" hidden></p>
+                      </div>
+                      <div class="wiz-field bn2-subfield" data-wiz-field="map-genes-dtype">
+                        <label class="bn2-sel"><span class="bn-sr">Value dtype</span><select id="map-genes-dtype"><option value="">auto-detect</option><option value="u16">u16 (counts)</option><option value="f32">f32 (normalized)</option></select><span class="bn-chip" aria-hidden="true"></span></label>
+                      </div>
+                    </section>
+
+                    <section class="bn-tile bn2-small" data-tile="obsm" data-wiz-band="coordinates">
+                      <div class="wiz-field wiz-field--list" data-wiz-field="obsm-matrix-list">
+                        <div class="bn-tile-head">
+                          <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">science</span>
+                          <span class="bn-tile-label" data-label></span>
+                          <span class="bn-tile-end"></span>
+                        </div>
+                        <div class="bn-tile-body" data-face="obsm"></div>
+                        <div class="bn-tile-foot"><span class="bn-chip" data-chip></span></div>
+                        <button type="button" class="bn2-open" aria-label="Open multi-dimensional matrices"></button>
+                        <div class="bn-sheet bn-sheet--focus bn2-sheet" aria-label="Multi-dimensional matrices">
+                          <div class="bn-sheet-head">
+                            <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">science</span>
+                            <span class="bn-sheet-title">Multi-dimensional</span>
+                            <span class="bn-tile-end"><button type="button" class="bn2-info" data-info-for="obsm-matrix-list" aria-label="About multi-dimensional matrices">?</button><button type="button" class="bn-iconbtn" data-bn2-close aria-label="Close"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span>
+                          </div>
+                          <div class="bn-sheet-body" id="obsm-matrix-list"></div>
+                        </div>
+                      </div>
+                    </section>
+                  </div>
+
+                  <div class="bn2-col">
+                    <section class="bn-tile bn2-embed" data-tile="embed" data-wiz-band="coordinates">
+                      <div class="wiz-field wiz-field--list" data-wiz-field="embedding-list">
+                        <div class="bn-tile-head">
+                          <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">scatter_plot</span>
+                          <span class="bn-tile-label" data-label></span>
+                          <span class="bn-tile-meta" data-meta></span>
+                          <span class="bn-tile-end"></span>
+                        </div>
+                        <div class="bn-tile-body"><div class="bn-pic" id="bn2-embed-pic"></div></div>
+                        <button type="button" class="bn2-open" aria-label="Open embeddings"></button>
+                        <div class="bn-sheet bn-sheet--focus bn2-sheet" aria-label="Embedding">
+                          <div class="bn-sheet-head">
+                            <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">scatter_plot</span>
+                            <span class="bn-sheet-title">Embedding</span>
+                            <span class="bn-tile-end"><button type="button" class="bn2-info" data-info-for="embedding-list" aria-label="About embeddings">?</button><button type="button" class="bn-iconbtn" data-bn2-close aria-label="Close"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span>
+                          </div>
+                          <div class="bn-sheet-body" id="embedding-list"></div>
+                        </div>
+                      </div>
+                    </section>
+
+                    <section class="bn-tile bn2-small" data-tile="niches" data-wiz-band="cells">
+                      <div class="wiz-field wiz-field--list" data-wiz-field="map-niches-list">
+                        <div class="bn-tile-head">
+                          <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">hub</span>
+                          <span class="bn-tile-label">Niches</span>
+                          <span class="bn-tile-meta" data-meta></span>
+                          <span class="bn-tile-end"></span>
+                        </div>
+                        <div class="bn-tile-body" data-face="niches"></div>
+                        <div class="bn-tile-foot"><span class="bn-chip" data-chip></span></div>
+                        <button type="button" class="bn2-open" aria-label="Open niches"></button>
+                        <div class="bn-sheet bn-sheet--focus bn2-sheet" aria-label="Niches">
+                          <div class="bn-sheet-head cb-block-head">
+                            <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">hub</span>
+                            <span class="bn-sheet-title">Niches</span>
+                            <span class="bn-tile-end"><button type="button" class="bn2-info" data-info-for="map-niches-list" aria-label="About niches">?</button><button type="button" class="bn-iconbtn" data-bn2-close aria-label="Close"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span>
+                          </div>
+                          <div class="cb-list bn-sheet-body" id="map-niches-list" data-empty="No niche-like columns detected."></div>
+                        </div>
+                      </div>
+                    </section>
+                  </div>
+                </div>
+
+                <div class="bn2-lower">
+                  <section class="bn-tile bn2-overlays" data-tile="overlays" data-wiz-band="cells">
+                    <div class="wiz-field wiz-field--list" data-wiz-field="map-cont-list">
+                      <div class="bn-tile-head">
+                        <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">linear_scale</span>
+                        <span class="bn-tile-label">Overlays</span>
+                        <span class="bn-tile-meta" data-meta></span>
+                        <span class="bn-tile-end"></span>
+                      </div>
+                      <div class="bn-tile-body" data-face="overlays"></div>
+                      <button type="button" class="bn2-open" aria-label="Open overlays"></button>
+                      <div class="bn-sheet bn-sheet--focus bn2-sheet" aria-label="Overlays">
+                        <div class="bn-sheet-head cb-block-head">
+                          <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">linear_scale</span>
+                          <span class="bn-sheet-title">Overlays</span>
+                          <span class="bn-tile-end"><button type="button" class="bn2-info" data-info-for="map-cont-list" aria-label="About overlays">?</button><button type="button" class="bn-iconbtn" data-bn2-close aria-label="Close"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span>
+                        </div>
+                        <div class="cb-list bn-sheet-body" id="map-cont-list" data-empty="No numeric obs columns."></div>
+                      </div>
+                    </div>
+                  </section>
+
+                  <section class="bn-tile bn2-extra" data-tile="section" data-wiz-band="cells">
+                    <div class="wiz-field" data-wiz-field="map-section">
+                      <div class="bn-tile-head">
+                        <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">view_agenda</span>
+                        <span class="bn-tile-label">Section</span>
+                        <span class="bn-tile-end"></span>
+                      </div>
+                      <div class="bn-tile-body" data-face="section"></div>
+                      <label class="bn-tile-foot bn2-sel"><span class="bn-sr">Section column</span><select id="map-section"><option value="">— none —</option></select><span class="bn-chip" aria-hidden="true"></span></label>
+                    </div>
+                  </section>
+
+                  <section class="bn-tile bn2-extra" data-tile="colors" data-wiz-band="cells">
+                    <div class="wiz-field" data-wiz-field="map-celltype-color">
+                      <div class="bn-tile-head">
+                        <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">palette</span>
+                        <span class="bn-tile-label">Colors</span>
+                        <span class="bn-tile-end"></span>
+                      </div>
+                      <div class="bn-tile-body" data-face="colors"></div>
+                      <label class="bn-tile-foot bn2-sel"><span class="bn-sr">Cell-type color column</span><select id="map-celltype-color"><option value="">— automatic palette —</option></select><span class="bn-chip" aria-hidden="true"></span></label>
+                    </div>
+                  </section>
+
+                  <section class="bn-tile bn2-extra" data-tile="cthier" data-wiz-band="cells">
+                    <!-- wizard.js fills the list and shows the server's nesting check
+                         (/api/validate_hierarchy) in the report. -->
+                    <div class="cb-block hier-block wiz-field wiz-field--list" data-wiz-field="map-ct-hier-list">
+                      <div class="bn-tile-head">
+                        <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">account_tree</span>
+                        <span class="bn-tile-label">Cell Type Hierarchy</span>
+                        <span class="bn-tile-end"></span>
+                      </div>
+                      <div class="bn-tile-body" data-face="cthier"></div>
+                      <button type="button" class="bn2-open" aria-label="Open Cell Type Hierarchy"></button>
+                      <div class="bn-sheet bn-sheet--focus bn2-sheet" aria-label="Cell Type Hierarchy">
+                        <div class="bn-sheet-head cb-block-head">
+                          <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">account_tree</span>
+                          <span class="bn-sheet-title">Cell Type Hierarchy</span>
+                          <span class="bn-tile-end"><button type="button" class="bn2-info" data-info-for="map-ct-hier-list" aria-label="About the Cell Type Hierarchy">?</button><button type="button" class="bn-iconbtn" data-bn2-close aria-label="Close"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span>
+                        </div>
+                        <div class="cb-list bn-sheet-body" id="map-ct-hier-list" data-empty="No other categorical columns."></div>
+                        <div id="map-ct-hier-report" class="hier-report bn-sheet-foot" role="status" aria-live="polite" hidden></div>
+                      </div>
+                    </div>
+                  </section>
+
+                  <section class="bn-tile bn2-extra" data-tile="nichehier" data-wiz-band="cells">
+                    <div class="cb-block hier-block wiz-field wiz-field--list" data-wiz-field="map-niche-hier-list">
+                      <div class="bn-tile-head">
+                        <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">account_tree</span>
+                        <span class="bn-tile-label">Niche levels</span>
+                        <span class="bn-tile-end"></span>
+                      </div>
+                      <div class="bn-tile-body" data-face="nichehier"></div>
+                      <button type="button" class="bn2-open" aria-label="Open Niche levels"></button>
+                      <div class="bn-sheet bn-sheet--focus bn2-sheet" aria-label="Niche levels">
+                        <div class="bn-sheet-head cb-block-head">
+                          <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">account_tree</span>
+                          <span class="bn-sheet-title">Niche levels</span>
+                          <span class="bn-tile-end"><button type="button" class="bn2-info" data-info-for="map-niche-hier-list" aria-label="About Niche levels">?</button><button type="button" class="bn-iconbtn" data-bn2-close aria-label="Close"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span>
+                        </div>
+                        <div class="cb-list bn-sheet-body" id="map-niche-hier-list" data-empty="No categorical columns."></div>
+                        <div id="map-niche-hier-report" class="hier-report bn-sheet-foot" role="status" aria-live="polite" hidden></div>
+                      </div>
+                    </div>
+                  </section>
+
+                  <section class="bn-tile bn2-extra" data-tile="cats" data-wiz-band="cells">
+                    <div class="cb-block wiz-field wiz-field--list" data-wiz-field="map-extra-cat-list">
+                      <div class="bn-tile-head">
+                        <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">category</span>
+                        <span class="bn-tile-label">Categories</span>
+                        <span class="bn-tile-meta" data-meta></span>
+                        <span class="bn-tile-end"></span>
+                      </div>
+                      <div class="bn-tile-body" data-face="cats"></div>
+                      <button type="button" class="bn2-open" aria-label="Open custom categories"></button>
+                      <div class="bn-sheet bn-sheet--focus bn2-sheet" aria-label="Categories">
+                        <div class="bn-sheet-head cb-block-head">
+                          <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">category</span>
+                          <span class="bn-sheet-title">Categories</span>
+                          <span class="bn-tile-end"><button type="button" class="bn2-info" data-info-for="map-extra-cat-list" aria-label="About custom categories">?</button><button type="button" class="bn-iconbtn" data-bn2-close aria-label="Close"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span>
+                        </div>
+                        <div class="cb-list bn-sheet-body" id="map-extra-cat-list" data-empty="No categorical-like columns."></div>
+                      </div>
+                    </div>
+                  </section>
+
+                  <section class="bn-tile bn2-extra" data-tile="modalities" data-wiz-band="genes">
+                    <!-- wizard.js fills the list from introspect()'s modality_candidates
+                         and un-hides the field only when there are two or more. -->
+                    <div id="modalities-fieldset" class="wiz-field wiz-field--list" data-wiz-field="modalities-list" hidden>
+                      <div class="bn-tile-head">
+                        <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">layers</span>
+                        <span class="bn-tile-label">Multi-omics</span>
+                        <span class="bn-tile-meta" data-meta></span>
+                        <span class="bn-tile-end"></span>
+                      </div>
+                      <div class="bn-tile-body" data-face="modalities"></div>
+                      <button type="button" class="bn2-open" aria-label="Open multi-omics modalities"></button>
+                      <div class="bn-sheet bn-sheet--focus bn2-sheet" aria-label="Multi-omics">
+                        <div class="bn-sheet-head">
+                          <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">layers</span>
+                          <span class="bn-sheet-title">Multi-omics</span>
+                          <span class="bn-tile-end"><button type="button" class="bn2-info" data-info-for="modalities-list" aria-label="About multi-omics modalities">?</button><button type="button" class="bn-iconbtn" data-bn2-close aria-label="Close"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span>
+                        </div>
+                        <div class="bn-sheet-body">
+                          <div id="modalities-list" class="mod-list" role="group" aria-label="Modality candidates"></div>
+                          <p id="modalities-note" class="muted mod-note" role="status" aria-live="polite" hidden></p>
+                          <p id="modalities-names-note" class="muted mod-note" role="status" aria-live="polite" hidden></p>
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+
+                  <section class="bn-tile bn2-extra" data-tile="images" data-wiz-band="dataset">
+                    <div class="wiz-field wiz-field--list" data-wiz-field="images-list">
+                      <div class="bn-tile-head">
+                        <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">image</span>
+                        <span class="bn-tile-label">Images</span>
+                        <span class="bn-tile-meta" data-meta></span>
+                        <span class="bn-tile-end"></span>
+                      </div>
+                      <div class="bn-tile-body" data-face="images"></div>
+                      <button type="button" class="bn2-open" aria-label="Open tissue images"></button>
+                      <div class="bn-sheet bn-sheet--focus bn2-sheet" aria-label="Images">
+                        <div class="bn-sheet-head">
+                          <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">image</span>
+                          <span class="bn-sheet-title">Images</span>
+                          <span class="bn-tile-meta" id="images-summary"></span>
+                          <span class="bn-tile-end"><button type="button" class="bn2-info" data-info-for="images-list" aria-label="About tissue images">?</button><button type="button" class="bn-iconbtn" data-bn2-close aria-label="Close"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span>
+                        </div>
+                        <div class="bn-sheet-body">
+                          <p id="images-mode-note" class="status warn bn2-note" role="status" aria-live="polite" hidden></p>
+                          <p id="images-sections-warn" class="status warn bn2-note" role="status" aria-live="polite" hidden></p>
+                          <div id="images-list"></div>
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+
+                  <!-- One field, three sources, each shown when it applies: polygons in the file,
+                       boundaries in the file, a label mask by path. A tile when the file has any
+                       or a mask is attached, otherwise the tray's one chip. Each source keeps its
+                       own field and its own "?" inside the sheet. -->
+                  <section class="bn-tile bn2-extra" data-tile="bounds" data-wiz-band="files">
+                    <div class="wiz-field wiz-field--list" data-wiz-field="cell-boundaries">
+                      <div class="bn-tile-head">
+                        <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">hexagon</span>
+                        <span class="bn-tile-label">Cell Boundaries</span>
+                        <span class="bn-tile-meta" data-meta></span>
+                        <span class="bn-tile-end"></span>
+                      </div>
+                      <div class="bn-tile-body" data-face="bounds"></div>
+                      <button type="button" class="bn2-open" aria-label="Open Cell Boundaries"></button>
+                      <div class="bn-sheet bn-sheet--focus bn2-sheet" aria-label="Cell Boundaries">
+                        <div class="bn-sheet-head">
+                          <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">hexagon</span>
+                          <span class="bn-sheet-title">Cell Boundaries</span>
+                          <span class="bn-tile-end"><button type="button" class="bn2-info" data-info-for="cell-boundaries" aria-label="About Cell Boundaries">?</button><button type="button" class="bn-iconbtn" data-bn2-close aria-label="Close"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span>
+                        </div>
+                        <div class="bn-sheet-body bn2-sources">
+                          <div class="wiz-field bn2-source" data-wiz-field="polygons-list">
+                            <div class="bn2-source-head"><span class="bn2-source-title">Polygons in your file</span><span class="bn-tile-meta" id="polygons-summary"></span></div>
+                            <p id="polygons-mode-note" class="status warn bn2-note" role="status" aria-live="polite" hidden></p>
+                            <div id="polygons-list"></div>
+                          </div>
+                          <div class="wiz-field bn2-source" data-wiz-field="boundaries-list">
+                            <div class="bn2-source-head"><span class="bn2-source-title">Boundaries in your file</span><span class="bn-tile-meta" id="boundaries-summary"></span></div>
+                            <p id="boundaries-mode-note" class="status warn bn2-note" role="status" aria-live="polite" hidden></p>
+                            <p id="boundaries-size-warn" class="status warn bn2-note" role="status" aria-live="polite" hidden></p>
+                            <div id="boundaries-list"></div>
+                          </div>
+                          <div id="polygon-files-fieldset" class="wiz-field bn2-source" data-wiz-field="polygon-files">
+                            <div class="bn2-source-head"><span class="bn2-source-title">Label mask</span></div>
+                            <div class="tx-source">
+                              <input type="text" id="polyf-path" class="input" placeholder="/mnt/…/cell_masks.ome.tif" aria-label="Server path of a label mask" spellcheck="false">
+                              <button type="button" id="polyf-inspect" class="btn">Inspect</button>
+                            </div>
+                            <p id="polyf-blocked" class="tx-blocked bn2-note" role="note" hidden></p>
+                            <div id="polyf-status" class="status tx-status" role="status" aria-live="polite"></div>
+                            <datalist id="polyf-kinds"><option value="cell"></option><option value="nucleus"></option></datalist>
+                            <div id="polyf-list"></div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+
+                  <!-- A server path, Inspect, a pre-filled mapping, Remove. Each can be
+                       attached several times; wizardFiles.js fills the list. -->
+                  <section class="bn-tile bn2-extra" data-tile="imgfiles" data-wiz-band="files">
+                    <div id="image-files-fieldset" class="wiz-field wiz-field--list" data-wiz-field="image-files">
+                      <div class="bn-tile-head">
+                        <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">image</span>
+                        <span class="bn-tile-label">Image files</span>
+                        <span class="bn-tile-meta" data-meta></span>
+                        <span class="bn-tile-end"></span>
+                      </div>
+                      <div class="bn-tile-body" data-face="imgfiles"></div>
+                      <button type="button" class="bn2-open" aria-label="Open image files"></button>
+                      <div class="bn-sheet bn-sheet--focus bn2-sheet" aria-label="Image files">
+                        <div class="bn-sheet-head">
+                          <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">image</span>
+                          <span class="bn-sheet-title">Image files</span>
+                          <span class="bn-tile-end"><button type="button" class="bn2-info" data-info-for="image-files" aria-label="About image files">?</button><button type="button" class="bn-iconbtn" data-bn2-close aria-label="Close"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span>
+                        </div>
+                        <div class="bn-sheet-body">
+                          <div class="tx-source">
+                            <input type="text" id="imgf-path" class="input" placeholder="/mnt/…/morphology.ome.tif" aria-label="Server path of an image file" spellcheck="false">
+                            <button type="button" id="imgf-inspect" class="btn">Inspect</button>
+                          </div>
+                          <p id="imgf-blocked" class="tx-blocked bn2-note" role="note" hidden></p>
+                          <div id="imgf-status" class="status tx-status" role="status" aria-live="polite"></div>
+                          <div id="imgf-list"></div>
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+
+                  <section class="bn-tile bn2-extra" data-tile="transcripts" data-wiz-band="transcripts">
+                    <!-- Optional molecule table, built into the TXB1 pyramid the Transcripts
+                         tab streams. Choose… asks the file dialog for one table. -->
+                    <div id="transcripts-fieldset" class="wiz-field wiz-field--list" data-wiz-field="transcripts">
+                      <div class="bn-tile-head">
+                        <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">grain</span>
+                        <span class="bn-tile-label">Transcripts</span>
+                        <span class="bn-tile-meta" data-meta></span>
+                        <span class="bn-tile-end"></span>
+                      </div>
+                      <div class="bn-tile-body" data-face="transcripts"></div>
+                      <button type="button" class="bn2-open" aria-label="Open transcripts"></button>
+                      <div class="bn-sheet bn-sheet--focus bn2-sheet" aria-label="Transcripts">
+                        <div class="bn-sheet-head">
+                          <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">grain</span>
+                          <span class="bn-sheet-title">Transcripts</span>
+                          <span class="bn-tile-end"><button type="button" class="bn2-info" data-info-for="transcripts" aria-label="About transcripts">?</button><button type="button" class="bn-iconbtn" data-bn2-close aria-label="Close"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span>
+                        </div>
+                        <div class="bn-sheet-body">
+                          <div class="tx-source">
+                            <input type="text" id="tx-path" class="input" placeholder="/mnt/…/transcripts.parquet" aria-label="Server path of the transcripts table" spellcheck="false">
+                            <button type="button" id="tx-inspect" class="btn">Inspect</button>
+                            <button type="button" id="tx-choose" class="btn">
+                              <span class="material-symbols-outlined" aria-hidden="true">folder_open</span>
+                              <span>Choose…</span>
+                            </button>
+                            <button type="button" id="tx-dialog-cancel" class="btn" hidden>Cancel</button>
+                          </div>
+                          <p id="tx-blocked" class="tx-blocked bn2-note" role="note" hidden></p>
+                          <div id="tx-status" class="status tx-status" role="status" aria-live="polite"></div>
+                          <div id="tx-mapping" class="tx-mapping" hidden>
+                            <p id="tx-summary" class="tx-summary"></p>
+                            <div class="tx-cols">
+                              <label>x column <select id="tx-col-x" class="input"></select></label>
+                              <label>y column <select id="tx-col-y" class="input"></select></label>
+                              <label>Gene column <select id="tx-col-gene" class="input"></select></label>
+                              <label>Quality (QV) column <select id="tx-col-qv" class="input"></select></label>
+                              <label>Cell id column <select id="tx-col-cell_id" class="input"></select></label>
+                              <label>Scale <input type="number" id="tx-scale" class="input" min="0" step="any" value="1"></label>
+                            </div>
+                            <div id="tx-hints" class="tx-hints"></div>
+                          </div>
+                          <!-- Outside #tx-mapping: Remove also cancels an Inspect in flight. -->
+                          <div id="tx-actions" class="tx-actions" hidden>
+                            <button type="button" id="tx-remove" class="btn btn-mini">Remove transcripts</button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+                </div>
+              </div>
+            </div>
+
+            <!-- Fields that are not on the bench: small chips, filled by WIZ_BENCH. -->
+            <div class="bn-tray" id="bn2-tray"></div>
+
+            <!-- Everything the file holds (WIZ_OVERVIEW), and every field PointillViz knows
+                 (WIZ_FIELD_MENU): one drawer, one band per AnnData container. A click on
+                 an entry opens its data preview in the second pane (wizardAdataPreview.js). -->
+            <div class="bn-sheet bn2-file" id="bn2-file" aria-label="Your file">
+              <div class="bn-sheet-head">
+                <div class="bn-seg" id="bn2-file-seg" role="radiogroup" aria-label="View">
+                  <button type="button" class="bn-seg-opt" role="radio" aria-checked="true" data-view="file">Your file</button>
+                  <button type="button" class="bn-seg-opt" role="radio" aria-checked="false" data-view="fields">PointillViz fields</button>
+                </div>
+                <span class="bn-tile-end"><span id="bn2-file-help"></span><button type="button" class="bn-iconbtn" data-bn2-close aria-label="Close"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span>
+              </div>
+              <div class="bn2-file-panes">
+                <div class="bn-sheet-body bn2-file-list">
+                  <section class="wiz-band" data-wiz-band="coordinates">
+                    <div class="wiz-band-file" data-ov-band="coordinates"><div class="wiz-cell-cap">obsm</div></div>
+                    <div class="wiz-band-fields" data-fields-band="coordinates"><div class="wiz-cell-cap">Coordinates and views</div></div>
+                  </section>
+                  <section class="wiz-band" data-wiz-band="genes">
+                    <div class="wiz-band-file" data-ov-band="genes"><div class="wiz-cell-cap">X and layers</div></div>
+                    <div class="wiz-band-fields" data-fields-band="genes"><div class="wiz-cell-cap">Expression and features</div></div>
+                  </section>
+                  <section class="wiz-band" data-wiz-band="cells">
+                    <div class="wiz-band-file" data-ov-band="cells"><div class="wiz-cell-cap">obs</div></div>
+                    <div class="wiz-band-fields" data-fields-band="cells"><div class="wiz-cell-cap">Cell annotations</div></div>
+                  </section>
+                  <section class="wiz-band" data-wiz-band="dataset">
+                    <div class="wiz-band-file" data-ov-band="dataset"><div class="wiz-cell-cap">uns</div></div>
+                    <div class="wiz-band-fields" data-fields-band="dataset"><div class="wiz-cell-cap">Dataset information</div></div>
+                  </section>
+                  <section class="wiz-band" data-wiz-band="files">
+                    <div class="wiz-band-fields" data-fields-band="files"><div class="wiz-cell-cap">Images and boundaries</div></div>
+                  </section>
+                  <section class="wiz-band" data-wiz-band="transcripts">
+                    <div class="wiz-band-fields" data-fields-band="transcripts"><div class="wiz-cell-cap">Transcripts</div></div>
+                  </section>
+                  <section class="wiz-band wiz-band--other" data-wiz-band="other">
+                    <div class="wiz-band-file" data-ov-band="other"><div class="wiz-cell-cap">Not used</div></div>
+                    <div class="wiz-band-fields" data-fields-band="other"></div>
+                  </section>
+                </div>
+                <!-- Bounded reads only (POST /api/wizard/adata_preview); rendering shared with
+                     Sample Quality Control → AnnData Contents (adataPreviewRender.js). -->
+                <aside class="wiz-adprev" id="wiz-adprev" aria-labelledby="wiz-adprev-path" hidden>
+                  <section class="wiz-adprev-card">
+                    <header class="wiz-adprev-head">
+                      <div class="wiz-adprev-heading">
+                        <span class="wiz-adprev-kicker">AnnData preview</span>
+                        <code class="wiz-adprev-path" id="wiz-adprev-path"></code>
+                        <span class="wiz-adprev-file" id="wiz-adprev-file"></span>
+                      </div>
+                      <button type="button" class="bn-iconbtn wiz-adprev-close" id="wiz-adprev-close" aria-label="Close the AnnData preview">
+                        <span class="material-symbols-outlined" aria-hidden="true">close</span>
+                      </button>
+                    </header>
+                    <div class="wiz-adprev-body adm-preview" id="wiz-adprev-body" aria-live="polite"></div>
+                  </section>
+                </aside>
+              </div>
+            </div>
+
+            <!-- The server's verdict on colour columns; it speaks only when something is wrong. -->
+            <div class="bn-sheet bn-sheet--focus bn2-sheet" id="bn2-colors" aria-label="Colors">
+              <div class="bn-sheet-head">
+                <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">palette</span>
+                <span class="bn-sheet-title">Colors</span>
+                <span class="bn-tile-end"><button type="button" class="bn-iconbtn" data-bn2-close aria-label="Close"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span>
+              </div>
+              <div class="bn-sheet-body"><div id="map-color-report" class="color-report" hidden></div></div>
+            </div>
+          </div>
+        </div>
+        <div class="bn-actionbar">
+          <button id="map-back" class="bn-btn bn-btn--ghost"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>Back</button>
+          <div class="bn-actionbar-mid" id="bn2-summary"></div>
+          <button id="map-go" class="bn-btn bn-btn--go">Convert</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- The signal: pictures of the user's own file, wires through the tabs, their tissue
+         at the end of the path. wizardStep3.js draws the columns on the way in. #convert-log
+         holds the text log, behind Log. #convert-open's label and handler come from
+         WIZARD.runConvert. -->
+    <div id="wstep-convert" class="wizard-step">
+      <h2 id="pb3-title" class="bn-sr" tabindex="-1">Converting…</h2>
+      <p id="pb3-live" class="bn-sr" role="status" aria-live="polite"></p>
+      <div class="bn-page">
+        <div class="pb3-stage" id="pb3-stage">
+          <div class="pb3-head">
+            <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">description</span>
+            <span class="pb3-head-name" id="pb3-head-name"></span>
+          </div>
+          <div class="pb3-file" id="pb3-file"></div>
+          <div class="pb3-tabs" id="pb3-tabs"></div>
+          <div class="pb3-end" id="pb3-end">
+            <div class="pb3-disc" id="pb3-disc" aria-hidden="true" data-wire-row>
+              <span class="pb3-disc-dots" id="pb3-disc-dots"></span>
+              <span class="pb-port pb3-disc-port" id="pb3-disc-port"></span>
+            </div>
+            <div class="pb3-below">
+              <div class="pb3-fail" id="pb3-fail" hidden>
+                <h3 class="pb3-fail-title">Not converted</h3>
+                <div class="bn-msg bn-msg--err pb3-fail-box">
+                  <span class="material-symbols-outlined" aria-hidden="true">error</span>
+                  <span class="bn-msg-text pb3-fail-msg" id="pb3-fail-msg"></span>
+                </div>
+                <pre class="pb3-fail-trace" id="pb3-fail-trace" hidden></pre>
+                <div class="pb3-fail-actions" id="pb3-fail-actions">
+                  <button type="button" class="bn-btn bn-btn--ink bn-btn--lg" id="pb3-back"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>Back to mapping</button>
+                  <button type="button" class="bn-btn bn-btn--ghost bn-btn--sm pb3-trace" id="pb3-trace" aria-expanded="false" aria-controls="pb3-fail-trace" hidden>Trace</button>
+                </div>
+              </div>
+              <div class="pb3-slot" id="pb3-slot">
+                <span class="pb3-clock bn-num" id="pb3-clock" role="timer" aria-label="Elapsed time">0:00</span>
+                <button id="convert-open" class="bn-btn bn-btn--go bn-btn--xl" style="display:none">Choose view →</button>
+              </div>
+              <div class="pb3-segs" id="pb3-segs" aria-hidden="true" hidden></div>
+              <!-- A conversion that reports its own progress (an example dataset's job):
+                   its fraction and its last message. Hidden for the wizard's /api/convert,
+                   which reports none. -->
+              <div class="pb3-progress" id="pb3-progress" hidden>
+                <span class="pb3-progress-bar" aria-hidden="true"><i id="pb3-progress-fill"></i></span>
+                <span class="pb3-progress-text" id="pb3-progress-text"></span>
+              </div>
+              <div class="pb3-cap" id="pb3-cap">
+                <button type="button" class="bn-iconbtn pb3-back-mini" id="pb3-back-mini" aria-label="Back to mapping" title="Back to mapping" hidden><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></button>
+                <span class="pb3-count" id="pb3-count" hidden></span>
+                <span class="pb3-time" id="pb3-time" hidden></span>
+                <span class="pb3-general" id="pb3-general" hidden></span>
+                <button type="button" class="bn-btn bn-btn--ghost bn-btn--sm pb3-log-toggle" id="pb3-log-toggle" aria-expanded="false" aria-controls="pb3-log">Log</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <aside id="pb3-log" class="bn-sheet pb3-log" aria-label="Log">
+        <div class="bn-sheet-head">
+          <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">terminal</span>
+          <span class="bn-sheet-title">Log</span>
+          <span class="bn-tile-end"><button type="button" id="pb3-log-close" class="bn-iconbtn" aria-label="Close log"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span>
+        </div>
+        <div class="bn-sheet-body"><pre id="convert-log" class="convert-log"></pre></div>
+      </aside>
+    </div>
+   </div>
+  </main>
+</section>
+
+<!-- ====================== VIEWER ====================== -->
+<section id="view-viewer" class="view">
+  <header class="app-header viewer-header">
+    <button id="viewer-back" class="btn"><span class="material-symbols-outlined">arrow_back</span><span>Home</span></button>
+    <span class="pv-logo viewer-pv-logo" aria-hidden="true">PointillViz</span>
+    <div class="viewer-title">
+      <span id="viewer-name">—</span>
+      <span class="dim" id="viewer-stats"></span>
+    </div>
+    <!-- Generalized cross-tab categorical focus chip (Cell Types, Niches, or
+         any user-added Cats field — see VIEWER.categoricalFocus /
+         _updateCategoricalFocusChip). JS writes the full "<field>: <category>"
+         text into .ctf-name (e.g. "Cell Types: T cell", "Niches: Niche 3")
+         so no single field is hardcoded here. -->
+    <div id="celltype-focus-chip" class="current-pill" style="display:none" role="status">
+      <span class="ctf-swatch" aria-hidden="true"></span>
+      <b class="ctf-name"></b>
+      <button type="button" class="clear ctf-clear" aria-label="Clear categorical focus">&times; Clear focus</button>
+    </div>
+    <div class="header-right">
+      <!-- Transcripts on/off (frontend/js/transcripts.js). Disabled unless the
+           open dataset has meta.transcripts, like Image and Boundaries; pressed
+           while the molecules are drawn. The aria-label keeps the name when the
+           label collapses. Each of the three layer buttons carries a "+" joined
+           to it (.lat-split): it adds that layer to the open dataset
+           (frontend/js/layerAttach.js), and the "?" after it says why it is
+           disabled where a dataset cannot take layers. -->
+      <div class="lat-split" data-layer="transcripts">
+        <button id="btn-transcripts" class="btn" title="No transcripts in this dataset" aria-label="Transcripts" aria-pressed="false" disabled><span class="material-symbols-outlined" aria-hidden="true">grain</span><span>Transcripts</span></button>
+        <button id="btn-transcripts-add" type="button" class="btn lat-add" data-layer="transcripts" title="Add transcripts" aria-label="Add transcripts" aria-haspopup="dialog" disabled><span class="material-symbols-outlined" aria-hidden="true">add</span></button>
+        <button type="button" class="pv-help lat-why" data-layer="transcripts" data-help="" aria-label="About adding transcripts" aria-expanded="false" aria-controls="pv-help-pop" hidden>?</button>
+      </div>
+      <div class="lasso-tool-wrap">
+        <button id="btn-polygon" class="btn" title="Lasso selection" aria-haspopup="menu" aria-expanded="false"><span class="material-symbols-outlined">polyline</span><span>Lasso</span></button>
+        <div id="lasso-shape-menu" class="glass-panel" role="menu" aria-label="Selection shape" style="display:none">
+          <!-- FIRST LEVEL, 3D spatial datasets only. Two genuinely different
+               kinds of selection: a shape drawn on the projected view, or a
+               real volume in the data. Hidden entirely in 2D and the UMAP,
+               where only the projection tools exist and the menu stays flat
+               (POLYGON._renderShapeMenu). They carry .lasso-shape-opt so they
+               inherit the menu's size, colours, hover and focus styling; the
+               modifier class is what the behaviour keys on. -->
+          <button type="button" class="lasso-shape-opt lasso-cat-opt" data-cat="projection" role="menuitem" aria-haspopup="true" hidden>
+            <span class="material-symbols-outlined" aria-hidden="true">highlight_alt</span>
+            <span>Projection</span>
+            <span class="material-symbols-outlined lasso-cat-more" aria-hidden="true">chevron_right</span>
+          </button>
+          <button type="button" class="lasso-shape-opt lasso-cat-opt" data-cat="object" role="menuitem" aria-haspopup="true" hidden>
+            <span class="material-symbols-outlined" aria-hidden="true">deployed_code</span>
+            <span>3D Object</span>
+            <span class="material-symbols-outlined lasso-cat-more" aria-hidden="true">chevron_right</span>
+          </button>
+          <!-- Back to the first level. Shown only inside a sub-level, and only
+               in 3D — in 2D there is no level to go back to. -->
+          <button type="button" class="lasso-shape-opt lasso-back" role="menuitem" hidden>
+            <span class="material-symbols-outlined" aria-hidden="true">chevron_left</span>
+            <span>Back</span>
+          </button>
+          <button type="button" class="lasso-shape-opt" data-shape="freehand" role="menuitemradio" aria-checked="true">
+            <span class="material-symbols-outlined" aria-hidden="true">polyline</span>
+            <span>Freehand Selection</span>
+            <span class="material-symbols-outlined lasso-check" aria-hidden="true">check</span>
+          </button>
+          <button type="button" class="lasso-shape-opt" data-shape="rectangle" role="menuitemradio" aria-checked="false">
+            <span class="material-symbols-outlined" aria-hidden="true">crop_free</span>
+            <span>Rectangular Selection</span>
+            <span class="material-symbols-outlined lasso-check" aria-hidden="true">check</span>
+          </button>
+          <button type="button" class="lasso-shape-opt" data-shape="circle" role="menuitemradio" aria-checked="false">
+            <span class="material-symbols-outlined" aria-hidden="true">radio_button_unchecked</span>
+            <span>Circular Selection</span>
+            <span class="material-symbols-outlined lasso-check" aria-hidden="true">check</span>
+          </button>
+          <!-- A true 3D volume rather than a screen-space outline. Hidden
+               unless the dataset is genuinely 3D spatial (POLYGON.setShapeMode
+               / _syncShapeMenuAvailability), so 2D and the UMAP keep exactly
+               their three options. -->
+          <button type="button" class="lasso-shape-opt lasso-shape-volume" data-shape="volume" role="menuitemradio" aria-checked="false" hidden>
+            <span class="material-symbols-outlined" aria-hidden="true">deployed_code</span>
+            <span>3D Volume</span>
+            <span class="material-symbols-outlined lasso-check" aria-hidden="true">check</span>
+          </button>
+        </div>
+      </div>
+      <button id="btn-layout" class="btn" title="Section layout" style="display:none"><span class="material-symbols-outlined">grid_view</span><span>Layout</span></button>
+      <button id="btn-gradient" class="btn" title="Distance gradient analysis (G)"><span class="material-symbols-outlined">linear_scale</span><span>Gradient</span></button>
+      <!-- Under the lens (frontend/js/lens.js): a live readout of what the
+           canvas shows. A toggle, not a pointer tool — pan and zoom keep
+           working while it is on. Pressed = .btn-primary + aria-pressed. -->
+      <button id="btn-lens" class="btn" title="Live readout of cells in view (L)" aria-label="Lens" aria-pressed="false"><span class="material-symbols-outlined" aria-hidden="true">center_focus_weak</span><span>Lens</span></button>
+      <!-- Gating (frontend/js/gating.js): gate cells on two channels, live on
+           the tissue. Starts disabled like #btn-data-export; enabled by
+           GATING.syncAvailability() once a dataset with two gateable channels
+           is open, .btn-primary while the panel is up. -->
+      <button id="btn-gating" class="btn" title="Gate cells on two channels" aria-label="Gating" aria-expanded="false" disabled><span class="material-symbols-outlined">filter_alt</span><span>Gating</span></button>
+      <button id="btn-polygons" class="btn" title="No cell boundaries in this dataset" disabled><span class="material-symbols-outlined">hexagon</span><span>Boundaries</span></button>
+      <!-- Image pyramid + tiled segmentation boundaries. Each button opens a
+           small anchored dropdown whose options are built per dataset from
+           meta — same mechanics and styling as #lasso-shape-menu. -->
+      <div class="pv-menu-wrap lat-split" data-layer="image">
+        <button id="btn-image" class="btn" title="No image pyramid available for this dataset" aria-pressed="false" aria-haspopup="menu" aria-expanded="false" disabled><span class="material-symbols-outlined" aria-hidden="true">image</span><span>Image</span></button>
+        <button id="btn-image-add" type="button" class="btn lat-add" data-layer="image" title="Add an image" aria-label="Add an image" aria-haspopup="dialog" disabled><span class="material-symbols-outlined" aria-hidden="true">add</span></button>
+        <button type="button" class="pv-help lat-why" data-layer="image" data-help="" aria-label="About adding an image" aria-expanded="false" aria-controls="pv-help-pop" hidden>?</button>
+        <div id="image-layer-menu" class="glass-panel pv-menu" role="menu" aria-label="Background image" style="display:none"></div>
+      </div>
+      <div class="pv-menu-wrap lat-split" data-layer="boundaries">
+        <button id="btn-boundaries" class="btn" title="No cell boundaries in this dataset" aria-pressed="false" aria-haspopup="menu" aria-expanded="false" disabled><span class="material-symbols-outlined" aria-hidden="true">shape_line</span><span>Boundaries</span></button>
+        <button id="btn-boundaries-add" type="button" class="btn lat-add" data-layer="boundaries" title="Add cell boundaries" aria-label="Add cell boundaries" aria-haspopup="dialog" disabled><span class="material-symbols-outlined" aria-hidden="true">add</span></button>
+        <button type="button" class="pv-help lat-why" data-layer="boundaries" data-help="" aria-label="About adding cell boundaries" aria-expanded="false" aria-controls="pv-help-pop" hidden>?</button>
+        <div id="boundaries-kind-menu" class="glass-panel pv-menu" role="menu" aria-label="Cell boundaries" style="display:none"></div>
+      </div>
+      <button id="btn-fit" class="btn" title="Fit (F)" aria-label="Fit specimen to view"><span class="material-symbols-outlined">fit_screen</span></button>
+      <!-- Capture and export (frontend/js/captures.js, screenshot.js). One
+           button, two modes, offered the way #btn-image and #btn-polygon offer
+           theirs: an anchored menu. "Capture view" keeps the view on screen in
+           memory (C); "Export…" opens the views kept so far, where one is
+           saved as a screenshot or several are set out as the panels of a
+           figure (S). .cap-count is how many views are kept. -->
+      <div class="pv-menu-wrap">
+        <button id="btn-screenshot" class="btn" title="Capture views and export them" aria-label="Capture and export" aria-haspopup="menu" aria-expanded="false"><span class="material-symbols-outlined">photo_camera</span><span class="cap-count" hidden></span></button>
+        <div id="capture-menu" class="glass-panel pv-menu" role="menu" aria-label="Capture and export" style="display:none">
+          <button type="button" class="pv-menu-opt" data-act="capture" role="menuitem">
+            <span class="material-symbols-outlined" aria-hidden="true">add_a_photo</span>
+            <span>Capture view</span>
+            <kbd class="pv-menu-kbd" aria-hidden="true">C</kbd>
+          </button>
+          <button type="button" class="pv-menu-opt" data-act="open-export" role="menuitem">
+            <span class="material-symbols-outlined" aria-hidden="true">folder_open</span>
+            <span>Open export</span>
+            <kbd class="pv-menu-kbd" aria-hidden="true">S</kbd>
+          </button>
+          <button type="button" class="pv-menu-opt" data-act="export" role="menuitem">
+            <span class="material-symbols-outlined" aria-hidden="true">photo_library</span>
+            <span>Figure from kept views…</span>
+            <span class="pv-menu-note"></span>
+          </button>
+        </div>
+      </div>
+      <!-- Export (frontend/js/dataexport.js, exportSheet.js). The folder
+           button, icon-only like Fit and the camera: how many items the
+           ACTIVE export folder holds (.pv-export-count) and, in its tooltip,
+           the folder's name; the icon filled while it holds something.
+           It arms no tool and changes no paint; it only opens the Export
+           sheet, where views, selections and results collected with "+" are
+           written as one file. Starts disabled like #btn-polygons —
+           DATA_EXPORT.syncAvailability() enables it once a dataset is open,
+           and .btn-primary marks it while the sheet is up. -->
+      <button id="btn-data-export" class="btn" title="Export views, selections and results" aria-label="Export" aria-expanded="false" disabled><span class="material-symbols-outlined">folder</span><span class="pv-export-count" hidden></span></button>
+      <button id="btn-rotate" class="btn" title="Rotate view 90° · Shift-click to rotate left" aria-label="Rotate view 90° clockwise. Shift-click to rotate counter-clockwise." style="display:none"><span class="material-symbols-outlined">rotate_right</span></button>
+      <button id="btn-viewer-theme" class="btn" title="Theme (T)" aria-label="Toggle light / dark theme"><span class="material-symbols-outlined" id="viewer-theme-icon">light_mode</span></button>
+    </div>
+  </header>
+  <div id="viewer-body">
+    <!-- left rail of tab buttons + per-tab panel -->
+    <aside id="viewer-sidebar">
+      <nav id="tab-strip" class="tab-strip" role="tablist"></nav>
+      <div id="tab-panels"></div>
+    </aside>
+
+    <!-- Column stage: the canvas plus, for atlas datasets, the section strip
+         docked under it. #viewer-canvas-wrap keeps flex:1/min-height:0, so
+         deck.gl's own ResizeObserver re-fits when the strip appears; every
+         canvas overlay stays position:absolute against the wrap and so stays
+         pinned to the canvas, not the window. -->
+    <div id="viewer-stage">
+    <div id="viewer-canvas-wrap">
+      <canvas id="deck-canvas"></canvas>
+      <svg id="lasso-svg">
+        <polyline id="lasso-line" fill="none" stroke="#3d5afe" stroke-width="2" stroke-dasharray="6,3"/>
+        <polygon  id="lasso-poly" fill="rgba(61,90,254,0.10)" stroke="#3d5afe" stroke-width="2"/>
+        <polyline id="lasso-line-b" fill="none" stroke="#ff7043" stroke-width="2" stroke-dasharray="6,3"/>
+        <polygon  id="lasso-poly-b" fill="rgba(255,112,67,0.12)" stroke="#ff7043" stroke-width="2"/>
+        <!-- Stats > Colocalization radius indicator (Radius mode only) — 2D
+             circle or 3D wireframe-sphere path, owned/redrawn exclusively by
+             VIEWER._renderNeighborhoodOverlay(); independent of the Lasso
+             elements above (same shared SVG, separate state). -->
+        <circle id="neighborhood-radius-circle" r="0" fill="rgba(255,255,255,0.04)" stroke="rgba(255,255,255,0.55)" stroke-width="1.25"/>
+        <path id="neighborhood-radius-sphere" fill="none" stroke="rgba(255,255,255,0.45)" stroke-width="1"/>
+        <!-- 3D Clipping Box overlay — wireframe edges + per-face drag handles
+             + a single hover/drag face-highlight quad, owned/redrawn
+             exclusively by VIEWER._renderClipBoxOverlay(); visible only while
+             the Slab tab is active (same shared SVG, separate state, same
+             pattern as the Lasso/neighborhood elements above). Handles are
+             the only children with pointer-events enabled (see viewer.css). -->
+        <path id="clipbox-edges" fill="none" stroke="var(--text-muted)" stroke-opacity="0.55" stroke-width="1"/>
+        <path id="clipbox-face-highlight" fill="none" stroke="none"/>
+        <circle id="clipbox-handle-x-min" class="clipbox-handle" data-face="x-min" r="0" fill="var(--axis-x)" stroke="rgba(0,0,0,0.35)" stroke-width="1"/>
+        <circle id="clipbox-handle-x-max" class="clipbox-handle" data-face="x-max" r="0" fill="var(--axis-x)" stroke="rgba(0,0,0,0.35)" stroke-width="1"/>
+        <circle id="clipbox-handle-y-min" class="clipbox-handle" data-face="y-min" r="0" fill="var(--axis-y)" stroke="rgba(0,0,0,0.35)" stroke-width="1"/>
+        <circle id="clipbox-handle-y-max" class="clipbox-handle" data-face="y-max" r="0" fill="var(--axis-y)" stroke="rgba(0,0,0,0.35)" stroke-width="1"/>
+        <circle id="clipbox-handle-z-min" class="clipbox-handle" data-face="z-min" r="0" fill="var(--axis-z)" stroke="rgba(0,0,0,0.35)" stroke-width="1"/>
+        <circle id="clipbox-handle-z-max" class="clipbox-handle" data-face="z-max" r="0" fill="var(--axis-z)" stroke="rgba(0,0,0,0.35)" stroke-width="1"/>
+        <!-- Depth-from-Surface shell — translucent wireframe of the
+             reconstructed outer tissue surface, owned/redrawn exclusively by
+             SURFACE_DEPTH._renderOverlay(); visible only while the Slab tab is
+             active AND Surface Depth mode is selected. Never opaque — the cells
+             stay visually dominant. -->
+        <path id="surface-shell" fill="none" stroke="var(--text-muted)" stroke-opacity="0.28" stroke-width="0.75" pointer-events="none"/>
+        <!-- Section Plane overlay — semi-transparent quad + outline + a
+             direction arrow/label for the positive normal, owned/redrawn
+             exclusively by SECTIONS._renderPlaneOverlay(); visible only
+             while the Sections tab is active (same shared SVG, separate
+             state, same pattern as the clip-box/Lasso/neighborhood
+             elements above). Purely an orientation aid — never affects
+             cell visibility itself. -->
+        <path id="section-plane-quad" fill="var(--accent)" fill-opacity="0.08" stroke="none"/>
+        <path id="section-plane-outline" fill="none" stroke="var(--accent)" stroke-opacity="0.65" stroke-width="1.25" stroke-dasharray="5,3"/>
+        <path id="section-plane-arrow" fill="var(--accent)" stroke="var(--accent)" stroke-width="2"/>
+        <text id="section-plane-label" fill="var(--accent)" font-family="var(--font-mono)" font-size="11"></text>
+      </svg>
+      <svg id="gradient-svg" class="gradient-overlay" aria-hidden="true"></svg>
+      <!-- Depth-from-Surface ruler — a clearly-labelled screen-space overlay
+           (Surface → Interior) with two draggable handles (min/max depth),
+           owned/redrawn by SURFACE_DEPTH. Screen-space rather than anchored to
+           the irregular surface, so handle interaction is robust and always
+           aligned. Built/positioned entirely from JS; hidden outside Surface
+           Depth mode. -->
+      <div id="surface-depth-ruler" hidden></div>
+      <div id="hover-tooltip" class="tooltip"></div>
+      <div id="scale-bar">
+        <header class="sb2-header">
+          <span class="material-symbols-outlined" aria-hidden="true">straighten</span>
+          <span class="sb2-title">Scale</span>
+        </header>
+        <div class="sb2-content">
+          <div id="scale-bar-line" style="width:100px"></div>
+          <span id="scale-bar-label">1 mm</span>
+        </div>
+      </div>
+      <div id="scale-bar-3d" style="display:none">
+        <header class="sb3-header">
+          <span class="material-symbols-outlined" aria-hidden="true">3d_rotation</span>
+          <span class="sb3-title">Scale &amp; Orientation</span>
+        </header>
+        <div class="sb3-content">
+          <canvas id="orientation-gizmo" width="72" height="72"></canvas>
+          <div class="sb3-rows">
+            <div class="sb3-row"><span class="sb3-axis sb3-x">X</span><div class="sb3-line sb3-line-x"></div><span class="sb3-label sb3-label-x">—</span></div>
+            <div class="sb3-row"><span class="sb3-axis sb3-y">Y</span><div class="sb3-line sb3-line-y"></div><span class="sb3-label sb3-label-y">—</span></div>
+            <div class="sb3-row"><span class="sb3-axis sb3-z">Z</span><div class="sb3-line sb3-line-z"></div><span class="sb3-label sb3-label-z">—</span></div>
+          </div>
+        </div>
+      </div>
+      <div id="minimap-container"><canvas id="minimap-canvas" width="180" height="120"></canvas></div>
+      <div id="scatter-control" class="floating-panel" aria-label="Scatter style">
+        <header><span class="material-symbols-outlined">tune</span><span>Style</span><button id="sc-reset" class="btn-mini sc-reset" title="Restore automatic Cell Size and default opacity">Reset style</button><button class="sc-collapse btn-mini" title="Collapse">—</button></header>
+        <div class="sc-body">
+          <label>Cell Size<input id="sc-size" type="range" min="0.5" max="20" step="0.5" value="5"><span class="sc-val" id="sc-size-val">5</span></label>
+          <div class="sc-size-note" style="display:none"></div>
+          <label class="sc-opa-single">Opacity<input id="sc-opa" type="range" min="0" max="1" step="0.05" value="0.85"><span class="sc-val" id="sc-opa-val">0.85</span></label>
+          <label class="sc-opa-focus" style="display:none">Focused cells opacity<input id="sc-opa-focused" type="range" min="0" max="1" step="0.05" value="1"><span class="sc-val" id="sc-opa-focused-val">1.00</span></label>
+          <label class="sc-opa-focus" style="display:none">Other cells opacity<input id="sc-opa-other" type="range" min="0" max="1" step="0.05" value="0.2"><span class="sc-val" id="sc-opa-other-val">0.20</span></label>
+          <!-- Boundary render mode. Lives here, next to Cell Size and Opacity,
+               because it answers the same question those two do: how do cells
+               look. Shown ONLY while meta.polygons exists AND the Boundaries
+               toggle is on (see _wireScatterControl's syncBoundaryMode) —
+               exactly how the .sc-opa-focus rows above appear only while a
+               categorical focus is pinned.
+               NO NEW CSS: the control is the app's shared .pv-seg /
+               .pv-seg-btn segmented switch, with the same role="radiogroup" +
+               role="radio"/aria-checked markup the Landscape View switch uses.
+               Note style.css's `.pv-seg { display: grid }` is NOT what any of
+               these switches actually get: home.css loads after it and its bare
+               `.pv-seg` (the home page's density toggle) wins at equal
+               specificity with display:inline-flex, padding 4px 12px, gap 6px.
+               So the rendered idiom app-wide — here, in Landscape, in DiffExp —
+               is a row of content-hugging pills, and a grid-template-columns
+               override would be dead weight.
+               Two inline geometry overrides, both measured in the real panel at
+               1500x950:
+                 - the caption is forced back to a block (ls-label style, above
+                   the switch) because #scatter-control .sc-body label is a
+                   54px/1fr/38px SLIDER grid, which would put "BOUNDARIES" in a
+                   54px column;
+                 - the pills' shared 12px side padding makes the row 232.2 px
+                   wide inside a 198 px .sc-body, which scrolls the panel
+                   sideways; trimmed to 2px the row is 172.2 px and no label
+                   clips (scrollWidth == clientWidth on all three). -->
+          <div class="sc-bnd" style="display:none">
+            <div class="pv-help-row" style="margin:0 0 3px"><label class="sc-bnd-label" id="sc-bnd-label" style="display:block; margin:0">Boundaries</label><button type="button" class="pv-help" aria-label="About Boundaries" aria-expanded="false" aria-controls="pv-help-pop"
+              data-help="Outline: stroke each segmentation ring in the cell's colour. Nothing is filled.&#10;Fill: fill each cell's polygon with the cell's colour, with no outline.&#10;Both: fill each cell's polygon with the cell's colour and rim it with a lighter shade of that same colour.">?</button></div>
+            <div class="pv-seg sc-bnd-seg" role="radiogroup" aria-labelledby="sc-bnd-label">
+              <button type="button" class="pv-seg-btn sc-bnd-btn" data-bnd-mode="outline" role="radio" aria-checked="false" style="padding-left:2px; padding-right:2px">Outline</button>
+              <button type="button" class="pv-seg-btn sc-bnd-btn" data-bnd-mode="fill" role="radio" aria-checked="false" style="padding-left:2px; padding-right:2px">Fill</button>
+              <button type="button" class="pv-seg-btn sc-bnd-btn active" data-bnd-mode="both" role="radio" aria-checked="true" style="padding-left:2px; padding-right:2px">Both</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div id="color-picker-popover" class="popover" style="display:none">
+        <div class="cpp-swatches"></div>
+        <input type="color" class="cpp-input" value="#888888">
+        <div class="cpp-actions">
+          <button class="btn-mini cpp-cancel">Cancel</button>
+          <button class="btn btn-primary btn-mini cpp-apply">Apply</button>
+        </div>
+      </div>
+      <div id="layout-popover" class="floating-panel" style="display:none"></div>
+    </div>
+    <!-- #atlas-strip is appended here by ATLAS.init() -->
+    </div>
+
+    <!-- The region summary (polygon.js): a floating analysis panel with the
+         same chrome as the Lens and the comparison, so it shares their
+         drag/resize, z-order, default anchor and minimize rail
+         (PANEL_INTERACTIONS.FLOATING_ANALYSIS) and reserves the right lane
+         (VIEWER.RIGHT_LANE_PANELS). Inside #view-viewer, so leaving the viewer
+         hides it with the view and coming back shows it again. -->
+    <aside id="region-panel" class="analysis-popup pv-panel-chrome pv-panel-floating" style="display:none" role="region" aria-label="Region summary">
+      <header class="analysis-popup-head pv-panel-header">
+        <span class="analysis-popup-title pv-panel-title">
+          <span class="material-symbols-outlined" aria-hidden="true">polyline</span>
+          <span>Region</span>
+        </span>
+        <span class="analysis-popup-badge"><b id="region-count">0</b> cells</span>
+        <button id="region-close" class="analysis-popup-close" title="Close" aria-label="Close the region summary">&times;</button>
+      </header>
+      <!-- Shown only while the published region came from the Slab tab and the
+           active volume has since moved. Purely informational: re-analysing is
+           an explicit click on the Slab tab's own button, so this is a status
+           line, not a control. -->
+      <div id="region-stale" role="status" style="display:none">Active volume changed · Analyze again</div>
+      <div id="region-body" class="pv-panel-body"></div>
+    </aside>
+  </div>
+</section>
+
+<!-- ====================== Post-conversion view chooser ====================== -->
+<section id="view-chooser" class="view">
+  <!-- The field of points of Home's top bar, at the same place (splitfield.js). -->
+  <div class="sv-field" id="chooser-field" aria-hidden="true"></div>
+  <header class="app-header sv-mast">
+    <h1 class="sv-title"><span id="chooser-dataset">—</span></h1>
+    <button id="chooser-back" class="btn sv-home"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span><span>Home</span></button>
+  </header>
+  <!-- The Split View: the screen below the masthead is two open columns on one
+       ground, Quality Control on the left and the Tissue on the right, each one
+       <button> that opens its view directly (frontend/js/splitview.js draws
+       what they show; app.js owns the state). The pictures are aria-hidden:
+       a half's accessible name is its label plus a short sentence. -->
+  <main class="chooser-body sv-split">
+    <button type="button" class="sv-half sv-half-qc" id="chooser-qc">
+      <span class="sv-corner">
+        <span class="sv-label">Quality control</span>
+        <span class="material-symbols-outlined sv-go" aria-hidden="true">north_east</span>
+      </span>
+      <span class="sv-visual pv-fade-ok" id="chooser-qc-visual" aria-hidden="true"></span>
+      <!-- Three numbers level with the Tissue half's; read out through the
+           summary below, so hidden here. -->
+      <span class="sv-stats sv-qc-stats pv-fade-ok" id="chooser-qc-stats" aria-hidden="true"></span>
+      <span class="sr-only" id="chooser-qc-summary"></span>
+    </button>
+    <button type="button" class="sv-half sv-half-tissue" id="chooser-spatial" data-mode="2d">
+      <span class="sv-corner">
+        <span class="sv-label">Tissue</span>
+        <span class="material-symbols-outlined sv-go" aria-hidden="true">north_east</span>
+      </span>
+      <span class="sv-visual pv-fade-ok" aria-hidden="true">
+        <!-- ONE persistent <img> for every dataset, fitted and oriented by
+             THUMBS (thumbs.js) exactly like the Home cards' previews. -->
+        <span class="sv-tissue-frame">
+          <img id="chooser-spatial-thumb" alt="" draggable="false" style="display:none">
+          <span id="chooser-spatial-fallback" class="sv-tissue-fallback">No preview</span>
+        </span>
+      </span>
+      <span class="sv-stats pv-fade-ok" id="chooser-spatial-stats"></span>
+    </button>
+    <!-- Polite status for the lazily-computed quality control. It sits OUTSIDE
+         #chooser-qc on purpose: that button's accessible name is its label plus
+         the sr-only summary, and a live region inside it would be re-announcing
+         the name rather than reporting an event. Written only when a
+         computation actually ran — see qcAnnounce() in app.js. -->
+    <p id="chooser-qc-status" class="sr-only" role="status"></p>
+  </main>
+</section>
+
+<!-- ====================== Sample Quality Control (placeholder) ====================== -->
+<section id="view-qc" class="view">
+  <!-- The whole QC page lives inside one centered floating Liquid Glass shell
+       (shared .pv-glass-surface material); the dark PointillViz background stays
+       visible around it. -->
+  <div class="qc-shell pv-glass-surface">
+    <header class="qc-shell-header">
+      <!-- Titles and actions share one row; the dataset-summary grid is a
+           SIBLING below them so it spans the full header width and lines up
+           with the QC content underneath (same shell padding) instead of
+           being squeezed into the column beside the buttons. -->
+      <div class="qc-shell-topline">
+        <div class="qc-shell-titles">
+          <span class="qc-heading">SAMPLE QUALITY CONTROL</span>
+          <span id="qc-dataset" class="sr-only">—</span>
+          <h1 class="qc-dataset-title" id="qc-dataset-title">—</h1>
+        </div>
+        <div class="qc-shell-actions">
+          <button id="qc-explore" class="btn qc-explore" type="button"
+                  aria-label="Explore this dataset in the Spatial Viewer">
+            <span class="material-symbols-outlined" aria-hidden="true">north_east</span>
+            <span>EXPLORE TISSUE</span>
+          </button>
+          <button id="qc-back" class="btn qc-close" type="button" aria-label="Close and return to Home">
+            <span class="material-symbols-outlined" aria-hidden="true">close</span>
+          </button>
+        </div>
+      </div>
+      <div class="qc-summary" id="qc-summary" aria-label="Dataset summary"></div>
+    </header>
+    <div class="qc-shell-divider" aria-hidden="true"></div>
+    <div class="qc-shell-body">
+      <!-- Filled by openQualityControl() from the precomputed qc.json:
+           a PER-CELL DISTRIBUTIONS section (1–3 histogram panels) or an
+           unavailable state. -->
+      <div id="qc-content" class="qc-content"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ====================== Modals ====================== -->
+<!-- Gradient analysis popup (floating; not modal) -->
+<div id="gradient-popup" class="analysis-popup pv-panel-chrome pv-panel-floating" style="display:none">
+  <header class="analysis-popup-head pv-panel-header">
+    <span class="analysis-popup-title pv-panel-title">
+      <span class="material-symbols-outlined" style="font-size:18px">linear_scale</span>
+      <span>Distance gradient</span>
+    </span>
+    <span id="gradient-cell-count" class="analysis-popup-badge" hidden></span>
+    <button class="analysis-popup-close gradient-close" title="Close">&times;</button>
+  </header>
+  <div class="analysis-mode-tabs" role="tablist" aria-label="Gradient mode">
+    <button class="analysis-mode-btn active" data-grad-mode="line"    role="tab" title="A→B linear transect">
+      <span class="material-symbols-outlined" style="font-size:14px">straighten</span><span>Line</span>
+    </button>
+    <button class="analysis-mode-btn" data-grad-mode="curve"   role="tab" title="Transect along a curve you draw">
+      <span class="material-symbols-outlined" style="font-size:14px">gesture</span><span>Curve</span>
+    </button>
+    <button class="analysis-mode-btn" data-grad-mode="polygon" role="tab" title="Radial gradients in 10 angular sectors around a polygon">
+      <span class="material-symbols-outlined" style="font-size:14px">polyline</span><span>Polygon</span>
+    </button>
+  </div>
+  <div class="analysis-controls">
+    <div class="feature-row">
+      <span class="ctrl-label">Feature</span>
+      <select id="gradient-feature-group" class="input compact pv-flat-select"></select>
+      <input type="text" id="gradient-feature-search" class="input compact" placeholder="Search…" autocomplete="off">
+    </div>
+    <ul id="gradient-feature-list" class="legend feature-list"></ul>
+    <div id="gradient-poly-dir-row" class="ctrl-row" style="display:none">
+      <span class="ctrl-label">Direction</span>
+      <div class="seg-group">
+        <button class="seg-btn active" data-grad-dir="outer" title="Distance OUTWARD from polygon edge">
+          <span class="material-symbols-outlined" style="font-size:13px">north_east</span><span>Outer</span>
+        </button>
+        <button class="seg-btn" data-grad-dir="inner" title="Distance INWARD (to centroid)">
+          <span class="material-symbols-outlined" style="font-size:13px">south_west</span><span>Inner</span>
+        </button>
+      </div>
+    </div>
+    <div class="ctrl-row tune-row">
+      <label class="tune"><span>Bins</span>
+        <input type="range" id="gradient-bins" min="8" max="80" step="1" value="30">
+        <span class="tune-val" id="gradient-bins-val">30</span>
+      </label>
+      <!-- max, position and readout are set from GRADIENT_SMOOTH_LEVELS (gradient.js). -->
+      <label class="tune"><span>Smooth</span>
+        <input type="range" id="gradient-smooth" min="0" step="1">
+        <span class="tune-val" id="gradient-smooth-val" style="text-transform:none"></span>
+      </label>
+      <label class="tune line-only"><span>Band</span>
+        <input type="range" id="gradient-band" min="2" max="80" step="1" value="10">
+        <span class="tune-val" id="gradient-band-val">10%</span>
+      </label>
+      <label class="tune poly-only" style="display:none"><span>Radius</span>
+        <input type="range" id="gradient-radius" min="50" max="3000" step="25" value="500">
+        <span class="tune-val" id="gradient-radius-val" style="text-transform:none">500µm</span>
+      </label>
+      <label class="tune poly-only" style="display:none"><span>Band</span>
+        <input type="range" id="gradient-poly-band" min="25" max="200" step="5" value="100">
+        <span class="tune-val" id="gradient-poly-band-val">100%</span>
+      </label>
+    </div>
+    <div class="ctrl-row metric-row">
+      <span class="ctrl-label">Metric</span>
+      <div class="seg-group">
+        <button class="seg-btn active" data-grad-metric="mean">Mean</button>
+        <button class="seg-btn" data-grad-metric="pct">% expressing</button>
+        <button class="seg-btn" data-grad-metric="both">Both</button>
+      </div>
+    </div>
+    <!-- Line + polygon only: a curve's profile is always in the panel below. -->
+    <div id="gradient-profile-row" class="ctrl-row profile-row">
+      <span class="ctrl-label">Profile</span>
+      <div class="seg-group" role="radiogroup" aria-label="Where the profile is drawn">
+        <button class="seg-btn active" data-grad-profile="tissue" role="radio" aria-checked="true">On tissue</button>
+        <button class="seg-btn" data-grad-profile="panel" role="radio" aria-checked="false">In panel</button>
+      </div>
+      <button type="button" class="pv-help" aria-label="About Profile" aria-expanded="false" aria-controls="pv-help-pop"
+        data-help="On tissue: the profile is drawn along the line, or around the polygon, and moves with the tissue as you pan and zoom.&#10;In panel: it is drawn as a chart below these controls, with the distance in data units on the x-axis.&#10;A curve's profile is always drawn in the panel.">?</button>
+    </div>
+  </div>
+  <!-- Profile chart: the curve's always, the line's and the polygon's when
+       "In panel" is chosen. Built by gradient.js (_renderProfilePanel). -->
+  <div id="gradient-profile" class="grad-profile" hidden></div>
+  <div id="gradient-status" class="analysis-status muted"></div>
+</div>
+
+<!-- Under the lens (frontend/js/lens.js) — floating, not modal. Only the shell
+     is static, so the right-lane observer (VIEWER._observeViewerResize) sees
+     it from the start; LENS builds the content on first open. -->
+<div id="lens-panel" class="analysis-popup pv-panel-chrome pv-panel-floating" style="display:none" role="region" aria-label="Under the lens">
+  <header class="analysis-popup-head pv-panel-header">
+    <span class="analysis-popup-title pv-panel-title">
+      <span class="material-symbols-outlined lens-title-icon" aria-hidden="true">center_focus_weak</span>
+      <span>Under the lens</span>
+    </span>
+    <span id="lens-sample" class="analysis-popup-badge" hidden></span>
+    <button class="analysis-popup-close lens-close" title="Close (L)" aria-label="Close the lens">&times;</button>
+  </header>
+  <div class="lens-content"></div>
+</div>
+
+<!-- Region-comparison popup -->
+<div id="compare-popup" class="analysis-popup pv-panel-chrome pv-panel-floating" style="display:none">
+  <header class="analysis-popup-head pv-panel-header">
+    <span class="analysis-popup-title pv-panel-title">
+      <span class="material-symbols-outlined" style="font-size:18px">compare</span>
+      <span>Region comparison</span>
+    </span>
+    <span id="compare-counts" class="analysis-popup-badge">A: 0 · B: 0</span>
+    <span id="compare-add-slot" class="pv-head-actions" data-pv-plot-actions></span>
+    <button class="analysis-popup-close compare-close" title="Close">&times;</button>
+  </header>
+  <div class="cmp-tabs" role="tablist">
+    <button class="cmp-tab active" data-ctab="celltypes">Cell types</button>
+    <button class="cmp-tab" data-ctab="niches">Niches</button>
+    <button class="cmp-tab" data-ctab="diffgenes">Diff genes</button>
+    <button class="cmp-tab" data-ctab="obsm">Obsm</button>
+    <button class="cmp-tab" data-ctab="cont">Continuous</button>
+  </div>
+  <div id="cmp-panel-celltypes" class="cmp-panel active"></div>
+  <div id="cmp-panel-niches" class="cmp-panel"></div>
+  <div id="cmp-panel-diffgenes" class="cmp-panel"></div>
+  <div id="cmp-panel-obsm" class="cmp-panel"></div>
+  <div id="cmp-panel-cont" class="cmp-panel"></div>
+</div>
+
+<!-- Genes → Raw: expression-distribution violin plot (floating; not modal).
+     Grouping is generalized via VIOLIN_GROUPING_PROVIDERS/groupingState (see
+     violin.js) — this popup is never duplicated per grouping family. -->
+<div id="violin-popup" class="analysis-popup violin-popup pv-panel-chrome pv-panel-floating" style="display:none">
+  <header class="analysis-popup-head pv-panel-header">
+    <span class="analysis-popup-title pv-panel-title">
+      <span class="material-symbols-outlined" style="font-size:18px">graphic_eq</span>
+      <span id="violin-popup-title-text">Expression distribution</span>
+    </span>
+    <span id="violin-count-badge" class="analysis-popup-badge"></span>
+    <button class="analysis-popup-close violin-close" title="Close">&times;</button>
+  </header>
+  <div id="violin-group-context" class="muted violin-group-context"></div>
+  <div class="violin-controls">
+    <div class="ctrl-row violin-group-row">
+      <span class="ctrl-label">Group expression by</span>
+      <div class="violin-group-buttons" role="group" aria-label="Group expression by"></div>
+    </div>
+    <div class="ctrl-row violin-niche-res-row" style="display:none">
+      <label class="ctrl-label" for="violin-niche-res">Niche resolution</label>
+      <select id="violin-niche-res" class="input compact"></select>
+    </div>
+    <div class="ctrl-row">
+      <input type="text" id="violin-search" class="input compact" placeholder="Search…" autocomplete="off">
+      <select id="violin-sort" class="input compact">
+        <option value="median" selected>Sort: median expression</option>
+        <option value="count">Sort: count</option>
+        <option value="mean">Sort: mean expression</option>
+        <option value="pct">Sort: % expressing</option>
+        <option value="name">Sort: group name</option>
+        <option value="manual">Manual order</option>
+      </select>
+    </div>
+    <div class="ctrl-row">
+      <button class="btn-mini violin-top20">Top 20</button>
+      <button class="btn-mini violin-select-all">Select all</button>
+      <button class="btn-mini violin-clear-sel">Clear selection</button>
+      <span id="violin-sel-count" class="muted violin-sel-count"></span>
+    </div>
+    <ul id="violin-ct-list" class="legend violin-ct-list"></ul>
+    <div id="violin-summary" class="muted violin-summary"></div>
+  </div>
+  <p id="violin-reorder-hint" class="muted" style="font-size:10.5px; margin:4px 12px 0">Drag the violins to rearrange the group order.</p>
+  <div class="violin-chart-wrap">
+    <canvas id="violin-axis-canvas" class="violin-axis-canvas"></canvas>
+    <div id="violin-scroll" class="violin-scroll">
+      <canvas id="violin-canvas" class="violin-canvas"></canvas>
+      <div id="violin-drag-ghost" class="violin-drag-ghost" style="display:none"></div>
+      <div id="violin-drag-marker" class="violin-drag-marker" style="display:none"></div>
+    </div>
+  </div>
+  <div id="violin-tooltip" class="dotplot-tooltip violin-tooltip"></div>
+  <div id="violin-resize-handle" class="violin-resize-handle" title="Drag to resize"></div>
+</div>
+
+<!-- 3D Section Series — floating result window for the Sections feature.
+     Static shell (mirrors gradient-popup/compare-popup); its drag/resize is
+     handled entirely by the shared PANEL_INTERACTIONS manager (see
+     panelRegistry.js's sectionsPopup entry) rather than a second
+     independent implementation — unlike violin-popup, this is NOT
+     selfManaged. Thumbnail canvases are created dynamically inside
+     #sections-thumb-grid by sections.js. -->
+<div id="sections-popup" class="analysis-popup sections-popup pv-panel-chrome pv-panel-floating" style="display:none">
+  <header class="analysis-popup-head pv-panel-header">
+    <span class="analysis-popup-title pv-panel-title">
+      <span class="material-symbols-outlined" style="font-size:18px">stacks</span>
+      <span>3D Section Series</span>
+    </span>
+    <span id="sections-count-badge" class="analysis-popup-badge"></span>
+    <button class="analysis-popup-close sections-close" title="Close">&times;</button>
+  </header>
+  <!-- tabindex + aria-label make this the one scoped focusable container
+       for ArrowLeft/ArrowRight section navigation (see sections.js's
+       SECTIONS.keyboardNavigationActive / _handleKeyboardNav). Focus
+       indication is CSS-only (see analysis.css); the container itself has
+       no click behavior beyond what its children already implement. -->
+  <div class="sections-body" tabindex="0" aria-label="Section series navigation. Use left and right arrow keys to change section.">
+    <div class="sections-selected-head">SELECTED SECTION <span id="sections-sel-num">—</span> / <span id="sections-total-num">—</span></div>
+    <div class="sections-large-wrap">
+      <canvas id="sections-large-canvas"></canvas>
+    </div>
+    <div id="sections-selected-meta" class="sections-meta"></div>
+    <div id="sections-thumb-grid" class="sections-thumb-grid"></div>
+    <div class="sections-order-labels"><span>Earlier</span><span>Later</span></div>
+    <p id="sections-nav-hint" class="sections-nav-hint muted">Use ← and → to navigate sections.</p>
+
+    <!-- Linked section analysis — reads the SAME section membership caches
+         generated above (see sections.js's _computeComposition/
+         _computeGeneProfile); never a second Analysis tab/popup. Two
+         Analysis Types (Categorical composition / Gene expression) share
+         this ONE area; only the active type's contextual controls + chart
+         are visible at a time (see SECTIONS._renderContextualControls()) —
+         hidden controls keep their own independent state, never destroyed. -->
+    <div class="sections-analysis">
+      <div class="sections-analysis-row">
+        <span class="sections-analysis-label">Analysis Type</span>
+        <div class="sections-mode-group" id="sections-analysis-type-group">
+          <button type="button" class="btn-mini sections-analysis-type-btn active" data-analysis-type="categorical" aria-pressed="true">Categorical composition</button>
+          <button type="button" class="btn-mini sections-analysis-type-btn" data-analysis-type="gene" aria-pressed="false">Gene expression</button>
+        </div>
+      </div>
+
+      <!-- Categorical composition contextual controls -->
+      <div class="sections-analysis-context" id="sections-cat-context">
+        <div class="sections-analysis-row">
+          <span class="sections-analysis-label">Group by</span>
+          <!-- Rebuilt dynamically by sections.js's _renderAnalyzeByButtons()
+               from every categorical descriptor available for the current
+               dataset (Cell Types, every valid Niche resolution, every valid
+               Cats field) — see SECTIONS._rebuildDescriptors(). Never a
+               static/hardcoded button list. -->
+          <div class="sections-mode-group" id="sections-analyze-group"></div>
+        </div>
+        <div class="sections-analysis-row">
+          <span class="sections-analysis-label">Display</span>
+          <div class="sections-mode-group">
+            <button type="button" class="btn-mini sections-value-percentage active" aria-pressed="true">Percentages</button>
+            <button type="button" class="btn-mini sections-value-count" aria-pressed="false">Counts</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Gene-expression contextual controls -->
+      <div class="sections-analysis-context" id="sections-gene-context" style="display:none">
+        <div class="sections-analysis-row">
+          <span class="sections-analysis-label">Gene</span>
+          <!-- Rebuilt by sections.js's _renderGeneControls(): either the
+               selected gene name, or an explanatory message when no valid
+               Raw gene is selected yet — gene selection only ever happens
+               in Genes -> Raw itself (normal PointillViz navigation) and
+               syncs back here automatically; there is no gene-picker
+               button in this row. Never silently picks a gene on its own. -->
+          <div class="sections-gene-picker" id="sections-gene-picker"></div>
+        </div>
+        <div class="sections-analysis-row">
+          <span class="sections-analysis-label">Display</span>
+          <!-- Independent visibility TOGGLES, not a mutually-exclusive mode
+               group — all three start active (see SECTIONS.geneState.
+               visibleMetrics). Toggling only changes presentation; the
+               underlying profile (all three stats, every section) is always
+               calculated and cached together — see _computeGeneProfile. -->
+          <div class="sections-mode-group">
+            <button type="button" class="btn-mini sections-summary-btn active" data-summary="mean" aria-pressed="true">Mean expression</button>
+            <button type="button" class="btn-mini sections-summary-btn active" data-summary="median" aria-pressed="true">Median expression</button>
+            <button type="button" class="btn-mini sections-summary-btn active" data-summary="pctExpr" aria-pressed="true">% expressing</button>
+          </div>
+          <span id="sections-summary-hint" class="sections-summary-hint" aria-live="polite"></span>
+        </div>
+      </div>
+
+      <!-- Categorical composition chart -->
+      <div id="sections-cat-chart-block">
+        <h4 class="sections-analysis-h" id="sections-comp-heading">Composition<span class="pv-head-actions" id="sections-comp-actions" data-pv-plot-actions></span></h4>
+        <div id="sections-comp-notice" class="sections-comp-notice" style="display:none"></div>
+        <div id="sections-comp-status" class="sections-comp-status"></div>
+        <div class="sections-comp-chart-wrap">
+          <canvas id="sections-comp-axis-canvas" class="sections-comp-axis-canvas" width="34" height="1" aria-hidden="true"></canvas>
+          <div id="sections-comp-scroll" class="sections-comp-scroll">
+            <canvas id="sections-comp-chart" role="img" aria-label="Categorical composition per section, stacked bar chart"></canvas>
+          </div>
+        </div>
+        <div id="sections-comp-tooltip" class="dotplot-tooltip sections-comp-tooltip" style="display:none"></div>
+        <div id="sections-comp-legend" class="sections-comp-legend"></div>
+      </div>
+
+      <!-- Gene expression profile chart. When an Expression metric (Mean/
+           Median) AND % expressing are both visible, the chart mirrors: the
+           Expression metric(s) plot ABOVE the shared Section axis, and %
+           expressing plots BELOW it (drawn downward but always showing its
+           true positive 0-100% value — never negated). Exactly one visible
+           metric switches to a conventional upward bar chart instead. See
+           SECTIONS._renderExpressionChart(). -->
+      <div id="sections-gene-chart-block" style="display:none">
+        <h4 class="sections-analysis-h" id="sections-expr-heading">Expression across sections<span class="pv-head-actions" id="sections-expr-actions" data-pv-plot-actions></span></h4>
+        <div id="sections-expr-status" class="sections-comp-status"></div>
+        <p id="sections-expr-desc" class="sections-expr-desc">
+          When both an expression metric and % expressing are shown, expression values plot above the shared section axis and % expressing plots below it — the downward direction represents increasing positive percentages, never negative values.
+        </p>
+        <div class="sections-comp-chart-wrap sections-expr-chart-wrap" id="sections-expr-chart-wrap">
+          <canvas id="sections-expr-axis-canvas" class="sections-comp-axis-canvas" width="34" height="1" aria-hidden="true"></canvas>
+          <div id="sections-expr-scroll" class="sections-comp-scroll">
+            <canvas id="sections-expr-chart" role="img" tabindex="0" aria-label="Gene expression across sections" aria-describedby="sections-expr-desc"></canvas>
+          </div>
+        </div>
+        <div id="sections-expr-tooltip" class="dotplot-tooltip sections-comp-tooltip" style="display:none"></div>
+        <div id="sections-expr-legend" class="sections-comp-legend sections-expr-legend"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Pathway Gallery — full-screen overlay reached from the Pathways tab or
+     Tools launcher (see frontend/js/pathwayGallery.js). NOT a
+     floating/draggable/resizable analysis-popup — a modal like help-modal,
+     just sized near-viewport instead of a centered dialog.
+     One solid dialog with a one-line header (title, search,
+     Filters, colour key, close); Population and Category live in the Filters
+     popover. pathwayGallery.js fills #pathway-gallery-body, the category
+     options and the colour key. The dialog carries no .pv-glass-surface and its
+     buttons no .btn-mini: pathwayGallery.css styles them. The header holds no
+     bare <span>, because style.css's `.modal-dialog > header span` would set it
+     in mono capitals. -->
+<!-- modal--fullbleed: the shared opt-out from the scrim blur (style.css sets
+     --scrim-filter: none on it). This dialog is 96vw x 92vh and opaque, so at
+     most a 2% frame of a full-viewport re-blur is ever visible. -->
+<div id="pathway-gallery-modal" class="modal modal--fullbleed pathway-gallery-modal" style="display:none">
+  <div class="modal-backdrop"></div>
+  <div class="modal-dialog pathway-gallery-dialog" role="dialog" aria-modal="true" aria-labelledby="pathway-gallery-title">
+    <header class="pathway-gallery-head">
+      <div class="pathway-gallery-titleblock">
+        <p class="pathway-gallery-eyebrow">Pathways</p>
+        <div class="pathway-gallery-titlerow">
+          <h2 class="pathway-gallery-title" id="pathway-gallery-title">Pathway Gallery</h2>
+          <button type="button" class="pv-help" aria-label="About Pathway Gallery" aria-expanded="false" aria-controls="pv-help-pop"
+                  data-help="Each plate maps one pathway's module score over the tissue: cool below zero, warm above. The built-in pathways are the 50 MSigDB Hallmark gene sets (release 2026.2) in the dataset's species, grouped by the process categories of Liberzon et al. 2015 (Cell Systems). Pathways you saved, from Reactome, GO or your own lists, follow under My Pathways.">?</button>
+        </div>
+      </div>
+      <div class="pathway-gallery-tools">
+        <label class="pg-search">
+          <svg class="pg-search-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8.8" cy="8.8" r="5.3"/><path d="M12.7 12.7 16.6 16.6"/></svg>
+          <input type="search" class="pg-search-input" id="pathway-gallery-search" placeholder="Search pathways"
+                 aria-label="Search pathways" autocomplete="off" spellcheck="false">
+          <kbd class="pg-search-kbd" aria-hidden="true">/</kbd>
+        </label>
+        <button type="button" class="pg-filters-btn" id="pathway-gallery-filters-btn" aria-expanded="false" aria-controls="pathway-gallery-filters"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="2.5" cy="4" r="1.25"/><circle cx="6.25" cy="4" r="1.25"/><circle cx="10" cy="4" r="1.25"/><circle cx="13.75" cy="4" r="1.25"/><circle cx="5" cy="8" r="1.25"/><circle cx="8" cy="8" r="1.25"/><circle cx="11" cy="8" r="1.25"/><circle cx="8" cy="12" r="1.25"/></svg>Filters</button>
+        <p class="pg-filter-count" id="pathway-gallery-count" role="status"></p>
+        <div class="pg-filters" id="pathway-gallery-filters" role="group" aria-label="Filters" hidden>
+          <div class="pg-filters-group" role="group" aria-labelledby="pg-pop-label">
+            <p class="pg-filters-h" id="pg-pop-label">Population</p>
+            <div class="pg-filters-opts pathway-gallery-pop-buttons">
+              <button type="button" class="pg-opt pg-pop-btn active" data-pop="visible" aria-pressed="true">Current visible cells</button>
+              <button type="button" class="pg-opt pg-pop-btn" data-pop="all" aria-pressed="false">All cells</button>
+            </div>
+          </div>
+          <div class="pg-filters-group" role="group" aria-labelledby="pg-scale-label">
+            <p class="pg-filters-h" id="pg-scale-label">Colour scale</p>
+            <div class="pg-filters-opts">
+              <button type="button" class="pg-opt pg-scale-btn" data-scale="fixed" aria-pressed="false">±1, every map</button>
+              <button type="button" class="pg-opt pg-scale-btn active" data-scale="auto" aria-pressed="true">Auto, each map</button>
+            </div>
+          </div>
+          <div class="pg-filters-group">
+            <p class="pg-filters-h" id="pg-category-label">Category</p>
+            <div class="pg-filters-opts pg-filters-opts--two" id="pathway-gallery-category" role="radiogroup" aria-labelledby="pg-category-label"></div>
+          </div>
+        </div>
+      </div>
+      <div class="pathway-gallery-end">
+        <div class="pathway-gallery-progress" id="pathway-gallery-progress" role="status" hidden></div>
+        <div class="pathway-gallery-legend" id="pathway-gallery-legend"></div>
+        <button type="button" class="pathway-gallery-close" aria-label="Close Pathway Gallery"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15"/></svg></button>
+      </div>
+    </header>
+    <div class="pathway-gallery-body" id="pathway-gallery-body"></div>
+  </div>
+</div>
+
+<div id="help-modal" class="modal" style="display:none">
+  <div class="modal-backdrop"></div>
+  <div class="modal-dialog pv-help-dialog">
+    <header><span>How PointillViz works</span><button class="btn-mini help-close">×</button></header>
+    <div class="settings-body pv-help-body">
+      <ol class="pv-help-steps">
+        <li>
+          <span class="step-num">1</span>
+          <div>
+            <h4>Add a dataset</h4>
+            <p>Press <b>Upload</b> and choose an AnnData file in your computer's file dialog: it is read where it is, with nothing copied. You can also paste an absolute server path. The wizard walks you through three steps: <i>Upload → Map fields → Convert</i>. Pick which <code>.obs</code> column is the cell type, which <code>.obsm</code> matrix is the spatial coordinate, which other <code>.obsm</code> matrices to bring in as channels, etc. Conversion writes a compact on-disk binary so the viewer can stream cells over HTTP Range requests.</p>
+          </div>
+        </li>
+        <li>
+          <span class="step-num">2</span>
+          <div>
+            <h4>Browse the dashboard</h4>
+            <p>The home page shows every dataset as a plate (or table — toggle in the toolbar). Each plate carries a thumbnail, provenance line, per-section sparkline, and a hover menu (<i>Open · Copy name · Show schema · Delete</i>). Use the search bar to filter, the sort dropdown to reorder, and the chips to keep only 2D / 3D / non-spatial sets. The <i>Atlas</i> chip narrows the list to multi-section cohorts, and combines with the mode chips (Atlas + 2D = 2D cohorts).</p>
+          </div>
+        </li>
+        <li>
+          <span class="step-num">3</span>
+          <div>
+            <h4>Explore in the viewer</h4>
+            <p>Click a plate to open the viewer. Tabs on the left rail (in priority order):
+              <b>Types</b> · <b>Niches</b> · <b>Genes</b> · <b>Obsm</b> · <b>Cats</b> · <b>Cont.</b> · <b>Stats</b> · <b>Embed</b> · <b>Slab</b> (3D only).
+              Each tab is only shown when the dataset supports it.</p>
+            <ul>
+              <li><b>Types / Niches / Cats</b> — categorical legend; click a row to toggle visibility, click the swatch to recolor, hover to reveal a pencil and rename a label.</li>
+              <li><b>Genes</b> — three sub-modes. <i>Raw</i> picks one gene from a searchable list; <i>Multi-RGB</i> picks three (R/G/B); <i>Pathway</i> scores a gene list against matched-expression controls (Scanpy-style).</li>
+              <li><b>Obsm</b> — pick a matrix (Multi-dimensional, or what you named it) and a channel; colors by plasma.</li>
+              <li><b>Slab</b> — Z-range sliders for 3D volumes.</li>
+              <li><b>Stats</b> — per-section + cell-type bar charts.</li>
+            </ul>
+          </div>
+        </li>
+        <li>
+          <span class="step-num">4</span>
+          <div>
+            <h4>Adjust the scatter style</h4>
+            <p>The floating <b>STYLE</b> widget in the bottom-right tunes point size, min/max pixel clamp, and opacity. Settings persist per-dataset. In 3D, cells render as shaded spheres; in 2D, as flat circles. Scale bars are shown in both modes (three axes in 3D).</p>
+          </div>
+        </li>
+        <li>
+          <span class="step-num">5</span>
+          <div>
+            <h4>Lasso a region</h4>
+            <p>Press <kbd>P</kbd> or click <b>Lasso</b> to draw a polygon on the canvas. A region summary appears (cell-type composition, top differential genes, continuous stats), and <b>Draw region B to compare</b> turns it into an A-vs-B comparison. To ask questions about it in plain language, use the <b>Assistant</b>.</p>
+          </div>
+        </li>
+        <li>
+          <span class="step-num">6</span>
+          <div>
+            <h4>Edit, customize, persist</h4>
+            <p>Recolor any categorical level (click the swatch → quick-pick or custom hex). Rename any label or channel (pencil icon, Enter to commit). Changes are written back to <code>meta.json</code> server-side and survive reloads. Delete unwanted datasets from the plate overflow menu.</p>
+          </div>
+        </li>
+      </ol>
+      <div class="pv-help-keys">
+        <span class="muted">Keyboard:</span>
+        <kbd>/</kbd> search · <kbd>T</kbd> theme · <kbd>P</kbd> lasso · <kbd>F</kbd> fit · <kbd>C</kbd> capture view · <kbd>S</kbd> export · <kbd>Esc</kbd> close
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="delete-modal" class="modal" style="display:none">
+  <div class="modal-backdrop"></div>
+  <div class="modal-dialog">
+    <header><span>Delete dataset</span><button class="btn-mini delete-close">×</button></header>
+    <div class="settings-body">
+      <p class="muted">This action is irreversible. The on-disk dataset (cells.bin, gene_counts.bin, obsm, embeddings, meta.json, thumbnail) will be removed.</p>
+      <p>To confirm deletion of <b id="delete-target-name"></b>, type its name below:</p>
+      <input id="delete-confirm-input" class="input" autocomplete="off" placeholder="dataset name">
+      <div class="settings-actions">
+        <button id="delete-cancel" class="btn">Cancel</button>
+        <button id="delete-confirm" class="btn btn-danger" disabled>Delete</button>
+      </div>
+      <p id="delete-status" class="status"></p>
+    </div>
+  </div>
+</div>
+
+<!-- ====================== Close PointillViz ======================
+     The home page's Close button opens this Yes / No panel. Yes sends
+     POST /api/shutdown, which stops the server the way Ctrl+C in its terminal
+     does. A page cannot close a tab the user opened, so #app-closed then
+     covers the page and says the tab can be closed. closeApp.js wires both. -->
+<div id="close-app-modal" class="modal" style="display:none" role="dialog" aria-modal="true" aria-labelledby="close-app-title">
+  <div class="modal-backdrop"></div>
+  <div class="modal-dialog">
+    <header><span id="close-app-title">Close PointillViz</span><button type="button" class="btn-mini close-app-x" aria-label="Keep PointillViz open">×</button></header>
+    <div class="settings-body">
+      <p>Close PointillViz? Its server on this computer stops, as with Ctrl+C in its terminal, and every open PointillViz tab stops working.</p>
+      <p class="muted">Anything still running stops with it: a tool run, an Assistant session, an import.</p>
+      <div class="settings-actions">
+        <button type="button" id="close-app-no" class="btn">No</button>
+        <button type="button" id="close-app-yes" class="btn btn-danger">Yes, close</button>
+      </div>
+      <p id="close-app-status" class="status" aria-live="polite"></p>
+    </div>
+  </div>
+</div>
+<section id="app-closed" class="app-closed" hidden aria-labelledby="app-closed-title">
+  <div class="app-closed-card">
+    <span class="pv-logo app-closed-logo">PointillViz</span>
+    <h1 id="app-closed-title">PointillViz has stopped</h1>
+    <p>You can close this tab.</p>
+    <p class="app-closed-hint">To start it again, run <code id="app-closed-cmd">pixi run serve</code> in a terminal.</p>
+  </div>
+</section>
+
+<!-- ====================== Export dialog ======================
+     Opened by "Export…" in the camera button's menu, or S. Two panes around
+     the Capture dialog's form:
+       .cap-roll   the views — the one on screen, then every view kept with
+                   "Capture view" — ticked in or out, renamed, reordered,
+                   discarded (captures.js builds the tiles);
+       .cap-stage  a preview of exactly what Save will write, above the form.
+     One view ticked: it is saved as a screenshot. Several: they
+     are set out as the panels of a figure, and the rows marked
+     .capture-figure-row (columns, spacing, labels, titles) appear. The rows
+     pair up two to a line where the dialog is wide enough, in markup order. -->
+<div id="capture-dialog" class="capture-dialog" role="dialog" aria-modal="true"
+     aria-labelledby="capture-dialog-title" style="display:none">
+  <div class="capture-backdrop"></div>
+  <div class="capture-panel cap-studio">
+    <header class="capture-head">
+      <span id="capture-dialog-title">
+        <span class="material-symbols-outlined" style="font-size:18px">photo_library</span>
+        <span>Export</span>
+      </span>
+      <button type="button" class="btn-mini capture-cancel" title="Cancel">&times;</button>
+    </header>
+    <div class="cap-main">
+    <section class="cap-roll" aria-labelledby="cap-roll-title">
+      <header class="cap-roll-head">
+        <span class="capture-label" id="cap-roll-title">Views</span>
+        <span class="cap-roll-count" aria-live="polite"></span>
+        <span class="cap-roll-tools">
+          <button type="button" class="btn-mini cap-all" title="Tick every view">All</button>
+          <button type="button" class="btn-mini cap-none" title="Untick every view">None</button>
+          <button type="button" class="btn-mini cap-clear" title="Discard every kept view">Clear</button>
+        </span>
+      </header>
+      <ol class="cap-tiles" aria-label="Views to export"></ol>
+      <p class="cap-roll-hint muted"></p>
+    </section>
+    <section class="cap-stage">
+    <figure class="cap-preview">
+      <canvas class="cap-preview-canvas" role="img" aria-label="Preview of the export"></canvas>
+      <figcaption class="cap-preview-meta" aria-live="polite"></figcaption>
+    </figure>
+    <div class="capture-body">
+      <div class="capture-row capture-figure-row" hidden>
+        <label class="capture-label">Columns</label>
+        <div class="cap-stepper" role="group" aria-label="Columns">
+          <button type="button" class="btn-mini cap-cols-dec" aria-label="One column fewer">&minus;</button>
+          <output class="cap-cols-value" aria-live="polite">1</output>
+          <button type="button" class="btn-mini cap-cols-inc" aria-label="One column more">+</button>
+          <span class="cap-stepper-unit cap-grid-shape"></span>
+        </div>
+      </div>
+      <div class="capture-row capture-figure-row" hidden>
+        <label class="capture-label">Spacing</label>
+        <div class="capture-options" role="radiogroup" aria-label="Spacing between panels">
+          <label class="capture-opt"><input type="radio" name="capture-gap" value="tight"><span>Tight</span></label>
+          <label class="capture-opt"><input type="radio" name="capture-gap" value="normal" checked><span>Normal</span></label>
+          <label class="capture-opt"><input type="radio" name="capture-gap" value="wide"><span>Wide</span></label>
+        </div>
+      </div>
+      <div class="capture-row capture-figure-row" hidden>
+        <label class="capture-label">Labels</label>
+        <div class="capture-options" role="radiogroup" aria-label="Panel labels">
+          <label class="capture-opt"><input type="radio" name="capture-labels" value="lower" checked><span>a b c</span></label>
+          <label class="capture-opt"><input type="radio" name="capture-labels" value="upper"><span>A B C</span></label>
+          <label class="capture-opt"><input type="radio" name="capture-labels" value="number"><span>1 2 3</span></label>
+          <label class="capture-opt"><input type="radio" name="capture-labels" value="none"><span>None</span></label>
+        </div>
+      </div>
+      <div class="capture-row capture-figure-row" hidden>
+        <label class="capture-label">Titles</label>
+        <div class="capture-options capture-panel-opts">
+          <label class="capture-checkbox"><input type="checkbox" class="capture-titles" checked><span>Above each panel</span></label>
+        </div>
+      </div>
+      <div class="capture-row">
+        <label class="capture-label">Format</label>
+        <div class="capture-options" role="radiogroup" aria-label="File format">
+          <label class="capture-opt"><input type="radio" name="capture-format" value="png" checked><span>PNG</span></label>
+          <label class="capture-opt"><input type="radio" name="capture-format" value="pdf"><span>PDF</span></label>
+          <label class="capture-opt"><input type="radio" name="capture-format" value="svg"><span>SVG</span></label>
+        </div>
+      </div>
+      <div class="capture-row">
+        <label class="capture-label">Resolution</label>
+        <div class="capture-options" role="radiogroup" aria-label="DPI multiplier">
+          <label class="capture-opt"><input type="radio" name="capture-dpi" value="1" checked><span>1×</span></label>
+          <label class="capture-opt"><input type="radio" name="capture-dpi" value="2"><span>2×</span></label>
+          <label class="capture-opt"><input type="radio" name="capture-dpi" value="4"><span>4×</span></label>
+          <label class="capture-opt"><input type="radio" name="capture-dpi" value="8"><span>8×</span></label>
+          <!-- Kept views only (captures.js shows it): every pixel they hold,
+               no more — the largest size that enlarges none of them. -->
+          <label class="capture-opt capture-dpi-max" hidden><input type="radio" name="capture-dpi" value="max"><span class="capture-dpi-max-text">Max</span></label>
+        </div>
+      </div>
+      <div class="capture-row capture-legend-row">
+        <label class="capture-label">Legend</label>
+        <div class="capture-options capture-panel-opts">
+          <label class="capture-checkbox"><input type="checkbox" class="capture-legend" checked><span>Show</span></label>
+          <div class="capture-options capture-legendsize" role="radiogroup" aria-label="Legend size">
+            <label class="capture-opt"><input type="radio" name="capture-legend-size" value="small"><span>Small</span></label>
+            <label class="capture-opt"><input type="radio" name="capture-legend-size" value="medium" checked><span>Medium</span></label>
+            <label class="capture-opt"><input type="radio" name="capture-legend-size" value="large"><span>Large</span></label>
+          </div>
+        </div>
+      </div>
+      <div class="capture-row capture-scale-row">
+        <label class="capture-label" for="capture-scale-value">Scale bar</label>
+        <div class="capture-scale-controls">
+          <label class="capture-checkbox"><input type="checkbox" class="capture-scalebar" checked><span>Show</span></label>
+          <input id="capture-scale-value" class="input capture-scale-value" type="number"
+                 min="0" step="any" inputmode="decimal" aria-label="Scale bar length">
+          <span class="capture-scale-unit" aria-hidden="true"></span>
+          <button type="button" class="btn-mini capture-scale-auto"
+                  title="Restore the automatically calculated scale bar length">Auto</button>
+          <span class="cap-scale-note">sized per panel</span>
+        </div>
+      </div>
+      <div class="capture-row capture-wide">
+        <label class="capture-label" for="capture-filename-input">Filename</label>
+        <input id="capture-filename-input" class="input capture-filename" type="text"
+               placeholder="pointillviz_snapshot" spellcheck="false" autocomplete="off">
+      </div>
+    </div>
+    </section>
+    </div>
+    <footer class="capture-foot">
+      <div class="capture-status muted" role="status"></div>
+      <button type="button" class="btn capture-cancel">Cancel</button>
+      <button type="button" class="btn btn-primary capture-ok">Save</button>
+    </footer>
+  </div>
+</div>
+
+<!-- The Close button: one button, in the same corner on every page, so it lives
+     here rather than in any one view (closeApp.css, closeApp.js). -->
+<button type="button" id="btn-close-app" class="cmdbar-icon-btn pv-close-app"
+        title="Close PointillViz: stops its server on this computer" aria-label="Close PointillViz">
+  <span class="material-symbols-outlined" aria-hidden="true">power_settings_new</span>
+</button>
+
+<!-- The Assistant's launcher. Hidden only until /api/agent/status has answered.
+     The panel itself is built by assistant.js on first open; Cmd/Ctrl+J opens and
+     focuses it from anywhere. -->
+<button type="button" id="assistant-launcher" hidden
+        title="Ask Claude Code about this data">
+  <span class="material-symbols-outlined">auto_awesome</span>
+  <span>Assistant</span>
+</button>
+
+<!-- ====================== Scripts ====================== -->
+<!-- motion.js defines window.PVMotion; must load before util.js (which wraps
+     switchView/showModal) and every other module. No-op if GSAP is absent. -->
+<script src="/static/js/motion.js"></script>
+<script src="/static/js/util.js"></script>
+<!-- PARAM_HELP: the one "?" control every panel, form and dialog uses for a
+     parameter's description. Before every module that builds one. -->
+<script src="/static/js/paramHelp.js"></script>
+<script src="/static/js/live.js"></script>
+<script src="/static/js/colors.js"></script>
+<script src="/static/js/colorpicker.js"></script>
+<script src="/static/js/thumbs.js"></script>
+<script src="/static/js/panelRegistry.js"></script>
+<script src="/static/js/atmosphere.js"></script>
+<script src="/static/js/adataPreviewRender.js"></script>
+<script src="/static/js/wizardOverview.js"></script>
+<script src="/static/js/wizard.js"></script>
+<script src="/static/js/wizardFiles.js"></script>
+<script src="/static/js/wizardFieldRegistry.js"></script>
+<script src="/static/js/wizardFieldDetails.js"></script>
+<script src="/static/js/wizardAdataPreview.js"></script>
+<script src="/static/js/wizardFieldMenu.js"></script>
+<script src="/static/js/wizardSpecimen.js"></script>
+<!-- Import wizard: shared helpers (BENCH), then one file per step. -->
+<script src="/static/js/wizardDesign.js"></script>
+<script src="/static/js/wizardWires.js"></script>
+<script src="/static/js/wizardStep1.js"></script>
+<script src="/static/js/wizardStep2.js"></script>
+<script src="/static/js/wizardStep3.js"></script>
+<script src="/static/js/wizardMapWires.js"></script>
+<!-- Example Datasets: after the convert step it drives (WIZ_STEP3), before app.js. -->
+<script src="/static/js/examples.js"></script>
+<script src="/static/js/lsfield.js"></script>
+<!-- GENECODEC: the decoder of the packed gene layout. Before every reader of
+     gene_counts.bin (viewer.js, pathwayGenes.js, atlas.js). -->
+<script src="/static/js/genecodec.js"></script>
+<script src="/static/js/viewer.js"></script>
+<!-- Image pyramid + tiled segmentation polygons. Both reference VIEWER only
+     at call time, but load right after it so the reading order matches the
+     dependency direction. -->
+<script src="/static/js/imagetiles.js"></script>
+<script src="/static/js/boundaries.js"></script>
+<script src="/static/js/embedinset.js"></script>
+<script src="/static/js/pathways.js"></script>
+<!-- Where the Pathways tab's gene sets come from (Hallmark built in; Reactome and
+     GO through backend/pathways.py) and in which species they are matched. -->
+<script src="/static/js/pathwaySources.js"></script>
+<!-- The one analysis scale, log1p(CP10K): each cell's normalisation, fetched once
+     per dataset and shared by the pathway score, Compare, the marker dot plot and
+     the gene colouring. Before all of them. -->
+<script src="/static/js/expressionNorm.js"></script>
+<script src="/static/js/pathwayGenes.js"></script>
+<!-- The shared register of computed pathway scores. Before tabs.js and
+     pathwayGallery.js, which both write into it, and before the export
+     modules, which read it. -->
+<script src="/static/js/pathwayScores.js"></script>
+<!-- The colour scale every pathway map is drawn with (±1 or Auto): read by tabs.js
+     and pathwayGallery.js, so loaded before them. -->
+<script src="/static/js/pathwayColor.js"></script>
+<!-- Scrubbing a scale against a curve fetched once (pure helpers, no DOM).
+     Before its two users: ligandreceptor.js and colocalization.js. -->
+<script src="/static/js/scaleScrub.js"></script>
+<!-- Cell Communication (ligand-receptor pairs). Loaded before tabs.js because
+     that file registers the tab at load time and its visible() rule delegates
+     to this module. -->
+<script src="/static/js/ligandreceptor.js"></script>
+<!-- The arrow renderer for a tool's `vectors` result. Loaded before plugins.js,
+     which installs a field on it, and after viewer.js, which spreads its layers
+     into every setProps site — both reference it only at call time, so this is
+     reading order rather than a load-time dependency. -->
+<script src="/static/js/vectorglyphs.js"></script>
+<script src="/static/js/radial.js"></script>
+<script src="/static/js/plugins.js"></script>
+<!-- Before tabs.js for readability only — every reference is inside a function
+     body and typeof-guarded, exactly like toolpreviews.js below. -->
+<script src="/static/js/toolsGallery.js"></script>
+<script src="/static/js/hierarchy.js"></script>
+<!-- The colour range under the Genes and Obsm colour bars. Before tabs.js,
+     whose build() mounts it. -->
+<script src="/static/js/colorRange.js"></script>
+<script src="/static/js/tabs.js"></script>
+<!-- Transcripts overlay + tab. After tabs.js because it calls TABS.register at
+     load; viewer.js reaches window.PVTranscripts only at call time. -->
+<script src="/static/js/transcripts.js"></script>
+<!-- Image tab: channels and levels of the tissue images. After tabs.js (it
+     calls TABS.register at load) and imagetiles.js, whose state it edits. -->
+<script src="/static/js/imagepanel.js"></script>
+<!-- Replays: the shared player, then the Depth replay (Transcripts). Both reach
+     DOCKABLE_PANELS / PVTranscripts / VIEWER only at call time. -->
+<script src="/static/js/replayPlayer.js"></script>
+<script src="/static/js/depthReplay.js"></script>
+<!-- Multi-omics tab. After tabs.js for the same reason (TABS.register at
+     load); its panels reach DOCKABLE_PANELS / PANEL_INTERACTIONS only at call
+     time, so loading before them is fine. -->
+<script src="/static/js/multiomics.js"></script>
+<script src="/static/js/markerdotplot.js"></script>
+<script src="/static/js/nicheenrichment.js"></script>
+<!-- The compressed axes both volcano plots draw on (diffexp.js, compare.js). -->
+<script src="/static/js/volcanoScale.js"></script>
+<script src="/static/js/diffexp.js"></script>
+<script src="/static/js/moran.js"></script>
+<script src="/static/js/alluvial.js"></script>
+<script src="/static/js/colocalization.js"></script>
+<script src="/static/js/celltypedistribution.js"></script>
+<script src="/static/js/ridgeline.js"></script>
+<script src="/static/js/cellqc.js"></script>
+<script src="/static/js/qcviolincore.js"></script>
+<script src="/static/js/qcviolin.js"></script>
+<script src="/static/js/qcadatamodel.js"></script>
+<script src="/static/js/qccards.js"></script>
+<script src="/static/js/toolpreviews.js"></script>
+<script src="/static/js/polygon.js"></script>
+<!-- 3D Volume selection. Loaded after polygon.js because it publishes through
+     POLYGON.publishSelection; both reference each other only at call time. -->
+<script src="/static/js/volsel.js"></script>
+<script src="/static/js/feature.js"></script>
+<script src="/static/js/gradient.js"></script>
+<script src="/static/js/cellgrid.js"></script>
+<script src="/static/js/livecharts.js"></script>
+<script src="/static/js/lens.js"></script>
+<script src="/static/js/compare.js"></script>
+<script src="/static/js/violin.js"></script>
+<script src="/static/js/sections.js"></script>
+<script src="/static/js/atlas.js"></script>
+<script src="/static/js/atlasImport.js"></script>
+<!-- The assistant's view_context builder. Loaded after atlas.js (reads
+     ATLAS.compositionFingerprint()) and before assistant.js (calls
+     VIEW_CONTEXT.build() from send()); PANEL_REGISTRY/PANEL_RAIL/TABS/VIEWER/
+     POLYGON are all read lazily inside build(), so their own load order
+     relative to this file does not matter. -->
+<script src="/static/js/viewContext.js"></script>
+<script src="/static/js/surfaceDepth.js"></script>
+<script src="/static/js/pathwayGallery.js"></script>
+<script src="/static/js/panelInteractions.js"></script>
+<!-- Minimize rail. Loads after PANEL_INTERACTIONS, which it depends on for
+     placement, z-order and the floating-panel inventory. -->
+<script src="/static/js/panelRail.js"></script>
+<!-- Shared dock/undock controller. Loaded directly after
+     panelInteractions.js because PANEL_INTERACTIONS is its hard
+     dependency for placement, clamping, z-order and release; the
+     controller has no fallback implementation of its own. -->
+<script src="/static/js/dockablePanel.js"></script>
+<!-- Data export (per-cell values and derived results). Load order is the
+     dependency order and is load-bearing: exportProviders.js REGISTERS at
+     parse time, so the registry must already exist, and the registry uses the
+     archive writer. dataexport.js (the panel) comes last. All four sit after
+     dockablePanel.js, which the panel builds itself through. Distinct from
+     exportpanel.js below, which is the SCREENSHOT legend renderer. -->
+<!-- Export folders (frontend/js/exportFolders.js): the store behind the
+     Export sheet — folders and their items, kept on the server per dataset
+     (backend/export_folders.py). DOM-free; loaded before the sheet and before
+     any module that puts an item into a folder. -->
+<script src="/static/js/exportFolders.js"></script>
+<script src="/static/js/exportArchive.js"></script>
+<script src="/static/js/exportRegistry.js"></script>
+<script src="/static/js/exportRecipe.js"></script>
+<script src="/static/js/exportProviders.js"></script>
+<!-- "+": the one button beside a plot, result or selection that puts it into
+     the active export folder (frontend/js/exportAdd.js). Reads the registry's
+     providers to freeze columns, tables and geometry as assets. -->
+<script src="/static/js/exportAdd.js"></script>
+<!-- The edit mode (frontend/js/exportFrame.js): reopening an item puts the
+     app back into the state it was taken from, lays a mode bar over the
+     toolbar and greys out everything that does not change the item; Save
+     changes re-freezes it. Restorers live there, one per module that hands
+     over a recipe. -->
+<script src="/static/js/exportFrame.js"></script>
+<script src="/static/js/exportParams.js"></script>
+<script src="/static/js/exportOpeners.js"></script>
+<!-- Design, the Export's figure canvas: designModel.js is the page as data,
+     designDraw.js draws it on screen and into PNG, SVG and PDF, reportDesigner.js
+     is the canvas and reportWorkspace.js the window that hosts it, so they load
+     in that order. exportSheet.js (the Export sheet) renders exportFolders.js
+     and is opened by dataexport.js (the toolbar button), which comes last. -->
+<script src="/static/js/designModel.js"></script>
+<script src="/static/js/designDraw.js"></script>
+<script src="/static/js/reportDesigner.js"></script>
+<script src="/static/js/reportWorkspace.js"></script>
+<!-- The obs table workspace (frontend/js/columnsWorkspace.js): the folder's
+     columns edited as a table — header strip, removed row, live preview. -->
+<script src="/static/js/columnsWorkspace.js"></script>
+<!-- Browsing a written export's .h5ad through the AnnData-model routes and
+     the shared preview renderer (adataPreviewRender.js). -->
+<script src="/static/js/exportFileBrowser.js"></script>
+<script src="/static/js/exportSheet.js"></script>
+<script src="/static/js/dataexport.js"></script>
+<!-- Gating: the pure gate arithmetic first, then the panel. After
+     dockablePanel.js, which the panel builds itself through. -->
+<script src="/static/js/gatingMath.js"></script>
+<script src="/static/js/gating.js"></script>
+<script src="/static/js/exportpanel.js"></script>
+<!-- Capture and export. captureFigure.js is the figure's layout and drawing
+     (pure; it annotates through exportpanel.js); screenshot.js captures the
+     canvas and owns the dialog's form; captures.js keeps the views, wires the
+     camera button's menu and builds the gallery and preview in the dialog. -->
+<script src="/static/js/captureFigure.js"></script>
+<script src="/static/js/screenshot.js"></script>
+<script src="/static/js/captures.js"></script>
+<script src="/static/js/domcapture.js"></script>
+<!-- The interactive_figure panel renderer. After colors.js (GENE_CMAP,
+     paletteForN, hexToRgb) and deck.gl (loaded at the top of this file),
+     before assistant.js (which calls INTERACTIVE_FIGURE.mount() from its
+     panel renderer). -->
+<!-- Links from an assistant figure to the Cell View (spotlight, gene paint,
+     layer paint), and the non-spatial charts (heatmap, dot plot, bar chart,
+     scatter chart) that carry them. Both before interactiveFigure.js, which
+     dispatches to FIGURE_CHARTS and wires spatial legends to FIGURE_LINKS. -->
+<script src="/static/js/figureLinks.js"></script>
+<script src="/static/js/figureCharts.js"></script>
+<!-- Free-form figures: composed_chart (any plot from marks) and image_map
+     (a clickable matplotlib PNG). Both extend FIGURE_CHARTS, so after it. -->
+<script src="/static/js/figureComposed.js"></script>
+<script src="/static/js/figureImageMap.js"></script>
+<script src="/static/js/interactiveFigure.js"></script>
+<!-- Applies one assistant-requested viewer_action (camera move, etc.)
+     against the live VIEWER/PVMotion — after both are defined, before
+     assistant.js (which calls VIEWER_CONTROL.apply() from _applyViewerAction). -->
+<script src="/static/js/viewerControl.js"></script>
+<script src="/static/js/assistant.js"></script>
+<!-- The home Showcase's lit specimen: three.js r128 (vendored, MIT — see
+     vendor/three/LICENSE), the room, and the surface that drives it. -->
+<script src="/static/vendor/three/three.min.js"></script>
+<script src="/static/js/plinthAssets.js"></script>
+<script src="/static/js/plinthScene.js"></script>
+<script src="/static/js/specimen.js"></script>
+<!-- The Split View's two columns (what #view-chooser shows). Read by app.js at call
+     time only. -->
+<script src="/static/js/splitview.js"></script>
+<!-- The Close button (the panel and #app-closed above). Uses util.js's showModal
+     at call time only. -->
+<script src="/static/js/closeApp.js"></script>
+<!-- The home page's top bar. Nothing else uses either. -->
+<script src="/static/js/homefield.js"></script>
+<script src="/static/js/homebar.js"></script>
+<!-- The Split View's field, title fit and light. -->
+<script src="/static/js/splitfield.js"></script>
+<!-- Post-hoc layers: adds an image, cell boundaries or transcripts to the open
+     dataset (the "+" beside their header buttons). Uses VIEWER and PARAM_HELP. -->
+<script src="/static/js/layerAttach.js"></script>
+<!-- Renaming a dataset from the home page. Before app.js, which calls it when it
+     draws a plate. -->
+<script src="/static/js/datasetRename.js"></script>
+<script src="/static/js/app.js"></script>
+</body>
+</html>

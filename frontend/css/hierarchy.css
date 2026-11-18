@@ -1,0 +1,74 @@
+/* ==========================================================================
+   Hierarchical cell types / niches — the dendrogram and the tree legend
+   (frontend/js/hierarchy.js). The dendrogram is drawn on this app's
+   tokens so it follows the theme; the tree is the ordinary legend row
+   (.legend li: swatch, label, pencil, count, proportion bar) plus a caret, a
+   tri-state checkbox and an indent.
+   ========================================================================== */
+
+.pv-hier { margin: 10px 0 8px; }
+.pv-hier-head {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+  gap: 2px 8px; margin: 0 2px 5px;
+}
+.pv-hier-title {
+  font-family: var(--font-mono); font-size: var(--fs-11); letter-spacing: var(--tracking-cap);
+  text-transform: uppercase; color: var(--text-secondary); white-space: nowrap;
+}
+.pv-hier-hint { font-size: var(--fs-10); color: var(--text-muted); white-space: nowrap; }
+.pv-hier-dendro {
+  width: 100%; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--bg-hover); padding: 5px 6px;
+}
+.pv-hier-colorby { margin: 8px 0 0; }
+
+.hd-svg { width: 100%; height: auto; display: block; }
+.hd-leaf { cursor: pointer; transition: opacity 0.18s ease; }
+.hd-leaf:hover { opacity: 1 !important; }
+.hd-band {
+  cursor: pointer; transition: opacity 0.18s ease;
+  stroke: rgba(0, 0, 0, 0.28); stroke-width: 0.3;
+}
+.hd-band:hover { stroke: var(--text-primary); stroke-width: 0.7; }
+.hd-leaf.off, .hd-band.off { opacity: 0.1; }
+.hd-tree { stroke: var(--text-muted); stroke-opacity: 0.75; stroke-width: 0.5; fill: none; }
+.hd-tree.hd-root { stroke-width: 0.7; }
+/* The level the canvas is painted by. */
+.hd-tier.hd-colorby .hd-band { stroke: var(--accent); stroke-width: 0.6; }
+.hd-leaves.hd-colorby { filter: drop-shadow(0 0 0.6px var(--accent)); }
+
+/* ---- tree rows ---------------------------------------------------------- */
+.legend.pv-tree li.pv-tree-row {
+  gap: 6px;
+  padding-left: calc(2px + var(--depth, 0) * 14px);
+}
+/* `.legend li { display:flex }` outranks the UA's [hidden] rule. */
+.legend.pv-tree li.pv-tree-row[hidden] { display: none; }
+.legend.pv-tree li.pv-tree-row .legend-prop { left: calc(8px + var(--depth, 0) * 14px); }
+
+.pv-tree-caret {
+  flex: 0 0 18px; width: 18px; height: 18px;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--text-muted); border-radius: var(--radius-xs);
+  transition: transform var(--transition), color var(--transition);
+}
+.pv-tree-caret .material-symbols-outlined { font-size: 18px; }
+.pv-tree-row.is-group:hover > .pv-tree-caret { color: var(--text-primary); }
+.pv-tree-row.is-open > .pv-tree-caret { transform: rotate(90deg); }
+
+.pv-tree-check {
+  flex: none; margin: 0; width: 13px; height: 13px;
+  accent-color: var(--accent); cursor: pointer;
+}
+.pv-tree-row.is-group > .label { font-weight: 500; }
+.pv-tree-row.is-leaf > .label { color: var(--text-secondary); }
+.pv-tree-n {
+  flex: none; font-family: var(--font-mono); font-size: var(--fs-10); line-height: 14px;
+  color: var(--text-muted); padding: 0 5px; border: 1px solid var(--border); border-radius: 7px;
+}
+/* A group with only some members shown reads as partial, not as hidden. */
+.pv-tree-row.is-partial > .swatch { opacity: 0.55; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pv-tree-caret, .hd-leaf, .hd-band { transition: none; }
+}

@@ -1,0 +1,129 @@
+/* ==========================================================================
+   homebar.css: the home page's top bar.
+
+   The field of points (homefield.js) behind the dotted wordmark, which stands in
+   the middle with the search, Upload and Example Datasets centred under it; Help and the
+   theme sit in the top-right corner, as Close does in the top-left. The bar paints
+   no ground of its own, so the page's background runs straight through it, and
+   its points thin out past its foot, over the first line of the page, instead of
+   ending at an edge. While specimens pass under it a scrim that fades the same
+   way hides them. Theme tokens only.
+   ========================================================================== */
+
+:root {
+  --hb-gutter: clamp(56px, 4vw, 120px);     /* the page's own */
+  --hb-search: clamp(220px, 26vw, 360px);
+  --hb-word: clamp(48px, min(10vw, 16vh), 220px);   /* the wordmark's size */
+  --hb-top: clamp(30px, 5vh, 60px);         /* air above the wordmark */
+  --hb-gap: clamp(16px, 2.6vh, 28px);       /* between the wordmark and the controls */
+  /* To the foot of the controls: the air, the wordmark, the gap, the row and a little
+     room under it. */
+  --hb-band: calc(var(--hb-top) + var(--hb-word) + var(--hb-gap) + 40px + 22px);
+  --hb-fade: 30px;                          /* how far past that the points thin out */
+}
+
+.hb {
+  position: fixed; inset: 0 0 auto 0; z-index: var(--z-overlay);
+  height: calc(var(--hb-band) + var(--hb-fade));
+  isolation: isolate;
+  pointer-events: none;                     /* only its controls take the pointer */
+}
+.home-field { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; pointer-events: none; }
+.hb::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(to bottom, var(--ink-deep) calc(100% - var(--hb-fade) - 24px), transparent 100%);
+  opacity: 0;
+  transition: opacity 220ms ease;
+}
+.hb.is-under::before { opacity: 1; }
+
+/* One centred column. Codystar's side bearings are equal, so centring the box
+   centres the dots. */
+.hb-in {
+  position: relative; z-index: 1;
+  display: flex; flex-direction: column; align-items: center;
+  height: var(--hb-band); max-width: 2400px; margin-inline: auto;
+  padding: var(--hb-top) var(--hb-gutter) 0;
+}
+.hb-wordmark {
+  display: block; width: max-content; max-width: 100%;
+  font-size: var(--hb-word); line-height: 1; white-space: nowrap;
+  pointer-events: auto;
+  animation: pvWordmarkIn calc(var(--dur-slow) * 2) var(--ease-out) both;
+}
+.hb-row {
+  container-type: inline-size;              /* what it holds depends on the room it has */
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  width: 100%; margin-top: var(--hb-gap);
+}
+.hb-row > * { pointer-events: auto; }
+.hb .material-symbols-outlined { font-size: 17px !important; line-height: 1; }
+
+/* Help and the theme, mirroring Close (closeApp.css): the same size, height and
+   distance from the edge, and the same look. */
+.hb-corner {
+  position: absolute; top: 13px; right: 6px; z-index: 2;
+  display: flex; gap: 6px;
+  pointer-events: auto;
+}
+.hb-corner .cmdbar-icon-btn { width: 26px; height: 26px; padding: 0; border-radius: 50%; }
+.hb-corner .material-symbols-outlined { font-size: 15px !important; }
+
+/* The controls stand on the field, so each carries a little of the ground. */
+.hb-search, .hb-row .hero-cta-btn.ghost {
+  background: color-mix(in srgb, var(--ink-deep) 74%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+.hb-search {
+  display: flex; align-items: center; gap: 9px; flex: 0 1 var(--hb-search);
+  min-width: 140px; height: 38px; padding: 0 8px 0 12px;
+  border: 1px solid var(--rule); border-radius: 10px;
+  color: var(--warm-faint);
+  transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease, color 160ms ease;
+}
+.hb-search:hover { border-color: color-mix(in srgb, var(--warm) 30%, transparent); }
+.hb-search:focus-within {
+  border-color: color-mix(in srgb, var(--phosphor) 60%, transparent);
+  background: color-mix(in srgb, var(--ink-deep) 88%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--phosphor) 13%, transparent);
+  color: var(--warm);
+}
+.hb-search input[type="text"] {
+  flex: 1; min-width: 0; width: auto; height: 100%; padding: 0; margin: 0;
+  border: 0; border-radius: 0; outline: 0; box-shadow: none; background: none;
+  color: var(--warm); font: 400 13.5px/1 var(--font-sans); letter-spacing: 0;
+}
+.hb-search input[type="text"]::placeholder { color: var(--warm-faint); opacity: 1; }
+.hb-search kbd {
+  flex: none; display: grid; place-items: center; min-width: 20px; height: 20px;
+  border: 1px solid var(--rule); border-radius: 5px; background: none;
+  font: 500 11px/1 var(--font-mono); color: var(--warm-faint);
+  transition: opacity 120ms ease;
+}
+.hb-search:focus-within kbd { opacity: 0; }
+
+.hb-row .hero-cta-btn { flex: none; height: 38px; padding: 0 15px 0 12px; gap: 7px; font-size: 13.5px; border-radius: 10px; }
+.hb-row .hero-cta-btn.ghost { font-weight: 500; }
+
+/* The page starts under the bar, and the showcase takes the room left under it, so
+   its Open stays on the first screen, clear of the Assistant's button. */
+#view-home main { padding-top: calc(var(--hb-band) + 20px); }
+.pv-surface-sizer::before { max-height: max(min(26vh, 430px), calc(100vh - var(--hb-band) - 356px)); }
+
+/* Opened on this page, the Assistant stands below the controls, and ends above its
+   own button. Registered so that panelInteractions.js reads the px this comes to,
+   not the formula. */
+@property --analysis-panel-default-top { syntax: "<length>"; inherits: true; initial-value: 70px; }
+:root:has(#view-home.active) { --analysis-panel-default-top: calc(var(--hb-band) - 14px); }
+:root:has(#view-home.active) #assistant-panel.pv-panel-floating {
+  height: min(680px, calc(100vh - var(--analysis-panel-default-top) - 72px));
+}
+
+@container (max-width: 450px) {
+  .hb-row .hero-cta-btn { padding-inline: 11px; }
+  .hb-row .hero-cta-btn > span:last-child { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hb-wordmark { animation: none; }
+}

@@ -1,0 +1,202 @@
+/* ==========================================================================
+   Gating panel (frontend/js/gating.js) — flow cytometry on the tissue.
+
+   The shell is the shared floating chrome (.pv-panel-chrome /
+   .pv-panel-floating, analysis.css); this sheet owns only what is inside it.
+   Tokens only, so both themes follow from style.css / tokens.css.
+
+   Compact on purpose: at the panel's default size the plot, the verdict line
+   and the top types must all be on screen without a scroll, down to a
+   1280×800 window. The per-group breakdown is collapsed until opened.
+   ========================================================================== */
+
+/* Header toggle: icon-only below 1600 px, like #btn-transcripts and #btn-lens;
+   the name stays in aria-label. With the label, a long dataset name would be
+   squeezed to two letters at 1280 px. */
+@media (max-width: 1599px) {
+  #btn-gating > span:not(.material-symbols-outlined) { display: none; }
+}
+
+#gating-panel.pv-panel-floating {
+  position: absolute;
+  z-index: var(--z-dropdown);
+  width: var(--analysis-panel-default-width);
+  max-width: calc(100vw - 24px);
+  max-height: var(--analysis-panel-max-height);
+  overflow: hidden;
+}
+#gating-panel.pv-panel-floating > .pv-panel-header { padding: 7px 10px; }
+.gt-title .material-symbols-outlined { font-size: 15px; color: var(--accent); }
+.gt-body {
+  padding: var(--sp-15) var(--sp-3) var(--sp-2);
+  display: flex; flex-direction: column; gap: var(--sp-15);
+}
+
+/* ---- channels: one row per axis ------------------------------------------ */
+.gt-axes { display: flex; flex-direction: column; gap: var(--sp-1); }
+/* The source column is as wide as its longest name ("Multi-dimensional", not
+   clipped to "Multi-dimen"; just "Gene" / "Obs" without a matrix), up to a
+   cap, and the channel takes the rest. */
+.gt-axis {
+  display: grid;
+  grid-template-columns: 12px minmax(0, auto) minmax(0, 1fr) 64px 46px;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.gt-axis .gt-src { max-width: 148px; }
+.gt-axis-tag {
+  font-family: var(--font-mono); font-size: var(--fs-11); font-weight: 600;
+  color: var(--accent); text-align: center;
+}
+.gt-axis .pv-flat-select { width: 100%; padding-right: 18px; background-position: right 5px center; }
+.gt-gene.input, .gt-cof.input {
+  height: 24px; min-width: 0; width: 100%;
+  font-family: var(--font-mono); font-size: var(--fs-11);
+}
+.gt-gene.input { padding: 0 var(--sp-2); }
+.gt-cof.input { padding: 0 var(--sp-1); text-align: right; }
+.gt-gene[hidden], .gt-chan[hidden], .gt-cof[hidden] { display: none; }
+.gt-axis.is-loading .gt-chan, .gt-axis.is-loading .gt-gene { opacity: 0.6; }
+.gt-axis.is-error .gt-chan, .gt-axis.is-error .gt-gene { border-color: var(--danger); }
+
+/* ---- shape + toggles: one row -------------------------------------------- */
+.gt-modes { display: flex; align-items: center; gap: var(--sp-1); }
+.gt-seg.pv-seg { grid-template-columns: repeat(3, 1fr); flex: 1 1 auto; margin: 0; }
+.gt-seg .pv-seg-btn { padding: 3px 6px; }
+.gt-modes .btn-mini { flex: 0 0 auto; }
+
+/* ---- the plot ------------------------------------------------------------ */
+.gt-plot-wrap { position: relative; width: 100%; }
+.gt-canvas {
+  display: block; touch-action: none; user-select: none;
+  border-radius: var(--radius-sm);
+}
+.gt-canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.gt-canvas.is-dragging { cursor: grabbing; }
+.gt-plot-status {
+  position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%);
+  margin: 0; padding: var(--sp-1) var(--sp-2);
+  font-family: var(--font-mono); font-size: var(--fs-11); color: var(--text-secondary);
+  background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-sm);
+  pointer-events: none;
+}
+.gt-plot-status[hidden] { display: none; }
+.gt-legend {
+  display: flex; align-items: center; gap: var(--sp-2);
+  font-family: var(--font-mono); font-size: var(--fs-10); color: var(--text-muted);
+  margin-top: -2px;
+}
+.gt-legend[hidden] { display: none; }
+.gt-legend-bar { flex: 0 0 72px; height: 5px; border-radius: 3px; }
+
+/* ---- bounds: one row ------------------------------------------------------- */
+.gt-bounds {
+  display: flex; align-items: center; gap: var(--sp-3);
+  font-size: var(--fs-11); color: var(--text-muted);
+}
+.gt-bounds:empty { display: none; }
+.gt-bnd-grp { display: inline-flex; align-items: center; gap: 3px; min-width: 0; }
+.gt-bnd-grp i { font-style: normal; }
+.gt-bnd-tag { font-family: var(--font-mono); font-weight: 600; color: var(--accent); }
+.gt-bnd.input {
+  width: 62px; height: 22px; padding: 0 var(--sp-1);
+  font-family: var(--font-mono); font-size: var(--fs-11); text-align: right;
+}
+.gt-poly-state { font-family: var(--font-mono); color: var(--text-secondary); }
+
+/* ---- the verdict: one line ------------------------------------------------- */
+.gt-verdict {
+  margin: 0;
+  padding: var(--sp-15) var(--sp-2);
+  border-left: 2px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  font-family: var(--font-mono); font-size: var(--fs-12); line-height: var(--lh-snug);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.gt-verdict b { font-weight: 600; color: var(--text-primary); }
+/* A part never splits ("κ" / "0.08"); the line breaks at the " · " between. */
+.gt-verdict > span, .gt-verdict > b { white-space: nowrap; }
+.gt-verdict .gt-v-count { color: var(--accent); }
+.gt-verdict.is-small, .gt-verdict .gt-dim { opacity: 0.55; }
+.gt-verdict.is-approx .gt-v-count, .gt-verdict.is-approx .gt-v-frac { font-style: italic; }
+.gt-badge {
+  display: inline-block; margin-left: 2px; padding: 0 5px;
+  border: 1px solid var(--border); border-radius: var(--radius-pill);
+  font-size: var(--fs-10); line-height: 15px; color: var(--text-muted); white-space: nowrap;
+}
+.gt-sw {
+  display: inline-block; width: 8px; height: 8px; border-radius: 2px;
+  vertical-align: baseline; margin-right: 3px; flex: 0 0 auto;
+}
+.gt-sw-none { background: var(--border); }
+
+/* ---- the top types ---------------------------------------------------------- */
+.gt-types[hidden], .gt-groups[hidden] { display: none; }
+.gt-body > * { flex: none; }
+.gt-body > .gt-groups { flex: 0 1 auto; }
+.gt-body > .gt-live { flex: none; }
+.gt-thead, .gt-trow, .gt-grow {
+  display: grid; align-items: center; gap: var(--sp-2);
+  padding: 0 var(--sp-1);
+  font-variant-numeric: tabular-nums;
+}
+.gt-thead, .gt-trow { grid-template-columns: 8px minmax(0, 1fr) 76px 50px 36px; }
+.gt-thead {
+  font-family: var(--font-mono); font-size: var(--fs-10);
+  letter-spacing: var(--tracking-cap); text-transform: uppercase; color: var(--text-muted);
+  line-height: 16px;
+}
+.gt-thead span:nth-child(n+4) { text-align: right; }
+.gt-type-list, .gt-grp-list { display: flex; flex-direction: column; gap: 1px; }
+.gt-trow, .gt-grow { font-size: var(--fs-11); line-height: 18px; border-radius: var(--radius-xs); }
+.gt-trow { cursor: pointer; }
+.gt-trow:hover { background: var(--bg-hover); }
+.gt-trow.is-ref { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+.gt-trow.is-small, .gt-grow.is-small { opacity: 0.5; }
+.gt-trow .gt-sw, .gt-grow .gt-sw { margin: 0; }
+.gt-tname, .gt-gname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); }
+.gt-tbar, .gt-gbar {
+  position: relative; height: 8px; border-radius: 2px;
+  background: var(--bg-hover); overflow: hidden;
+}
+.gt-tfill, .gt-gfill { position: absolute; left: 0; top: 0; bottom: 0; }
+.gt-gfill { background: var(--accent); opacity: 0.85; }
+/* The expectation: a thin mark at the share among ALL cells. */
+.gt-ttick, .gt-gtick {
+  position: absolute; top: -1px; bottom: -1px; width: 2px; margin-left: -1px;
+  background: var(--text-primary); opacity: 0.8;
+}
+.gt-tn, .gt-gv { font-family: var(--font-mono); text-align: right; color: var(--text-primary); }
+.gt-te, .gt-gn { font-family: var(--font-mono); text-align: right; color: var(--text-muted); }
+
+/* ---- the per-group breakdown: one row until opened --------------------------
+   Opened, its list is the one thing in the body that gives way: a shrinkable
+   flex item with its own small scroll, so the plot, the verdict and the types
+   above it stay where they are at the panel's default height. */
+.gt-groups {
+  display: flex; flex-direction: column; gap: 2px;
+  min-height: 0; flex: 0 1 auto;
+  font-size: var(--fs-11);
+}
+.gt-grp-head { display: flex; align-items: center; gap: var(--sp-2); flex: none; }
+.gt-grp-toggle {
+  background: none; border: 0; padding: 0; cursor: pointer;
+  font-family: var(--font-mono); font-size: var(--fs-10);
+  letter-spacing: var(--tracking-cap); text-transform: uppercase; color: var(--text-muted);
+  line-height: 18px;
+}
+.gt-grp-toggle::before { content: "▸"; display: inline-block; width: 12px; }
+.gt-grp-toggle[aria-expanded="true"]::before { content: "▾"; }
+.gt-grp-toggle:hover { color: var(--text-primary); }
+.gt-grp-head .gt-grp { flex: 0 1 auto; min-width: 0; max-width: 72%; }
+.gt-grow { grid-template-columns: 8px minmax(0, 1fr) 76px 40px 52px; }
+.gt-grp-list { flex: 0 1 auto; min-height: 56px; overflow-y: auto; }
+.gt-grp-list[hidden] { display: none; }
+
+/* Announced text only — kept off screen, in the accessibility tree. */
+.gt-live {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}

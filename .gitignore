@@ -1,0 +1,76 @@
+# ─────────────────────────────────────────────────────────────
+# PointillViz — .gitignore
+# ─────────────────────────────────────────────────────────────
+
+# Converted datasets (large binary cells.bin / gene_counts.bin / obsm_*.bin,
+# coloc caches, thumbnails) — never commit. The backend regenerates
+# datasets/manifest.json as datasets are added/converted.
+datasets/*
+!datasets/.gitkeep
+
+# Runtime upload staging for the wizard.
+uploads/*
+
+# Local scratch work (raw .h5ad inputs, one-off experiments).
+.scratch/
+
+# Raw AnnData and large binary blobs anywhere (belt-and-suspenders so a stray
+# file outside datasets/ can never be committed by accident).
+*.h5ad
+*.bin
+
+# Test output.
+test_artifacts/
+
+# Local working folders.
+/paper/
+/3dDenseTissue/
+
+# Local-only: figure examples and working notes.
+/fig_examples/
+/ASSISTANT_ROADMAP.md
+
+# Node / Playwright test dependencies.
+node_modules/
+
+# Python bytecode / caches.
+__pycache__/
+*.py[cod]
+*.egg-info/
+.ipynb_checkpoints/
+
+# OS / editor cruft.
+.DS_Store
+Thumbs.db
+*.swp
+*~
+
+# Installed community tools, with their own pixi environments. A tool is
+# installed from the online store (the public pointillviz-registry), not
+# authored here, and plugins/ is whatever THIS install happens to have.
+plugins/*
+!plugins/.gitkeep
+
+# PointillViz's own pixi environment (`pixi install`). pixi.toml and
+# pixi.lock ARE tracked.
+.pixi/
+
+# Assistant session scratch. One directory per Claude Code session, holding
+# the scripts it wrote and the figures it published. Per-install and
+# per-session by definition; the published results live in the browser.
+runs/
+
+# Claude Code's per-machine settings.
+.claude/
+.venv-wizard-test/
+
+# Local working notes, kept out of the repository.
+/PLAN.md
+/PLAN_TRANSCRIPTS_MULTIOMICS.md
+/HANDOFF.md
+/V1_TOOLS_REFERENCE.md
+/DESIGN_SYSTEM_V1.md
+/SKILL.md
+/spatial_omics_novel_metrics.md
+/ANTIGRAVITY_LIVE_ACCEPTANCE.md
+/WIZARD_GLASS_INSPECTOR_REPORT.md

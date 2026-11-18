@@ -1,0 +1,140 @@
+/* ==========================================================================
+   PointillViz — renaming a dataset from the home page (datasetRename.js).
+   The edit icon beside a dataset's name (plate headline, Table title cell),
+   the input that takes the name's place, and its status line. Tokens only, so
+   both themes follow body.theme-light.
+   ========================================================================== */
+
+/* ---- the headline row: the name, then its edit icon ---------------------
+   The icon sits right after the name (the name shrink-wraps its text and
+   wraps when it has to), centred on the headline's FIRST line: the row
+   carries .plate-name's font size (style.css) so 1.08em below is that line's
+   height. */
+.plate-name-row {
+  display: flex; align-items: flex-start; gap: var(--sp-2);
+  min-width: 0; margin: 0 0 10px;
+  font-size: clamp(22px, 1.55vw, 30px);
+}
+.plate-name-row > .plate-name { flex: 0 1 auto; min-width: 0; margin: 0; }
+/* A flanker of the Showcase ring is only its picture (home.css hides its
+   name); the row's margin and icon go with the name. */
+.carousel-slot:not([data-slot="0"]) .plate-name-row { display: none; }
+
+/* ---- the edit icon -------------------------------------------------------
+   The plate's own small-chip language (.plate-preview-btn, .plate-menu in
+   home.css): a theme-following round pill, shown on hover or keyboard focus,
+   always on a touch screen. */
+.pv-rename-btn {
+  flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  box-sizing: border-box; width: 22px; height: 22px; padding: 0;
+  margin: calc((1.08em - 22px) / 2) 0 0;
+  font-size: inherit; line-height: 1;
+  background: color-mix(in srgb, var(--ink-deep) 55%, transparent);
+  border: 1px solid var(--rule);
+  border-radius: 50%;
+  color: var(--warm-mute);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--transition), color var(--transition),
+              border-color var(--transition), background var(--transition);
+}
+.pv-rename-btn .material-symbols-outlined { font-size: 14px !important; line-height: 1; }
+.plate:hover .pv-rename-btn,
+.pv-table tbody tr:hover .pv-rename-btn,
+.pv-rename-btn:focus-visible { opacity: 1; }
+.pv-rename-btn:hover {
+  color: var(--warm);
+  border-color: color-mix(in srgb, var(--phosphor) 45%, var(--rule));
+  background: color-mix(in srgb, var(--ink-deep) 88%, transparent);
+}
+.pv-rename-btn:focus-visible { border-radius: 50%; }
+@media (hover: none) {
+  .pv-rename-btn { opacity: 1; }
+}
+
+/* A rename still being saved after its editor went away (Escape or a click
+   away while the request ran): the icon stays visible as a small turning
+   ring until the server answers, and takes no presses (aria-disabled). */
+.pv-rename-btn .pv-rename-spinner { width: 10px; height: 10px; border-width: 1.5px; }
+.pv-rename-btn.is-saving { opacity: 1; cursor: progress; }
+.pv-rename-btn.is-saving .material-symbols-outlined { display: none; }
+.pv-rename-btn.is-saving .pv-rename-spinner { display: inline-block; }
+
+/* The Table's title cell: the title, then the icon, on the row's line. */
+.pv-rename-cell {
+  display: inline-flex; align-items: center; gap: var(--sp-2);
+  max-width: 100%; vertical-align: middle;
+}
+.pv-rename-btn--row { width: 20px; height: 20px; margin: 0; }
+.pv-rename-btn--row .material-symbols-outlined { font-size: 13px !important; }
+
+/* ---- editing: the input takes the name's place ---------------------------- */
+.plate-name-row.is-editing > .plate-name,
+.plate-name-row.is-editing > .pv-rename-btn,
+.pv-rename-cell.is-editing > .cell-title-text,
+.pv-rename-cell.is-editing > .pv-rename-btn { display: none; }
+
+.pv-rename-editor {
+  display: inline-flex; align-items: center; gap: var(--sp-2);
+  min-width: 0;
+}
+.plate-name-row > .pv-rename-editor { display: flex; flex: 1 1 auto; }
+
+/* The headline's face, size, weight, tracking and colour — but the name's real
+   case: the title is stored as typed and the id made from it keeps case, so
+   capitals here would hide what is being written. The negative margins put
+   the text where the headline's was (none on the right, where the "?"
+   follows). Two classes, to beat style.css's input[type="text"] and its
+   body.theme-light twin. */
+.pv-rename-editor .pv-rename-input {
+  box-sizing: border-box; min-width: 0;
+  margin: -3px 0 -3px -7px; padding: 2px 6px;
+  font-family: var(--font-mono); font-weight: 520;
+  letter-spacing: var(--tracking-eye); text-transform: none;
+  color: var(--warm);
+  background: color-mix(in srgb, var(--ink-deep) 45%, transparent);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-xs);
+}
+.plate-name-row .pv-rename-input {
+  flex: 1 1 auto; width: 100%;
+  font-size: inherit; line-height: 1.08;
+}
+.pv-rename-editor--row .pv-rename-input {
+  width: 16ch; max-width: 60vw;
+  font-size: var(--fs-14); line-height: 1.3;
+}
+/* Saving: read-only (focus stays put), dimmed, a small ring turning. */
+.pv-rename-editor.is-busy .pv-rename-input { opacity: 0.6; cursor: progress; }
+.pv-rename-spinner {
+  display: none; flex: none;
+  box-sizing: border-box; width: 12px; height: 12px;
+  border: 2px solid var(--border); border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+.pv-rename-editor.is-busy .pv-rename-spinner { display: inline-block; }
+/* Reduced motion: a closed lit ring rather than a parked arc (as .cmp-loading). */
+@media (prefers-reduced-motion: reduce) {
+  .pv-rename-spinner { border-color: var(--accent); }
+}
+
+/* A refusal: the server's sentence, as a status line under the input. */
+.pv-rename-status {
+  margin: 0 0 12px;
+  font-family: var(--font-mono); font-size: var(--fs-12); line-height: 1.4;
+  letter-spacing: normal; text-transform: none;
+  color: var(--danger);
+  white-space: normal; overflow-wrap: anywhere;
+}
+.pv-rename-status[hidden] { display: none; }
+.pv-table .pv-rename-status { display: block; margin: 4px 0 0; max-width: 44ch; }
+.pv-table .pv-rename-status[hidden] { display: none; }
+
+/* While a plate's name is edited the plate is a form, not a link: no lift
+   under the pointer or press, and no pointing hand. */
+.plate.is-renaming,
+.plate.is-renaming:hover,
+.plate.is-renaming:active { transform: none; cursor: default; }
+.pv-table tbody tr.is-renaming { cursor: default; }

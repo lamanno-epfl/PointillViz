@@ -1,0 +1,612 @@
+/* PointillViz — Atlas: the docked section strip and the Atlas analysis tab.
+ *
+ * The strip is a real layout row (not an overlay): #viewer-stage is a column
+ * flex whose first child is the canvas wrap (flex:1, min-height:0) and whose
+ * second is this strip (flex:0 0 auto). deck.gl re-fits itself, and the
+ * canvas overlays — scale bar, minimap, scatter control — stay pinned to the
+ * canvas because they are absolute against #viewer-canvas-wrap.
+ *
+ * Visual family: the command-center HUD dock. Mono caps for labels, a hairline
+ * top rule, the shared translucent panel material, the covariate colour
+ * carried as a 3px accent bar on each tile.
+ */
+
+#viewer-stage {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ------------------------------------------------------------------ strip */
+
+#atlas-strip {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-sidebar);
+  border-top: 1px solid var(--border);
+  box-shadow: 0 -12px 30px -22px rgba(0, 0, 0, 0.9);
+  z-index: var(--z-dock, 6);
+  /* NO transition on max-height, deliberately. This strip is a real layout row
+     holding one <canvas> tile per section, and animating max-height animates
+     LAYOUT: every frame of the collapse would re-lay-out the track, then force
+     #viewer-stage's flex:1 canvas wrap to re-measure, which makes deck.gl re-fit
+     — a multi-million-point scene reflowing on every frame of one button press.
+     A transform-based collapse cannot substitute here: the row has to actually
+     give its height back to the canvas, and a transform never changes layout.
+     So the toggle is instant and honest. The feedback is the collapse button's
+     own press state (system.css) plus the chevron flip. */
+  max-height: 210px;
+  overflow: hidden;
+}
+
+#atlas-strip[hidden] { display: none; }
+
+#atlas-strip.collapsed { max-height: 34px; }
+#atlas-strip.collapsed .as-scroller { display: none; }
+
+/* ---- header row ---- */
+
+.as-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--rule-soft);
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.as-head::-webkit-scrollbar { height: 0; }
+
+.as-title { font-weight: 600; color: var(--text-secondary); }
+.as-count { color: var(--phosphor); }
+
+.as-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--rule);
+  flex: 0 0 auto;
+}
+
+.as-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+}
+
+.as-select {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  padding: 2px 4px;
+  cursor: pointer;
+}
+.as-select:hover { border-color: var(--border-hover); }
+
+.as-btn {
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+  padding: 3px 8px;
+  /* transition (hover chrome + press transform) is stated once in system.css,
+     which loads after this sheet and owns all fifteen control families. */
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+.as-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* Multi-select is a MODE, not an action: it stays lit while it is on so the
+   changed meaning of a plain click is visible at a glance.
+   The lit state is chrome, so it wears --accent (which IS phosphor) and
+   its foreground is --accent-ink — the named token for text sitting ON an
+   accent fill. Phosphor is a bright mid-tone; white on it is 1.61:1. */
+.as-btn.is-on {
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.as-btn.is-on:hover {
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-color: var(--accent);
+  filter: brightness(1.08);
+}
+
+/* Composed-cell ceiling chip — a standing statement of fact, not an alarm.
+   Warning colour, no icon, no dismiss; it disappears when the cap lifts. */
+.as-cap {
+  flex: 0 0 auto;
+  color: var(--warning);
+  border: 1px solid color-mix(in srgb, var(--warning) 45%, transparent);
+  background: color-mix(in srgb, var(--warning) 12%, transparent);
+  border-radius: var(--radius-sm);
+  padding: 2px 6px;
+  font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap);
+  cursor: help;
+}
+.as-cap[hidden] { display: none; }
+
+.as-status {
+  color: var(--phosphor);
+  font-size: var(--fs-11);
+  min-width: 60px;
+}
+
+.as-collapse {
+  margin-left: auto;
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  flex: 0 0 auto;
+}
+.as-collapse:hover { color: var(--text-primary); background: var(--bg-hover); }
+.as-collapse .material-symbols-outlined { font-size: 16px; }
+
+/* ---- horizontal gallery ---- */
+
+.as-scroller {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior: contain;
+  scroll-behavior: smooth;
+  cursor: grab;
+}
+.as-scroller.is-dragging { cursor: grabbing; scroll-behavior: auto; }
+.as-scroller.is-dragging .as-tile { pointer-events: none; }
+.as-scroller::-webkit-scrollbar { height: 8px; }
+.as-scroller::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: var(--radius);
+}
+.as-scroller:hover::-webkit-scrollbar-thumb { background: var(--text-muted); }
+
+.as-track {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  padding: 8px 10px;
+  height: 100%;
+  box-sizing: border-box;
+}
+.as-track.is-busy { opacity: 0.55; }
+
+/* ---- group headers (vertical dividers between covariate runs) ---- */
+
+.as-group-head {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  width: 22px;
+  padding: 6px 0;
+  background: none;
+  border: none;
+  border-left: 1px solid var(--rule);
+  cursor: pointer;
+  color: var(--text-muted);
+}
+.as-group-head:hover { color: var(--text-primary); }
+.as-group-head:first-child { border-left: none; }
+
+.as-group-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+
+/* Rotated covariate-group label, at the ramp floor: rotated type is already
+   harder to read than upright type, so it needs the floor more than most. The
+   22px rail fits an 11px vertical column. */
+.as-group-label {
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-height: 118px;
+}
+
+/* ---- section tile ---- */
+
+.as-tile {
+  position: relative;
+  flex: 0 0 auto;
+  width: 116px;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  cursor: pointer;
+  text-align: left;
+  /* .as-tile is not in system.css's control list (its press is a surface
+     press, not a scale — a 116px tile in a long track must not shrink), so
+     it keeps its own transition. */
+  transition: border-color var(--transition), transform var(--transition),
+              box-shadow var(--transition);
+}
+.as-tile:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  /* --elev-2, not a literal black: it follows the theme */
+  box-shadow: var(--elev-2);
+}
+.as-tile.is-active {
+  border-color: var(--phosphor);
+  box-shadow: 0 0 0 1px var(--phosphor) inset,
+              0 0 12px -2px color-mix(in srgb, var(--phosphor) 40%, transparent);
+}
+
+/* Covariate colour: a hairline along the tile's top edge, so grouping stays
+   readable even when the strip is scrolled past its group header. */
+.as-tile-bar {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  z-index: 1;
+}
+
+/* Multi-select checkbox. Only rendered as a box while the mode is on — outside
+   it the phosphor border already says "selected", and a permanent checkbox
+   would imply clicking toggles when it actually isolates. */
+.as-check {
+  position: absolute;
+  top: 7px;
+  left: 6px;
+  z-index: 2;
+  width: 13px;
+  height: 13px;
+  border-radius: var(--radius-xs);
+  display: none;
+  border: 1px solid var(--text-muted);
+  background: color-mix(in srgb, var(--bg-primary) 78%, transparent);
+  transition: var(--transition);
+}
+.as-track.is-multi .as-check { display: block; }
+.as-track.is-multi .as-tile:hover .as-check { border-color: var(--accent); }
+.as-track.is-multi .as-tile.is-active .as-check {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+/* The tick: a rotated L drawn from two borders, so no icon font is needed
+   inside a tile that may render before Material Symbols has loaded. It sits ON
+   the accent fill, so it is drawn in --accent-ink like every other accent
+   foreground. */
+.as-track.is-multi .as-tile.is-active .as-check::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 0.5px;
+  width: 3px;
+  height: 7px;
+  border: solid var(--accent-ink);
+  border-width: 0 1.6px 1.6px 0;
+  transform: rotate(42deg);
+}
+
+.as-thumb-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.015);
+  overflow: hidden;
+  line-height: 0;
+}
+body.theme-light .as-thumb-wrap { background: rgba(0, 0, 0, 0.03); }
+
+.as-thumb {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  background: transparent;
+}
+
+.as-meta {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 3px 6px 5px;
+  font-family: var(--font-mono);
+  /* Tile caption at --fs-11, the ramp floor for UI text; .as-name ellipsises
+     inside the 116px tile. */
+  font-size: var(--fs-11);
+  border-top: 1px solid var(--rule-soft);
+}
+.as-name {
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.as-tile.is-active .as-name { color: var(--text-primary); }
+.as-cells { color: var(--text-muted); flex: 0 0 auto; }
+
+/* ------------------------------------------------- Atlas tab (sidebar) --- */
+
+/* Tab panels are shown/hidden by `.tab-panel` / `.tab-panel.active` in
+   style.css (display:none → display:flex). atlas.css loads AFTER style.css, so
+   a bare `.atlas-panel { display: flex }` — equal specificity, later source —
+   would win over `.tab-panel { display: none }` and leave the Atlas panel
+   mounted on screen next to whichever tab the user switched to. This rule must
+   therefore never touch `display`; it only overrides the panel's own gap. The
+   `.tab-panel` qualifier is deliberate: it keeps the selector above bare
+   single-class rules without reintroducing a display declaration. */
+.tab-panel.atlas-panel { gap: 12px; }
+
+.atlas-metric {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  padding: 2px 0;
+}
+.atlas-metric .k { color: var(--text-muted); }
+.atlas-metric .v { color: var(--text-primary); }
+
+.atlas-chart {
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.atlas-chart svg { display: block; max-width: 100%; height: auto; }
+
+.atlas-bar-row {
+  display: grid;
+  grid-template-columns: 96px 1fr 54px;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  padding: 1px 0;
+}
+.atlas-bar-label {
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.atlas-bar-track {
+  height: 9px;
+  background: var(--bg-elevated);
+  border-radius: var(--radius-xs);
+  overflow: hidden;
+  display: flex;
+}
+.atlas-bar-seg { height: 100%; }
+.atlas-bar-val { color: var(--text-muted); text-align: right; }
+
+.atlas-da-row {
+  display: grid;
+  grid-template-columns: 1fr 68px 46px;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  padding: 2px 0;
+  border-bottom: 1px solid var(--rule-soft);
+}
+/* Header and body sit at the same ramp step; the header separates itself by
+   case, tracking and colour rather than by shrinking below the floor. */
+.atlas-da-row.head {
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-cap);
+  font-size: var(--fs-11);
+  border-bottom: 1px solid var(--rule);
+}
+.atlas-da-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+.atlas-da-dot { width: 8px; height: 8px; border-radius: var(--radius-xs); flex: 0 0 auto; }
+.atlas-da-lfc { text-align: right; }
+.atlas-da-lfc.up { color: var(--da-up); }
+.atlas-da-lfc.down { color: var(--da-down); }
+.atlas-da-p { text-align: right; color: var(--text-muted); }
+/* The significance highlight is the p column's whole point, so it carries its
+   own per-theme token rather than borrowing a chrome colour: --da-sig encodes
+   a statistical threshold, and a data colour should not silently follow a
+   brand tweak. */
+.atlas-da-p.sig { color: var(--da-sig); }
+
+.atlas-note {
+  font-size: var(--fs-11);
+  color: var(--text-muted);
+  line-height: var(--lh-normal);
+}
+.atlas-note.warn { color: var(--warning); }
+.atlas-metric .v.warn { color: var(--warning); }
+
+/* Sections that are also on the canvas, in a composition table that lists the
+   WHOLE cohort. A left rule, not a colour change: the row's own bar segments
+   already own every colour in this component. */
+.atlas-bar-row.is-shown {
+  box-shadow: inset 2px 0 0 var(--phosphor);
+  padding-left: 4px;
+}
+
+/* ------------------------------------------------- differential abundance --
+   Volcano plot: effect size (x) against evidence (y), direction by colour.
+   The two poles are a diverging pair — warm for A, cool for B — validated for
+   protan/deutan separation and ≥3:1 contrast against the panel surface in both
+   themes; below the significance threshold marks drop to neutral ink, because
+   "no evidence" is not a third identity. Text never wears the series colour. */
+
+:root {
+  --da-up: #ef5350;         /* higher in group A */
+  --da-down: var(--indigo); /* higher in group B — one of the two sanctioned
+                               indigo uses: here it ENCODES a direction, it is
+                               not chrome. Chrome is --accent. */
+  --da-sig: var(--phosphor);/* p below the threshold, as TEXT */
+}
+body.theme-light {
+  --da-up: #d32f2f;
+  /* --da-down is deliberately NOT redeclared here. It is an ENCODING
+     (differential-abundance direction), and an encoding that changes hue with
+     the theme is not an encoding — the same rule --cmp-a / --cmp-b / --axis-z
+     follow. It inherits var(--indigo). */
+  --da-sig: #12795a;        /* 4.6:1 on the light panel */
+}
+
+.atlas-volcano {
+  position: relative;
+  margin: 2px 0 4px;
+  overflow: visible;             /* the tooltip lives inside this box */
+}
+.atlas-volcano svg { width: 100%; height: auto; overflow: visible; }
+
+.avl-grid { stroke: var(--rule-soft); stroke-width: 1; }
+.avl-axis { stroke: var(--rule); stroke-width: 1; }
+.avl-ref.zero { stroke: var(--rule); stroke-width: 1; }
+.avl-ref.cut {
+  stroke: var(--text-muted);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+/* CHART text, not UI text. The ramp floor for UI is --fs-11, but these are
+   axis ticks inside an SVG whose tick spacing and label geometry are computed
+   in atlas.js against a 340px sidebar; lifting them to 11px collides the
+   labels. --fs-10 is the lowest real ramp step. */
+.avl-tick,
+.avl-axis-title {
+  font-family: var(--font-mono);
+  font-size: var(--fs-10);
+  fill: var(--text-muted);
+}
+.avl-axis-title { letter-spacing: var(--tracking-cap); }
+/* Surface halo drawn UNDER the glyphs (paint-order), so a label that has to sit
+   over a mark stays readable without the mark being hidden by an opaque box. */
+.avl-lbl {
+  font-family: var(--font-mono);
+  font-size: var(--fs-10);
+  fill: var(--text-primary);
+  stroke: var(--bg-secondary);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  paint-order: stroke fill;
+  pointer-events: none;
+}
+
+/* 1.5px surface ring so overlapping marks stay countable. */
+/* DATA MARK. The only transition is the hover ring's stroke colour — pure
+   feedback. No glow, no scale, no spring on a volcano point. */
+.avl-dot {
+  stroke: var(--bg-secondary);
+  stroke-width: 1.5;
+  cursor: pointer;
+  transition: stroke var(--transition);
+}
+.avl-dot.up { fill: var(--da-up); }
+.avl-dot.down { fill: var(--da-down); }
+.avl-dot.ns { fill: var(--text-secondary); }
+.avl-dot:hover { stroke: var(--accent); }
+
+.avl-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 10px;
+  margin-top: 3px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  color: var(--text-muted);
+}
+.avl-key {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 4px;
+  vertical-align: -1px;
+}
+.avl-key.up { background: var(--da-up); }
+.avl-key.down { background: var(--da-down); }
+.avl-key.ns { background: var(--text-secondary); }
+
+.avl-tip {
+  position: absolute;
+  z-index: var(--z-popover, 30);
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-width: 210px;
+  padding: 5px 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-translucent);
+  backdrop-filter: var(--hud-filter);
+  -webkit-backdrop-filter: var(--hud-filter);
+  box-shadow: var(--elev-1);
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  line-height: var(--lh-snug);
+  color: var(--text-secondary);
+}
+.avl-tip[hidden] { display: none; }
+.avl-tip b { color: var(--text-primary); font-weight: 600; }
+
+/* Home card badge marking a dataset as a multi-section atlas. */
+.plate-atlas-badge {
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+  color: var(--edition);
+  border: 1px solid color-mix(in srgb, var(--edition) 45%, transparent);
+  border-radius: var(--radius-pill);
+  padding: 1px 6px;
+}
+
+/* The atlas import in the wizard is styled in wizardStep1.css (.bn1-at-*, .bn1-dir). */

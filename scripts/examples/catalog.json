@@ -1,0 +1,76 @@
+{
+ "version": 1,
+ "zenodo": {
+  "record": 24279338,
+  "file_url": "https://zenodo.org/records/{record}/files/{file}?download=1"
+ },
+ "categories": [
+  {"id": "2d", "label": "2D"},
+  {"id": "3d", "label": "3D"},
+  {"id": "atlas", "label": "Multi-section (Atlas)"},
+  {"id": "multimodal", "label": "Multimodal"}
+ ],
+ "datasets": [
+  {
+   "slug": "mouse_colon_xenium5k_immgenmaps",
+   "name": "Mouse Colon (Xenium 5K) - ImmGenMaps",
+   "category": "2d",
+   "dataset": "colon_immgenmaps",
+   "facts": {"species": "Mouse", "tissue": "Colon", "technology": "Xenium 5K",
+             "cells": 135232, "features": "5,106 genes",
+             "layers": ["Cell types (3 levels)", "Niches (2 levels)", "Protein channels", "H&E + DAPI images",
+                        "Cell + nucleus boundaries", "Transcripts (synthetic)"]},
+   "zip": "mouse_colon_xenium5k_immgenmaps.zip", "size": 1505379254, "md5": "2d4b5d4fb7bb5415a14d29141294deee"
+  },
+  {
+   "slug": "mouse_maternal_fetal_interface_xenium5k_immgenmaps",
+   "name": "Mouse Maternal-Fetal Interface (Xenium 5K) - ImmGenMaps",
+   "category": "2d",
+   "dataset": "mfi_immgenmaps",
+   "facts": {"species": "Mouse", "tissue": "Maternal-fetal interface (GD16.5)", "technology": "Xenium 5K",
+             "cells": 235803, "features": "5,106 genes",
+             "layers": ["Cell types", "Niches (2 levels)", "Protein channels"]},
+   "zip": "mouse_maternal_fetal_interface_xenium5k_immgenmaps.zip", "size": 198132080, "md5": "da4bb75aa9d33fe0641ec97a165c35b6"
+  },
+  {
+   "slug": "mouse_tissue_array_xenium5k_immgenmaps",
+   "name": "Mouse Tissue Array (Xenium 5K) - ImmGenMaps",
+   "category": "atlas",
+   "dataset": "immgenmaps_tma",
+   "facts": {"species": "Mouse", "tissue": "14 tissues, one tissue microarray", "technology": "Xenium 5K",
+             "cells": 549995, "features": "5,106 genes",
+             "layers": ["14 sections"]},
+   "zip": "mouse_tissue_array_xenium5k_immgenmaps.zip", "size": 1365986813, "md5": "dd6396b190d8b02f96bb5c32eabdd66f"
+  },
+  {
+   "slug": "mouse_3d_e7_embryo_cyclehcr",
+   "name": "Mouse 3D E7 Embryo (cycleHCR)",
+   "category": "3d",
+   "dataset": "e7embryo_3d",
+   "facts": {"species": "Mouse", "tissue": "Embryo (E7)", "technology": "cycleHCR (3D)",
+             "cells": 11029, "features": "254 genes",
+             "layers": ["Cell types"]},
+   "zip": "mouse_3d_e7_embryo_cyclehcr.zip", "size": 1445175, "md5": "8a6e4a515e5ebececbaef8b9e761d142"
+  },
+  {
+   "slug": "human_3d_her2_breast_cancer_imc",
+   "name": "Human 3D HER2+ Breast Cancer (IMC)",
+   "category": "3d",
+   "dataset": "kuett_her2_3d",
+   "facts": {"species": "Human", "tissue": "Breast, HER2+ ductal carcinoma", "technology": "3D imaging mass cytometry",
+             "cells": 108486, "features": "25 proteins",
+             "layers": ["Cell types (2 levels)"]},
+   "zip": "human_3d_her2_breast_cancer_imc.zip", "size": 34591036, "md5": "4a62de80b95ed06b21f8af255afd9001"
+  },
+  {
+   "slug": "mouse_multimodal_brain_muxseq",
+   "name": "Mouse Multi-modal Brain (MuxSeq)",
+   "category": "multimodal",
+   "dataset": "muxseq_5m_brain",
+   "facts": {"species": "Mouse", "tissue": "Brain (adult, EAE model)", "technology": "Spatial-Mux-seq",
+             "cells": 9686, "features": "RNA, ATAC, H3K27ac, H3K27me3, 121 proteins",
+             "layers": ["Clusters", "5 modalities", "Tissue image"]},
+   "zip": "mouse_multimodal_brain_muxseq.zip", "size": 132358113, "md5": "85f2afd5339116b539de33ce2d31ba7b"
+  }
+ ]
+}

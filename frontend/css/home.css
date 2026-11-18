@@ -1,0 +1,1209 @@
+/* ==========================================================================
+   home.css — dashboard, branding (PointillViz), thumbnails, delete UI
+   Loads AFTER style.css; may override.
+   ========================================================================== */
+
+/* ============================ Branding ================================== */
+
+/* THE WORDMARK IS TWO FACES, ON PURPOSE.
+   Codystar is a pointillist dotted display face: at 72–168px on the hero's
+   constellation field every letter is a little point cloud, which is exactly
+   what this app draws — it stays on .pv-logo-xl below.
+   At 22–30px (the cmdbar and the viewer header) its dots merge into mush, and
+   the phosphor glow under it would put the small wordmark at roughly the
+   contrast of cream paper in light theme. So the display face is scoped to
+   the hero and every other instance is set in the mono face at label size,
+   normal weight and normal ink, letting the ⊕ .cmdbar-mark carry the brand
+   at small size. */
+.pv-logo {
+  font-family: var(--font-mono);
+  text-transform: uppercase;
+  font-weight: 500;
+  letter-spacing: var(--tracking-eye);
+  color: var(--warm);
+}
+
+
+
+/* Viewer header instance. Only the LAYOUT lives here — the face, size, ink and
+   tracking are set by viewer.css's .viewer-pv-logo, which loads after this
+   sheet and wins at equal specificity. A font-size here would be a dead
+   declaration. */
+.viewer-pv-logo {
+  margin-right: 4px;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Giant hero wordmark above the headline */
+/* The hero, and ONLY the hero, wears the pointillist display face and its
+   phosphor halo. See the note on .pv-logo above. */
+.pv-logo-xl {
+  font-family: 'Codystar', cursive;
+  font-weight: 400;
+  font-size: clamp(64px, 9vw, 118px);
+  line-height: 0.95;
+  /* NOT --tracking-display. "Large type wants negative tracking" assumes
+     letterforms with a solid stem; Codystar's are point clouds, and pulling
+     them together merges adjacent letters into one constellation. Positive,
+     deliberately, and only here. */
+  letter-spacing: 0.06em;
+  text-shadow:
+    0 0 14px color-mix(in srgb, var(--phosphor) 50%, transparent),
+    0 0 40px color-mix(in srgb, var(--phosphor) 28%, transparent),
+    0 0 80px color-mix(in srgb, var(--phosphor) 14%, transparent);
+}
+@keyframes pvWordmarkIn {
+  0%   { opacity: 0; transform: translateY(8px); filter: blur(6px); }
+  60%  { opacity: 0.6; filter: blur(0); }
+  100% { opacity: 1; transform: translateY(0); filter: blur(0); }
+}
+
+/* ============================ Dashboard toolbar ========================= */
+
+/* Specimen Toolbar. Same shared .pv-glass-surface material as the Specimen
+   Cards; only layout lives here.
+   RADIUS: 6px, off the --radius-* scale on purpose. It is not an independent
+   choice — it mirrors `.plate { border-radius: 6px }` (style.css), and the
+   toolbar, the table shell and the card skeleton must all agree with the cards
+   they sit next to. If the plate radius ever moves onto the scale, these three
+   move with it, together. */
+/* The two gaps the Showcase surface is laid over (see "Plinth surface"):
+   named once here so the surface and the things it meets cannot disagree. */
+.home-index {
+  --toolbar-gap: 18px;
+  --showcase-gap: var(--sp-6);
+}
+.pv-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 18px;
+  padding: 10px 14px;
+  margin: 0 0 var(--toolbar-gap);
+  border-radius: 6px;
+}
+/* Content above the glass ::before / ::after layers (same pattern as .plate). */
+.pv-toolbar > * { position: relative; z-index: 2; }
+
+/* Light theme: the Specimen Card replaces the glass shadow stack with the
+   flatter --elev-1 lift (body.theme-light .plate). Match the card exactly by
+   reusing that same token here. */
+body.theme-light .pv-toolbar,
+body.theme-light .pv-table-wrap { box-shadow: var(--elev-1); }
+.pv-toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.pv-toolbar-right {
+  margin-left: auto;
+  gap: 12px;
+}
+.pv-toolbar-summary {
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+  color: var(--warm-mute);
+}
+
+/* Segmented density toggle */
+.pv-segmented {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  /* Recessed track derived from the glass tokens, so it follows both themes
+     instead of painting a dark block on light glass. */
+  background: var(--glass-inner-shade);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-pill);
+}
+.pv-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-pill);
+  color: var(--warm-faint);
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+  cursor: pointer;
+  /* No `transition` here: .pv-seg is one of the fifteen control families whose
+     hover chrome AND press transform are stated once in system.css (loaded
+     last). A local shorthand would lose the cascade anyway. */
+}
+.pv-seg:hover { color: var(--warm); }
+.pv-seg .material-symbols-outlined { font-size: 15px !important; }
+.pv-seg.active {
+  background: linear-gradient(180deg,
+    color-mix(in srgb, var(--phosphor) 30%, transparent),
+    color-mix(in srgb, var(--phosphor) 14%, transparent));
+  color: var(--warm);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--phosphor) 32%, transparent) inset,
+    0 1px 0 rgba(255,255,255,0.08) inset;
+}
+
+/* Sort dropdown */
+.pv-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px 0 10px;
+  height: 30px;
+  background: var(--glass-inner-shade);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-pill);
+  color: var(--warm-faint);
+}
+.pv-sort .material-symbols-outlined { font-size: 15px !important; }
+.pv-sort select {
+  background: transparent;
+  border: 0;
+  color: var(--warm);
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+  padding: 0 6px;
+  height: 26px;
+  cursor: pointer;
+  outline: none;
+  box-shadow: none;
+}
+.pv-sort select:focus { box-shadow: none; }
+body.theme-light .pv-sort select { color: var(--warm); }
+
+/* Filter chips */
+.pv-chips { gap: 6px; flex-wrap: wrap; }
+.pv-chip {
+  padding: 4px 12px;
+  background: var(--glass-inner-shade);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-pill);
+  color: var(--warm-faint);
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+  cursor: pointer;
+  /* transition owned by system.css — see the note on .pv-seg above. */
+}
+.pv-chip:hover { color: var(--warm); border-color: color-mix(in srgb, var(--phosphor) 30%, var(--rule)); }
+.pv-chip.active {
+  background: color-mix(in srgb, var(--phosphor) 18%, var(--glass-inner-shade));
+  border-color: color-mix(in srgb, var(--phosphor) 45%, var(--glass-border));
+  color: var(--warm);
+}
+/* Hairline between the spatial-mode chips and the Atlas chip. They sit in one
+   row but filter on different axes — mode chips OR among themselves, Atlas
+   narrows whatever they leave — and the rule is what makes that legible
+   without a second toolbar group or a label. */
+.pv-chip-sep {
+  align-self: center;
+  width: 1px;
+  height: 16px;
+  margin: 0 2px;
+  background: var(--glass-border);
+}
+
+/* Refresh icon button */
+.pv-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px; height: 32px;
+  background: var(--glass-inner-shade);
+  border: 1px solid var(--glass-border);
+  border-radius: 50%;
+  color: var(--warm);
+  cursor: pointer;
+  /* transition owned by system.css — see the note on .pv-seg above. */
+}
+.pv-icon-btn:hover {
+  border-color: color-mix(in srgb, var(--phosphor) 40%, var(--rule));
+  background: color-mix(in srgb, var(--glass-inner-shade) 70%, var(--glass-border) 30%);
+}
+.pv-icon-btn .material-symbols-outlined { font-size: 16px !important; }
+/* `linear` is not an unmapped easing here — a rotation has to hold constant
+   angular velocity or it reads as a wobble. One turn, then stop. */
+.pv-icon-btn.spinning .material-symbols-outlined { animation: spin 0.7s linear; }
+
+/* ============================ Enriched plate card ======================= */
+
+/* Make sure the aperture can host an <img class="plate-thumb"> */
+.plate-thumb {
+  width: 100%; height: 100%;
+  object-fit: cover;
+  display: block;
+  opacity: 0.95;
+  transition: transform var(--dur-slow) var(--ease-out),
+              opacity   var(--dur)      var(--ease-std);
+}
+/* Hover zoom feeds the SHARED --thumb-hover multiplier instead of writing
+   `transform` directly, so it composes with the preview-rotation transform
+   (.pv-thumb below) rather than clobbering it. */
+.plate:hover .plate-thumb { --thumb-hover: 1.04; opacity: 1; }
+
+/* -------------------------------------------------------------------------
+   Shared preview-rotation transform (see thumbs.js). Applied to Grid, Table,
+   and View-Chooser thumbnails alike so 2D previews match the saved per-dataset
+   Viewer rotation. At 0° it is the identity, so the default look is unchanged;
+   90°/270° add a contain-fit scale (computed per container) and switch to
+   object-fit:contain so the rotated tissue is centered and never clipped.
+   ------------------------------------------------------------------------- */
+.pv-thumb {
+  transform-origin: center center;
+  transform: rotate(var(--thumb-rot, 0deg))
+             scale(calc(var(--thumb-scale, 1) * var(--thumb-hover, 1)));
+}
+/* `contain` at EVERY angle, and pinned to the host box.
+   - contain: thumbs.js swaps in a raster cropped to the specimen, whose aspect
+     is the tissue's, not the aperture's, so `cover` would crop the specimen.
+     The element qualifier matches style.css's `.plate-aperture img` (0,1,1),
+     which would otherwise keep winning with object-fit:cover.
+   - absolute: this is what stops a preview contributing to its container's
+     intrinsic size. Without it the Table View would grow its rows on every
+     refit, and a crop taller than the Specimen aperture would overflow (a
+     percentage height cannot resolve against the aperture's
+     aspect-ratio-derived height).
+   Every host (.plate-aperture, .pv-table-thumb-box, .chooser-preview) is
+   position:relative. */
+img.pv-thumb {
+  object-fit: contain;
+  position: absolute; inset: 0; width: 100%; height: 100%;
+}
+@media (prefers-reduced-motion: reduce) { .pv-thumb { transition: none; } }
+
+/* -------------------------------------------------------------------------
+   Update Preview icon — a compact action in the Specimen-card header, right of
+   the 2D/3D badge. Mirrors the .plate-menu Liquid-Glass language at a quieter
+   weight so it never dominates the badge.
+   ------------------------------------------------------------------------- */
+/* The two chips that float ON the specimen aperture (this one and .plate-menu).
+   A fixed near-black pill is right over the obsidian card but reads as a dark
+   blob punched into cream paper in light theme. --ink-deep is the same
+   near-black in dark and near-white in light, so one colour-mix covers both
+   grounds and the hover state follows the theme too. */
+.plate-preview-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; padding: 0;
+  background: color-mix(in srgb, var(--ink-deep) 55%, transparent);
+  border: 1px solid var(--rule);
+  border-radius: 50%;
+  color: var(--warm-mute);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--transition), color var(--transition),
+              border-color var(--transition), background var(--transition);
+}
+.plate:hover .plate-preview-btn, .plate-preview-btn:focus-visible { opacity: 1; }
+.plate-preview-btn:hover {
+  color: var(--warm);
+  border-color: color-mix(in srgb, var(--phosphor) 45%, var(--rule));
+  background: color-mix(in srgb, var(--ink-deep) 88%, transparent);
+}
+.plate-preview-btn .material-symbols-outlined { font-size: 14px !important; }
+
+/* Provenance line */
+.plate-prov {
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+  color: var(--warm-faint);
+  margin: 0 0 16px;
+  min-height: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.plate-prov.pending { color: var(--warm-faint); }
+
+/* Date / mtime */
+.plate-date {
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap);
+  color: var(--warm-faint);
+  margin-top: 4px;
+}
+
+/* Sparkline of per-section n_cells */
+.plate-sparkline {
+  display: block;
+  width: 100%;
+  height: 18px;
+  margin: 16px 0 0;
+  overflow: visible;
+}
+/* DATA MARK. The only thing that moves here is opacity, on hover, as feedback
+   — no glow, no spring, no transform. Do not decorate these. */
+.plate-sparkline rect {
+  fill: var(--plate-accent);
+  opacity: 0.55;
+  transition: opacity var(--transition);
+}
+.plate:hover .plate-sparkline rect { opacity: 0.9; }
+
+/* Overflow menu (top-right of card, visible on hover) */
+.plate-menu {
+  position: absolute;
+  top: 8px; right: 8px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px; height: 26px;
+  /* Same theme-following near-black/near-white pill as .plate-preview-btn. */
+  background: color-mix(in srgb, var(--ink-deep) 62%, transparent);
+  border: 1px solid var(--rule);
+  border-radius: 50%;
+  color: var(--warm-mute);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--transition), color var(--transition),
+              border-color var(--transition), background var(--transition);
+}
+.plate:hover .plate-menu, .plate-menu:focus, .plate-menu.open { opacity: 1; }
+.plate-menu:hover {
+  color: var(--warm);
+  border-color: color-mix(in srgb, var(--phosphor) 45%, var(--rule));
+  background: color-mix(in srgb, var(--ink-deep) 88%, transparent);
+}
+.plate-menu .material-symbols-outlined { font-size: 16px !important; }
+
+.plate-menu-pop {
+  position: absolute;
+  top: 38px; right: 8px;
+  z-index: 5;
+  min-width: 168px;
+  /* --glass-bg-strong is the shared "denser glass" token and is declared for
+     both themes, so one line covers both and tracks any material change. */
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  padding: 4px;
+  box-shadow: var(--elev-3);
+  /* The cheap material tier: a 168px menu over the home ambient does not need
+     the 28px sheet blur, and --hud-filter is switched off wholesale by
+     system.css under prefers-reduced-transparency. */
+  backdrop-filter: var(--hud-filter);
+  -webkit-backdrop-filter: var(--hud-filter);
+  display: none;
+}
+.plate-menu-pop.open { display: block; }
+.plate-menu-item {
+  display: flex; align-items: center; gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-sans);
+  font-size: var(--fs-12);
+  color: var(--warm);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--transition), color var(--transition);
+}
+/* The accent tint, so the hover follows the light accent on cream rather than
+   staying the dark theme's mint wash. */
+.plate-menu-item:hover { background: var(--accent-soft); color: var(--warm); }
+.plate-menu-item.danger:hover { background: color-mix(in srgb, var(--danger) 18%, transparent); color: var(--warm); }
+.plate-menu-item .material-symbols-outlined { font-size: 15px !important; color: var(--warm-mute); }
+.plate-menu-item.danger .material-symbols-outlined { color: var(--danger); }
+.plate-menu-sep { height: 1px; background: var(--rule); margin: 4px 2px; }
+
+/* Skeletons (loading state) */
+.plate-skeleton {
+  min-height: 240px;
+  border-radius: 6px;
+  border: 1px solid var(--rule);
+  background:
+    linear-gradient(110deg,
+      rgba(16,19,42,0.6) 8%,
+      rgba(40,50,90,0.32) 18%,
+      rgba(16,19,42,0.6) 33%) 0 0 / 800px 100% no-repeat,
+    linear-gradient(180deg, rgba(16,19,42,0.92), rgba(10,12,24,0.85));
+  animation: shimmer 1.6s linear infinite;
+  position: relative;
+  overflow: hidden;
+}
+body.theme-light .plate-skeleton {
+  background:
+    linear-gradient(110deg,
+      rgba(245,239,223,0.6) 8%,
+      rgba(220,210,180,0.9) 18%,
+      rgba(245,239,223,0.6) 33%) 0 0 / 800px 100% no-repeat,
+    linear-gradient(180deg, #FFFCF4, #F8F2E0);
+}
+
+/* ============================ Table view ================================ */
+
+/* ONE coherent glass container for the whole table — same material and radius
+   as the Specimen Cards. .pv-glass-surface sets overflow:hidden; the axis
+   override below keeps horizontal scrolling while the rounded corners still
+   clip the table. */
+.pv-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-radius: 6px;
+}
+/* The table itself sits above the glass ::before / ::after layers. */
+.pv-table-wrap > * { position: relative; z-index: 2; }
+.pv-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-13);
+  color: var(--warm);
+}
+.pv-table th, .pv-table td {
+  padding: 9px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--glass-border);
+  white-space: nowrap;
+}
+.pv-table thead th {
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+  color: var(--warm-faint);
+  font-weight: 500;
+  /* Header sits slightly more opaque than the body so rows scroll under it
+     legibly. --glass-bg-strong is the shared "denser glass" token, defined for
+     both themes alongside --glass-bg. */
+  background: var(--glass-bg-strong);
+  border-bottom: 1px solid var(--glass-border);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.pv-table th.num, .pv-table td.num { text-align: right; font-family: var(--font-mono); }
+.pv-table th.pv-th-thumb, .pv-table td.pv-th-thumb { width: 44px; padding: 6px 8px; }
+.pv-table th.pv-th-actions, .pv-table td.pv-th-actions { width: 132px; text-align: right; }
+.pv-table tbody tr {
+  cursor: pointer;
+  transition: background var(--transition);
+}
+.pv-table tbody tr:hover {
+  background: color-mix(in srgb, var(--phosphor) 10%, transparent);
+}
+.pv-table tbody tr:hover td { color: var(--warm); }
+.pv-table td.cell-name { font-family: var(--font-mono); color: var(--phosphor); }
+.pv-table td.cell-title { font-family: var(--font-mono); text-transform: uppercase; letter-spacing: var(--tracking-eye); font-size: var(--fs-14); }
+.pv-table td.cell-mode {
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+}
+/* Fixed preview slot. Every dimension is pinned and overflow clipped, so
+   neither a rotated transform nor any JS-applied size can change the row
+   height or column width. */
+.pv-table .pv-table-thumb-box {
+  position: relative; display: block; overflow: hidden;
+  width: 32px; height: 24px; min-width: 32px; min-height: 24px;
+  max-width: 32px; max-height: 24px; flex: none;
+  border-radius: var(--radius-xs);
+  /* Empty-slot tint while a preview loads, in the accent: indigo is reserved
+     for the two places it encodes data (--cmp-a, --axis-z). */
+  background: linear-gradient(135deg, var(--accent-soft), transparent);
+}
+.pv-table .pv-table-thumb {
+  width: 100%; height: 100%;
+  object-fit: cover; display: block; border-radius: var(--radius-xs);
+}
+.pv-table .pv-row-actions {
+  display: inline-flex; gap: 4px;
+  opacity: 0.55;
+  transition: opacity var(--transition);
+}
+.pv-table tbody tr:hover .pv-row-actions { opacity: 1; }
+.pv-table .pv-row-act {
+  background: transparent;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  color: var(--warm-mute);
+  padding: 3px 8px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color var(--transition), border-color var(--transition),
+              background var(--transition);
+}
+.pv-table .pv-row-act:hover { color: var(--warm); border-color: var(--phosphor); }
+.pv-table .pv-row-act.danger:hover { color: var(--danger); border-color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); }
+
+/* ============================ Delete modal ============================== */
+
+.btn-danger {
+  background: var(--danger);
+  color: #fff;
+  border-color: var(--danger);
+}
+.btn-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 86%, white);
+  border-color: var(--danger);
+}
+.btn-danger:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  background: color-mix(in srgb, var(--danger) 50%, var(--bg-card));
+  border-color: color-mix(in srgb, var(--danger) 50%, var(--border));
+}
+
+#delete-modal .modal-dialog { width: min(520px, 92vw); }
+#delete-modal p b { color: var(--danger); font-family: var(--font-mono); }
+#delete-status { min-height: 18px; margin-top: 4px; }
+
+/* ============================ Transient toast =========================== */
+
+.pv-toast-stack {
+  position: fixed;
+  bottom: 24px; right: 24px;
+  /* --z-toast, so the one place that defines "above everything, including
+     modals" stays the one place. */
+  z-index: var(--z-toast);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+.pv-toast {
+  pointer-events: auto;
+  padding: 10px 14px;
+  background: linear-gradient(180deg, rgba(20,24,48,0.96), rgba(10,12,28,0.92));
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-sm);
+  color: var(--warm);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  letter-spacing: var(--tracking-body);
+  /* --elev-3 rather than a literal black shadow, so it follows the theme. */
+  box-shadow: var(--elev-3);
+  animation: pvToastIn var(--dur) var(--ease-out);
+}
+.pv-toast.err  { border-left-color: var(--danger); }
+.pv-toast.warn { border-left-color: var(--warning); }
+/* The return path mirrors the outbound one: --ease-in is the exact geometric
+   mirror of --ease-out, and both runs are --dur. */
+.pv-toast.out  { animation: pvToastOut var(--dur) var(--ease-in) forwards; }
+body.theme-light .pv-toast { background: linear-gradient(180deg, #FFFCF4, #F5EFDF); color: var(--warm); }
+@keyframes pvToastIn  { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes pvToastOut { to   { opacity: 0; transform: translateY(8px); } }
+
+/* ============================ Misc tweaks =============================== */
+
+/* Don't break atmosphere: keep ambient layers under all content */
+#view-home main { position: relative; z-index: 2; }
+
+/* When toolbar is empty (no datasets), still occupy space gracefully */
+.pv-toolbar:empty { display: none; }
+
+/* ============================ Help modal ================================ */
+.pv-help-dialog { width: min(780px, 94vw); max-height: 88vh; }
+.pv-help-dialog > header span:first-child {
+  font-family: var(--font-mono); text-transform: uppercase; letter-spacing: var(--tracking-eye); font-size: var(--fs-18); font-weight: 500;
+}
+.pv-help-body { padding: 22px 26px; overflow: auto; }
+
+.pv-help-steps {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin: 0; padding: 0;
+}
+.pv-help-steps > li {
+  display: grid;
+  grid-template-columns: 32px 1fr;
+  gap: 14px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--rule-soft, var(--border));
+}
+.pv-help-steps > li:last-child { border-bottom: 0; }
+.pv-help-steps .step-num {
+  display: inline-flex;
+  align-items: center; justify-content: center;
+  width: 28px; height: 28px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--phosphor) 18%, transparent);
+  color: var(--phosphor);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  border: 1px solid color-mix(in srgb, var(--phosphor) 35%, var(--rule));
+}
+/* 18 / 16 rather than 18 / 17: two sizes half a pixel apart are a continuum,
+   not a hierarchy. Same three-step drop applies to the copy underneath. */
+.pv-help-steps h4 {
+  font-family: var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-eye);
+  font-size: var(--fs-16);
+  font-weight: 500;
+  margin: 0 0 6px;
+  color: var(--text-primary);
+}
+.pv-help-steps p {
+  font-family: var(--font-sans);
+  font-size: var(--fs-14);
+  line-height: var(--lh-relaxed);
+  color: var(--text-secondary);
+  margin: 0 0 6px;
+}
+.pv-help-steps ul {
+  margin: 8px 0 0 18px;
+  padding: 0;
+}
+.pv-help-steps ul li {
+  font-family: var(--font-sans);
+  font-size: var(--fs-13);
+  line-height: var(--lh-normal);
+  color: var(--text-secondary);
+  margin-bottom: 4px;
+}
+.pv-help-steps code {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  padding: 1px 5px;
+  border-radius: var(--radius-xs);
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+}
+.pv-help-keys {
+  margin-top: 18px;
+  padding: 12px 14px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap);
+  color: var(--text-secondary);
+}
+.pv-help-keys kbd {
+  font-family: var(--font-mono);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  padding: 1px 6px;
+  font-size: var(--fs-11);
+  color: var(--text-primary);
+  margin: 0 2px;
+}
+
+/* ==========================================================================
+   Home showcase — two-column dataset browser
+   --------------------------------------------------------------------------
+   Left: the browsing column (Showcase carousel / Grid / Table).
+   Right: the phosphor specimen panel for whatever the left column selected.
+   Table mode adds `.is-wide`, which drops the right column and returns the
+   manifest to full width (see the markup note in index.html).
+   ========================================================================== */
+
+.home-showcase {
+  display: grid;
+  /* WEIGHT, not parity. In Showcase mode the two columns carry the SAME
+     specimen: the carousel's front card and the panel's instrument stage. Two
+     objects of equal size showing one thing read as a duplicate, however
+     different their jobs are.
+     They are not peers. The right column is the view (the specimen as a lit
+     object — the reason to look at this screen); the ring is the chooser. So
+     the right column takes the larger share and the ring is demoted to a
+     filmstrip: .carousel-slot's width is a clamp() in cqw against the
+     column's own inline size, so narrowing the column shrinks every card
+     in the ring for free, no second breakpoint required.
+     A wider column would also be a TALLER one — .pv-surface-sizer is
+     width-driven at 16/10 — which would push content below the fold, so it
+     is capped against the viewport further down. */
+  grid-template-columns: minmax(0, 0.68fr) minmax(0, 1fr);
+  gap: var(--showcase-gap);
+  /* stretch, not start: the row takes the height of the taller column (the
+     right one's sizer), and the carousel stage below flexes into whatever
+     that is. That is what lands the main card's bottom edge on the row's. */
+  align-items: stretch;
+  width: 100%;
+  /* The tick rail sits BELOW the carousel stage, so without reserving the same
+     strip on the right the card would stop exactly this far above the panel's
+     bottom edge. Both columns give up the same height, so their content ends on
+     one line. */
+  --rail-space: 13px;
+}
+.home-showcase.is-wide { grid-template-columns: minmax(0, 1fr); }
+.home-showcase.is-wide .showcase-right { display: none; }
+
+.showcase-left { min-width: 0; display: flex; flex-direction: column; }
+
+/* The specimen tracks the reader down the page instead of scrolling out from
+   under the carousel it belongs to. Sticky is also what positions the Plinth
+   surface, which is absolute inside this column. */
+.showcase-right {
+  min-width: 0;
+  position: sticky;
+  top: var(--sp-6);
+  padding-bottom: var(--rail-space);
+}
+
+/* ------------------------------------------------------------- carousel --- */
+
+.pv-carousel {
+  position: relative;
+  width: 100%;
+  padding: 4px 0 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  /* Size container for the ring. Lives on the WRAPPER, not the stage: an
+     element with container-type cannot query itself, so cqw in the stage's own
+     height would fall back to viewport units and stop tracking the column. */
+  container-type: inline-size;
+}
+
+/* Fixed-height stage: plates are absolutely positioned and transformed into
+   their slot, so moving the ring animates transform/opacity only — no layout
+   work, and the surrounding page never reflows as the user steps through. */
+.pv-carousel-stage {
+  position: relative;
+  /* Tall enough for the CENTRE card at full scale (measured ~491px for the
+     richest card: head, aperture, title, provenance, stat row, sparkline) plus
+     room for its shadow. The stage clips, so anything shorter beheads the card
+     it exists to present. */
+  flex: 1 1 auto;
+  min-height: 430px;
+  perspective: 1400px;
+  transform-style: preserve-3d;
+  /* The fan is wider than the column on purpose — the far pair runs off both
+     edges so the ring reads as continuing past the frame. Clip it, then fade
+     the clip so the cut is a horizon rather than a scissor line. */
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 11%, #000 89%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 11%, #000 89%, transparent 100%);
+}
+
+/* Slot wrapper: owns POSITION only. The plate inside keeps its own transforms
+   (hover lift, GSAP Flip during a reflow) — an inline transform on the plate
+   would otherwise override a slot transform set on the same element and drop
+   every card onto the centre. */
+.carousel-slot {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  /* 55cqw of the 0.68fr column: a smaller share would take the centre card
+     down to where the two-line specimen titles start colliding with the
+     accent rule underneath them. The filmstrip demotion is carried by the
+     column, not by squeezing the card past its own content. */
+  width: clamp(230px, 55cqw, 420px);
+  transform:
+    translateX(calc(-50% + var(--slot-x, 0%)))
+    scale(var(--slot-scale, 1))
+    rotateY(var(--slot-rot, 0deg));
+  opacity: var(--slot-op, 1);
+  filter: saturate(var(--slot-sat, 1)) brightness(var(--slot-bri, 1));
+  z-index: var(--slot-z, 1);
+  /* A ring step is a big spatial move, so it runs at --dur-slow on the house
+     ease-out; the accompanying fade/desaturate is chrome and runs at --dur. */
+  transition:
+    transform var(--dur-slow) var(--ease-out),
+    opacity   var(--dur)      var(--ease-std),
+    filter    var(--dur)      var(--ease-std);
+  will-change: transform, opacity;
+  cursor: pointer;
+}
+
+/* The ring. Flankers shrink, desaturate, tilt away and sink behind the centre;
+   the far pair is mostly a suggestion of depth rather than a readable card.
+   Offsets are tuned so each flanker's own centre point clears the neighbour
+   that overlaps it — otherwise the higher card swallows its click target. */
+.carousel-slot[data-slot="0"]  { --slot-x: 0%;      --slot-scale: 1;   --slot-rot: 0deg;   --slot-op: 1;   --slot-z: 5; }
+.carousel-slot[data-slot="-1"] { --slot-x: -76%; --slot-scale: .86; --slot-rot: 15deg;  --slot-op: .78; --slot-z: 4; --slot-sat: .85; --slot-bri: .8; }
+.carousel-slot[data-slot="1"]  { --slot-x: 76%;  --slot-scale: .86; --slot-rot: -15deg; --slot-op: .78; --slot-z: 4; --slot-sat: .85; --slot-bri: .8; }
+.carousel-slot[data-slot="-2"] { --slot-x: -114%; --slot-scale: .72; --slot-rot: 22deg;  --slot-op: .42; --slot-z: 3; --slot-sat: .6;  --slot-bri: .62; }
+.carousel-slot[data-slot="2"]  { --slot-x: 114%;  --slot-scale: .72; --slot-rot: -22deg; --slot-op: .42; --slot-z: 3; --slot-sat: .6;  --slot-bri: .62; }
+/* One slot PAST each edge. Arriving plates are mounted here and moved inward on
+   the next frame; departing plates are sent here and removed on arrival. Never
+   occupied at rest, so it is invisible except during a move. */
+.carousel-slot[data-slot="-3"] { --slot-x: -150%; --slot-scale: .62; --slot-rot: 26deg;  --slot-op: 0; --slot-z: 2; --slot-sat: .5; --slot-bri: .5; }
+.carousel-slot[data-slot="3"]  { --slot-x: 150%;  --slot-scale: .62; --slot-rot: -26deg; --slot-op: 0; --slot-z: 2; --slot-sat: .5; --slot-bri: .5; }
+/* A plate on its way out must not intercept the click that sent it there. */
+.carousel-slot[data-exiting="1"] { pointer-events: none; }
+
+/* .plate carries a staggered rise-in animation for the grid, where cards appear
+   all at once. In the ring a plate's arrival IS the slide, and the two would
+   run against each other — the card fading up from nothing while also
+   travelling, which reads as a flicker rather than motion. */
+.carousel-slot .plate { animation: none; opacity: 1; }
+
+.carousel-slot:not([data-slot="0"]):hover { --slot-op: .95; --slot-bri: .95; }
+
+/* A flanker is reduced to its APERTURE — the specimen image and nothing else.
+   Five full cards cannot fit side by side in half a column, so at any usable
+   spacing the flankers' titles and stat rows would run underneath the centre
+   card and collide with its own. Stripping them to image tiles removes the
+   collision outright, and costs no information: the centre card and the
+   specimen panel both name the selection. It also stops a flanker advertising
+   actions that only the centre card performs (it recentres; it does not
+   open). */
+.carousel-slot:not([data-slot="0"]) .plate-menu,
+.carousel-slot:not([data-slot="0"]) .plate-preview-btn,
+.carousel-slot:not([data-slot="0"]) .plate-head,
+.carousel-slot:not([data-slot="0"]) .plate-name,
+.carousel-slot:not([data-slot="0"]) .plate-prov,
+.carousel-slot:not([data-slot="0"]) .plate-accent-rule,
+.carousel-slot:not([data-slot="0"]) .plate-divider,
+.carousel-slot:not([data-slot="0"]) .plate-stats,
+.carousel-slot:not([data-slot="0"]) .plate-sparkline { display: none; }
+.carousel-slot:not([data-slot="0"]) .plate { padding: 10px; gap: 0; }
+
+/* Slots span the stage so a short flanker tile sits centred against the tall
+   centre card rather than hanging from its top edge. */
+.carousel-slot {
+  height: 100%;
+  display: flex;
+  align-items: center;
+}
+.carousel-slot > .plate { width: 100%; }
+.carousel-slot[data-slot="0"] .plate {
+  /* --elev-3 rather than a literal black: on cream paper the ramp's light
+     tier is a warm rgba(40,36,24,·). */
+  box-shadow: var(--elev-3);
+  /* Fill the stage rather than sitting at its natural height with dead space
+     underneath. The aperture takes the slack, so a taller column buys a bigger
+     specimen preview instead of a taller run of empty card. */
+  height: 100%;
+}
+.carousel-slot[data-slot="0"] .plate-aperture {
+  flex: 1 1 auto;
+  aspect-ratio: auto;
+  max-height: none;
+  min-height: 72px;
+}
+/* On a short stage only the picture gives way: the title, the line under it and
+   the numbers keep their height, and the numbers keep to one row when they fit. */
+.carousel-slot[data-slot="0"] .plate > :not(.plate-aperture) { flex-shrink: 0; }
+.carousel-slot[data-slot="0"] .plate-stats { display: flex; flex-wrap: wrap; column-gap: 16px; }
+@media (max-height: 760px) {
+  .carousel-slot[data-slot="0"] .plate { padding: 14px 16px 16px; }
+  .carousel-slot[data-slot="0"] .plate-accent-rule,
+  .carousel-slot[data-slot="0"] .plate-divider { margin-bottom: 10px; }
+}
+
+.pv-carousel-nav {
+  position: absolute;
+  top: calc(50% - 14px);          /* stage centre; the rail sits below it */
+  transform: translateY(-50%);
+  z-index: 8;
+  width: 38px;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 1px solid var(--glass-border);
+  background: color-mix(in srgb, var(--ink-deep, #0a0c14) 72%, transparent);
+  backdrop-filter: var(--hud-filter);
+  -webkit-backdrop-filter: var(--hud-filter);
+  color: var(--warm-mute);
+  cursor: pointer;
+  transition: var(--transition);
+}
+.pv-carousel-nav.prev { left: 0; }
+.pv-carousel-nav.next { right: 0; }
+.pv-carousel-nav:hover {
+  color: var(--warm);
+  border-color: color-mix(in srgb, var(--phosphor) 55%, var(--glass-border));
+  box-shadow: 0 0 18px -4px var(--glow-phosphor);
+}
+.pv-carousel-nav .material-symbols-outlined { font-size: 22px !important; }
+
+/* Position rail — one tick per specimen, doubles as a direct jump. */
+.pv-carousel-rail {
+  display: flex;
+  justify-content: center;
+  gap: 5px;
+  height: 3px;
+  margin-top: 10px;   /* 3 + 10 = --rail-space */
+  padding: 0 4px;
+  box-sizing: content-box;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.pv-carousel-rail::-webkit-scrollbar { height: 0; }
+.pv-carousel-tick {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 3px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: var(--rule);
+  cursor: pointer;
+  /* `width` IS a layout property, but a 3px-tall tick in a six-item flex rail
+     is not on any per-frame path and scaleX would distort the pill's caps.
+     Kept, on the tokens. */
+  transition: background var(--transition), width var(--transition);
+}
+.pv-carousel-tick:hover { background: var(--warm-faint); }
+.pv-carousel-tick.is-on { width: 30px; background: var(--accent); }
+
+/* ------------------------------------------------------ Plinth surface --- */
+/* The right column shows the selected specimen as one object under one lamp
+   (specimen.js, plinthScene.js). The surface is laid over the WHOLE column
+   and over the gaps around it — the toolbar's bottom margin and the column
+   gutter — so it starts flush against both, with no outer frame.
+
+   The row's height is that of a padded panel with a 16:10 stage and a button
+   (the carousel's front card is sized to end on it); .pv-surface-sizer
+   reproduces exactly that box and nothing else. */
+.pv-surface-sizer {
+  padding: var(--sp-5);
+  visibility: hidden;
+  pointer-events: none;
+}
+.pv-surface-sizer::before {          /* the stage: width-driven, capped */
+  content: "";
+  display: block;
+  aspect-ratio: 16 / 10;
+  min-height: 240px;
+  max-height: min(42vh, 430px);
+}
+.pv-surface-sizer::after {           /* the gap and the button below it */
+  content: "";
+  display: block;
+  height: calc(var(--sp-4) + 43px);
+}
+
+#showcase-right .pv-surface {
+  /* object-scale / atlas-scale: the fraction of the surface width the
+     specimen spans at the widest point of its turn. tilt + elevation: the
+     camera's degrees above the bed — low, because a turning slide needs its
+     whole swept circle, and 28° makes that ellipse match the surface's own
+     proportion. Read by specimen.js. */
+  --plinth-object-scale: .97;
+  --plinth-atlas-scale: .97;
+  --plinth-bed-tilt: 20;
+  --plinth-camera-elevation: 8;
+  position: absolute;
+  top: calc(-1 * var(--toolbar-gap));
+  left: calc(-1 * var(--showcase-gap));
+  right: 0;
+  bottom: 0;
+  isolation: isolate;
+  overflow: hidden;
+  container-type: inline-size;
+  touch-action: pan-y;        /* the wheel and vertical pans stay the page's */
+  /* The room. MUST equal plinthScene.js LOOKS.clear, so the frame before
+     the first render (and the no-WebGL fallback) is the same room. */
+  background: #07080b;
+  color: var(--warm);
+}
+body.theme-light #showcase-right .pv-surface { background: #c6bead; }
+
+/* The boundary with the carousel column is not a drawn line: the gallery is
+   a recess. A soft shadow falls into the room from the left (the wall the
+   column casts) and a hairline of lamplight catches the very edge —
+   brightest where it meets the toolbar, dissolving toward the floor. */
+#showcase-right .pv-surface::after {          /* the lit edge */
+  content: "";
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  width: 1px;
+  z-index: 4;
+  pointer-events: none;
+  background: linear-gradient(180deg,
+    rgba(224, 239, 234, .46) 0%, rgba(224, 239, 234, .33) 15%,
+    rgba(224, 239, 234, .12) 52%, rgba(224, 239, 234, .045) 100%);
+}
+#showcase-right .pv-surface::before {         /* the recess it sits in */
+  content: "";
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  width: 130px;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgba(2, 3, 6, .92) 0, rgba(2, 3, 6, .35) 34%, rgba(2, 3, 6, 0) 100%);
+  -webkit-mask-image: linear-gradient(180deg, transparent 6%, #000 62%, #000 100%);
+          mask-image: linear-gradient(180deg, transparent 6%, #000 62%, #000 100%);
+}
+body.theme-light #showcase-right .pv-surface::after {
+  background: linear-gradient(180deg,
+    rgba(54, 82, 72, .55) 0%, rgba(54, 82, 72, .38) 15%,
+    rgba(54, 82, 72, .15) 52%, rgba(54, 82, 72, .06) 100%);
+}
+body.theme-light #showcase-right .pv-surface::before {
+  background: linear-gradient(90deg, rgba(92, 80, 56, .30) 0, rgba(92, 80, 56, .10) 34%, rgba(92, 80, 56, 0) 100%);
+}
+#showcase-right .pv-surface [hidden] { display: none !important; }
+
+#showcase-right #pl-gl {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  outline: none;
+}
+#showcase-right .pv-surface.is-grab #pl-gl { cursor: grab; }
+#showcase-right .pv-surface.is-grabbing #pl-gl { cursor: grabbing; }
+
+/* Static room: a soft vignette and a fine grain. Chrome only, never over the
+   centre of the pool. */
+#showcase-right .pl-atmos {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    radial-gradient(120% 95% at 46% 40%, transparent 55%, rgba(3, 4, 7, .6) 100%),
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .5  0 0 0 0 .5  0 0 0 0 .5  0 0 0 .13 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+body.theme-light #showcase-right .pl-atmos {
+  background:
+    radial-gradient(120% 95% at 46% 40%, transparent 62%, rgba(92, 80, 56, .16) 100%),
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .3  0 0 0 0 .26  0 0 0 0 .2  0 0 0 .12 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+/* The thumbnail standing in on the bed — while the object's assets are being
+   built, and for good without WebGL. Tilted like the bed, with the tissue's
+   own silhouette as its shadow (the thumbnail is transparent). */
+#showcase-right .pl-card {
+  position: absolute;
+  left: 12%; right: 12%;
+  top: 7%; bottom: 30%;
+  perspective: 1200px;
+  pointer-events: none;
+}
+#showcase-right .pl-card-frame {
+  position: absolute;
+  inset: 0;
+  transform: rotateX(24deg);
+  transform-origin: 50% 70%;
+  filter: drop-shadow(14px 26px 18px rgba(0, 0, 0, .55));
+}
+body.theme-light #showcase-right .pl-card-frame { filter: drop-shadow(14px 26px 18px rgba(42, 36, 23, .28)); }
+
+/* The museum label: a brass rule, the physical dimension line, the name. */
+#showcase-right .pl-label {
+  position: absolute;
+  left: 32px;
+  right: 170px;
+  bottom: 24px;
+  z-index: 2;
+  pointer-events: none;
+}
+#showcase-right .pl-rule {
+  display: block;
+  width: 24px;
+  height: 1px;
+  margin: 0 0 13px;
+  background: var(--edition);
+  transform-origin: 0 50%;
+}
+#showcase-right .pl-mask { overflow: hidden; }
+#showcase-right #pl-dim {
+  /* The copy is uppercased in JS: CSS uppercase would turn µm into ΜM. */
+  font: 400 var(--fs-11)/1.55 var(--font-mono);
+  letter-spacing: var(--tracking-eye);
+  color: var(--warm-mute);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#showcase-right #pl-title {
+  margin: 7px 0 0;
+  max-width: 26ch;
+  color: var(--warm);
+  font-family: var(--font-sans);
+  font-weight: 500;
+  font-size: clamp(28px, 3.6cqw, 40px);
+  line-height: 1.08;
+  letter-spacing: var(--tracking-display);
+  text-transform: none;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+#showcase-right #pl-title .pl-line { display: block; overflow: hidden; padding-bottom: .09em; margin-bottom: -.09em; }
+#showcase-right #pl-title .pl-line-in { display: block; white-space: nowrap; }
+
+/* Open — a pill; it never moves with the room. */
+#showcase-right .pl-open {
+  position: absolute;
+  right: 32px;
+  bottom: 24px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 23px;
+  min-height: 46px;
+  padding: 13px 17px;
+  border: 1px solid rgba(255, 255, 255, .42);
+  border-radius: var(--radius-pill);
+  background: #f6f5ef;
+  color: #141b1a;
+  font: 500 var(--fs-13) var(--font-sans);
+  cursor: pointer;
+  transition: background var(--dur-fast) ease, transform var(--dur-fast) ease, color var(--dur) ease;
+}
+#showcase-right .pl-open:hover { background: #fff; transform: translateY(-2px); }
+/* The house press (system.css) — restated here, because the hover lift above
+   out-ranks system.css's generic :active rule and would swallow it. */
+#showcase-right .pl-open:active { transform: translateY(-2px) scale(.97); transition-duration: var(--dur-press); }
+#showcase-right .pl-open:focus-visible { outline: 2px solid #fff; outline-offset: 5px; }
+#showcase-right .pl-open .material-symbols-outlined { font-size: 17px !important; }
+body.theme-light #showcase-right .pl-open { background: var(--warm); color: #FFFCF4; border-color: rgba(42, 36, 23, .5); }
+body.theme-light #showcase-right .pl-open:hover { background: #3a321f; }
+body.theme-light #showcase-right .pl-open:focus-visible { outline-color: var(--warm); }
+
+/* ---- responsive: one column below the split's comfortable width ---- */
+@media (max-width: 1180px) {
+  .home-showcase { grid-template-columns: minmax(0, 1fr); }
+  /* Relative, not static: the surface is absolute inside it. `top` is the
+     sticky offset above, which a relative box would apply as a shift. */
+  .showcase-right { position: relative; top: auto; }
+  .pv-carousel-stage { min-height: 420px; }
+  /* Stacked: the surface is its own block, and the lit edge runs along the top. */
+  #showcase-right .pv-surface { top: 0; left: 0; }
+  #showcase-right .pv-surface::before { display: none; }
+  #showcase-right .pv-surface::after {
+    left: 0; right: 0; top: 0; bottom: auto;
+    width: auto; height: 1px;
+    background: linear-gradient(90deg, rgba(224, 239, 234, .42) 0%, rgba(224, 239, 234, .30) 30%, rgba(224, 239, 234, 0) 96%);
+  }
+  body.theme-light #showcase-right .pv-surface::after {
+    background: linear-gradient(90deg, rgba(54, 82, 72, .5) 0%, rgba(54, 82, 72, .3) 30%, rgba(54, 82, 72, 0) 96%);
+  }
+}
+@media (max-width: 720px) {
+  .carousel-slot { width: clamp(190px, 58cqw, 240px); }
+  .carousel-slot[data-slot="-1"] { --slot-x: -62%; }
+  .carousel-slot[data-slot="1"]  { --slot-x: 62%; }
+  .carousel-slot[data-slot="-2"], .carousel-slot[data-slot="2"] { display: none; }
+  #showcase-right .pl-label { left: 18px; right: 18px; bottom: 78px; }
+  #showcase-right #pl-title { font-size: clamp(24px, 7.4cqw, 32px); }
+  #showcase-right .pl-open { left: 18px; right: auto; bottom: 20px; gap: 22px; min-height: 40px; padding: 9px 14px; font-size: var(--fs-12); }
+  #showcase-right .pl-card { bottom: 38%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .carousel-slot { transition: none; }
+  #showcase-right .pv-surface * { transition: none !important; }
+  /* The press stays; the movement goes (as in system.css). */
+  #showcase-right .pl-open:hover { transform: none; }
+  #showcase-right .pl-open:active {
+    transform: none;
+    box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--text-primary) 12%, transparent);
+  }
+}

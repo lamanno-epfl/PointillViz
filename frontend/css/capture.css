@@ -1,0 +1,271 @@
+/* Capture and Export (frontend/js/captures.js): the camera button's menu and
+   count, the shutter's flash, and the Export dialog's two panes — the views
+   and the preview. The dialog's own form rows (.capture-row, .capture-opt …)
+   are styled in analysis.css; nothing here restates them. Tokens only; the
+   one literal per tile is the view's own background, handed in as
+   --cap-ground. */
+
+/* ---- the camera button --------------------------------------------------- */
+/* How many views are kept. Sits on the button's corner, takes no room in the
+   header and no pointer events: the button is the control, this is its count. */
+#btn-screenshot { position: relative; }
+#btn-screenshot .cap-count {
+  position: absolute; top: -5px; right: -5px;
+  min-width: 15px; height: 15px; padding: 0 var(--sp-1);
+  border-radius: var(--radius-pill);
+  background: var(--accent); color: var(--accent-ink);
+  font-family: var(--font-mono); font-size: 9px; font-weight: 600; line-height: 15px;
+  text-align: center; font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 2px var(--bg-primary);
+  pointer-events: none;
+}
+#btn-screenshot .cap-count[hidden] { display: none; }
+#btn-screenshot .cap-count.bump { animation: capBump var(--dur) var(--ease-out); }
+@keyframes capBump { from { transform: scale(1.6); } to { transform: scale(1); } }
+
+/* Menu rows that are actions: the key that does the same, and a note. */
+.pv-menu .pv-menu-kbd {
+  margin-left: auto;
+  font-size: var(--fs-10); color: var(--text-muted);
+  min-width: 18px; text-align: center;
+}
+.pv-menu .pv-menu-note {
+  margin-left: auto;
+  font-family: var(--font-mono); font-size: var(--fs-10);
+  letter-spacing: var(--tracking-cap); text-transform: uppercase;
+  color: var(--accent);
+}
+.pv-menu .pv-menu-note:empty { display: none; }
+.pv-menu .pv-menu-note:not(:empty) + .pv-menu-kbd { margin-left: var(--sp-2); }
+#capture-menu { min-width: 232px; }
+
+/* ---- the shutter ---------------------------------------------------------- */
+/* One frame of light over the canvas when a view is kept: the answer to "did
+   that do anything" while the eye is still on the tissue. It never touches the
+   cells' pixels (it is drawn over the wrapper, and is gone before a capture
+   could include it — captures read the GL canvas, not the page). */
+#viewer-canvas-wrap.cap-flash::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  z-index: var(--z-overlay);
+  background: color-mix(in srgb, var(--warm) 14%, transparent);
+  box-shadow: inset 0 0 0 2px var(--accent);
+  animation: capFlash var(--dur) var(--ease-out) forwards;
+}
+@keyframes capFlash { from { opacity: 1; } to { opacity: 0; } }
+
+/* ---- the dialog: two panes around the form -------------------------------- */
+/* A fixed height, so the form does not jump when the figure rows come and go. */
+.capture-dialog .capture-panel.cap-studio {
+  width: min(1280px, 96vw);
+  height: min(820px, 94vh);
+}
+.cap-main {
+  flex: 1 1 auto; min-height: 0;
+  display: grid; grid-template-columns: 332px minmax(0, 1fr);
+}
+/* The status line shares the footer with the two buttons. */
+.capture-dialog .cap-studio .capture-foot { align-items: center; }
+.capture-dialog .cap-studio .capture-status {
+  flex: 1 1 auto; min-width: 0; min-height: 0; margin-right: auto;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+/* ---- the views ------------------------------------------------------------ */
+.cap-roll {
+  display: flex; flex-direction: column; min-height: 0;
+  border-right: 1px solid var(--border);
+  background: var(--bg-secondary);
+  border-bottom-left-radius: 0;
+}
+.cap-roll-head {
+  flex: 0 0 auto;
+  display: flex; align-items: center; gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-3) var(--sp-2) var(--sp-4);
+}
+.cap-roll-count {
+  font-family: var(--font-mono); font-size: var(--fs-10); color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.cap-roll-tools { margin-left: auto; display: inline-flex; gap: var(--sp-1); }
+.cap-tiles {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto;
+  list-style: none; margin: 0; padding: var(--sp-1) var(--sp-3) var(--sp-3) var(--sp-4);
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-3) var(--sp-2); align-content: start;
+}
+.cap-roll-hint {
+  flex: 0 0 auto; margin: 0;
+  padding: var(--sp-2) var(--sp-4) var(--sp-3);
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-11); line-height: var(--lh-normal);
+}
+.cap-roll-hint kbd { font-size: var(--fs-10); }
+
+.cap-tile { position: relative; display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
+/* The picture is the switch: in the export, or not. */
+.cap-tile-pick {
+  position: relative; display: block; width: 100%; padding: 0; box-sizing: border-box;
+  -webkit-user-select: none; user-select: none;
+  aspect-ratio: 16 / 10;
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--cap-ground, var(--canvas-bg));
+  overflow: hidden; cursor: pointer;
+  transition: border-color var(--transition), box-shadow var(--transition);
+}
+.cap-tile-pick canvas {
+  display: block; width: 100%; height: 100%; object-fit: contain;
+  transition: opacity var(--transition), filter var(--transition);
+}
+.cap-tile-pick:hover { border-color: var(--text-muted); }
+.cap-tile-pick:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.cap-tile.is-on .cap-tile-pick {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), 0 0 0 4px var(--accent-soft);
+}
+.cap-tile.is-on .cap-tile-pick:focus-visible { box-shadow: 0 0 0 1px var(--accent), var(--focus-ring); }
+/* Left out: still recognisable, plainly not going. */
+.cap-tile:not(.is-on) .cap-tile-pick canvas { opacity: 0.4; filter: saturate(0.55); }
+
+/* Its place in the export — the panel's letter — or an empty ring. Never
+   colour alone: the ticked tile carries a glyph, the other does not. */
+.cap-tile-tag {
+  position: absolute; top: var(--sp-15); left: var(--sp-15);
+  min-width: 20px; height: 20px; padding: 0 var(--sp-15);
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: var(--radius-pill);
+  background: var(--accent); color: var(--accent-ink);
+  font-family: var(--font-mono); font-size: var(--fs-11); font-weight: 600; line-height: 1;
+}
+.cap-tile-tag .material-symbols-outlined { font-size: var(--fs-13); }
+.cap-tile:not(.is-on) .cap-tile-tag {
+  background: var(--glass-bg-strong); border: 1px solid var(--glass-border-hi);
+}
+.cap-tile-now {
+  position: absolute; left: var(--sp-15); bottom: var(--sp-15);
+  padding: var(--sp-05) var(--sp-15);
+  border-radius: var(--radius-pill);
+  background: var(--glass-bg-strong); border: 1px solid var(--glass-border-hi);
+  font-family: var(--font-mono); font-size: 9px; letter-spacing: var(--tracking-cap);
+  text-transform: uppercase; color: var(--text-primary);
+}
+.cap-tile.is-live .cap-tile-pick { border-style: dashed; }
+.cap-tile.is-live.is-on .cap-tile-pick { border-style: solid; }
+
+/* Corner actions over the picture: discard a kept view, keep the one on screen. */
+.cap-tile-x, .cap-tile-keep {
+  position: absolute; top: var(--sp-15); right: var(--sp-15);
+  height: 20px; padding: 0 var(--sp-15);
+  border-radius: var(--radius-pill);
+  background: var(--glass-bg-strong); border-color: var(--glass-border-hi);
+  color: var(--text-primary);
+}
+.cap-tile-x { width: 20px; padding: 0; opacity: 0.55; }
+.cap-tile:hover .cap-tile-x, .cap-tile-x:focus-visible { opacity: 1; }
+.cap-tile-x:hover { border-color: var(--danger); color: var(--danger); }
+.cap-tile-x .material-symbols-outlined, .cap-tile-keep .material-symbols-outlined { font-size: var(--fs-13); }
+.cap-tile-keep { gap: var(--sp-1); font-size: var(--fs-10); }
+
+.cap-tile-title {
+  width: 100%; min-width: 0; height: 22px; padding: 0 var(--sp-1);
+  border: 1px solid transparent; border-radius: var(--radius-xs); background: transparent;
+  font-family: var(--font-sans); font-size: var(--fs-12); font-weight: 500;
+  color: var(--text-primary); text-overflow: ellipsis;
+}
+.cap-tile-title:hover { border-color: var(--border); }
+.cap-tile-title:focus {
+  outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft);
+  background: var(--bg-card);
+}
+.cap-tile:not(.is-on) .cap-tile-title { color: var(--text-secondary); }
+.cap-tile-meta {
+  padding: 0 var(--sp-1);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--font-mono); font-size: var(--fs-10); color: var(--text-muted);
+}
+
+/* Reordering: where the dragged view will land. */
+.cap-tile.is-dragging .cap-tile-pick { opacity: 0.35; }
+.cap-tile.drop-before::before, .cap-tile.drop-after::after {
+  content: ""; position: absolute; top: 0; bottom: 0; width: 2px;
+  background: var(--accent); border-radius: var(--radius-pill);
+}
+.cap-tile.drop-before::before { left: calc(var(--sp-1) * -1 - 1px); }
+.cap-tile.drop-after::after { right: calc(var(--sp-1) * -1 - 1px); }
+
+/* ---- the stage: preview above the form ------------------------------------ */
+.cap-stage { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.cap-preview {
+  flex: 1 1 0; min-height: 170px; margin: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-2);
+  padding: var(--sp-4) var(--sp-4) var(--sp-3);
+  border-bottom: 1px solid var(--border);
+  background-color: var(--bg-primary);
+  background-image: var(--cc-grid); background-size: var(--cc-grid-size) var(--cc-grid-size);
+  overflow: hidden;
+}
+/* The sheet: what Save writes, at the size it fits here. */
+.cap-preview-canvas {
+  display: block; flex: 0 1 auto; max-width: 100%; min-height: 0;
+  border: 1px solid var(--border); border-radius: var(--radius-xs);
+  box-shadow: var(--elev-2);
+}
+.cap-preview-canvas[hidden] { display: none; }
+.cap-preview-meta {
+  flex: 0 0 auto;
+  font-family: var(--font-mono); font-size: var(--fs-10);
+  letter-spacing: var(--tracking-cap); text-transform: uppercase;
+  color: var(--text-secondary); text-align: center;
+}
+.cap-preview-meta.warn { color: var(--warning); }
+.capture-dialog .cap-stage .capture-body {
+  flex: 0 1 auto; min-height: 0; overflow-y: auto;
+  padding: var(--sp-4) 18px; gap: var(--sp-3);
+}
+.capture-dialog .capture-row[hidden] { display: none; }
+.capture-dialog .capture-opt[hidden] { display: none; }
+/* Where there is room the rows pair up, so the preview keeps the height:
+   Columns | Spacing, Labels | Titles, Format | Resolution, Legend | Scale bar,
+   and the filename across both. The row order in the markup IS the pairing. */
+@media (min-width: 1240px) {
+  .capture-dialog .cap-stage .capture-body {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--sp-6); row-gap: var(--sp-3); align-content: start;
+  }
+  .capture-dialog .cap-stage .capture-row.capture-wide { grid-column: 1 / -1; }
+}
+.capture-dialog .capture-legendsize { flex-wrap: nowrap; }
+.capture-dialog .capture-legend-row.disabled .capture-legendsize { opacity: 0.42; }
+.cap-stepper { display: inline-flex; align-items: center; gap: var(--sp-15); }
+.cap-stepper .btn-mini { width: 26px; height: 26px; padding: 0; font-size: var(--fs-14); line-height: 1; }
+.cap-cols-value {
+  min-width: 22px; text-align: center;
+  font-family: var(--font-mono); font-size: var(--fs-13); color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.cap-stepper-unit {
+  font-family: var(--font-mono); font-size: var(--fs-10);
+  letter-spacing: var(--tracking-cap); text-transform: uppercase; color: var(--text-muted);
+}
+/* A figure sizes every panel's bar itself: no single length to type. */
+.capture-dialog .capture-scale-row.is-per-panel :is(.capture-scale-value, .capture-scale-unit, .capture-scale-auto) { display: none; }
+.cap-scale-note {
+  font-family: var(--font-mono); font-size: var(--fs-10); color: var(--text-muted);
+  letter-spacing: var(--tracking-cap); text-transform: uppercase;
+}
+.capture-dialog .capture-scale-row:not(.is-per-panel) .cap-scale-note { display: none; }
+
+/* ---- narrow windows: the views become a strip above the stage -------------- */
+@media (max-width: 860px) {
+  .capture-dialog .capture-panel.cap-studio { height: min(860px, 96vh); }
+  .cap-main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .cap-roll { border-right: 0; border-bottom: 1px solid var(--border); max-height: 34vh; }
+  .cap-tiles { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); }
+  .cap-roll-hint { display: none; }
+}
+
+/* The flash is light arriving, not movement, but it is still a sudden change
+   of brightness: under reduced motion the count and the toast say
+   the view was kept, and the canvas stays as it was. */
+@media (prefers-reduced-motion: reduce) {
+  #viewer-canvas-wrap.cap-flash::after { display: none; }
+}

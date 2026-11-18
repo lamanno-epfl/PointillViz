@@ -1,0 +1,120 @@
+/* ==========================================================================
+   panelRail.css — the minimize rail for floating analysis panels
+   (frontend/js/panelRail.js).
+
+   A narrow strip at the right edge holding one rounded tab per minimized
+   panel. Collapsed it shows only the panel's icon, so it costs the canvas
+   --pv-rail-width and no more; hovered or focused, the tab slides LEFT out of
+   the strip to reveal the panel's name, over the canvas rather than by
+   reflowing it. The tab's right corners stay square so it reads as tucked into
+   the edge of the window rather than floating near it.
+
+   Tokens only — the glass material, radii, type ramp, elevation and timing all
+   come from tokens.css / style.css. Nothing is redefined here.
+   ========================================================================== */
+
+:root {
+  /* The rail's width has ONE definition, and this is it: panelInteractions.js
+     reads --pv-rail-width off <body> when it places a panel, and
+     #viewer-canvas-wrap subtracts it from the canvas. Zero until a tab exists,
+     so a session that never minimizes anything keeps the layout it would have
+     without the rail. */
+  --pv-rail-width: 0px;
+  --pv-rail-width-open: 40px;
+  --pv-rail-tab-h: 34px;
+  --pv-rail-open-w: 208px;
+  /* One step above PANEL_INTERACTIONS' panel band (Z_BASE 20 .. Z_CEILING 28)
+     and one below --z-popover, so a tab expanding leftwards to show its label
+     paints over the open panel it crosses, while menus, modals and toasts
+     still paint over the rail. */
+  --z-panel-rail: 29;
+}
+body.pv-panel-rail-open { --pv-rail-width: var(--pv-rail-width-open); }
+
+.pv-rail {
+  position: fixed;
+  top: var(--analysis-panel-default-top);
+  right: 0;
+  z-index: var(--z-panel-rail);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  align-items: flex-end;
+  /* The strip itself is only as wide as a collapsed tab. A tab that slides out
+     is allowed to escape it, which is why nothing here clips. */
+  width: var(--pv-rail-width-open);
+  pointer-events: none;
+}
+.pv-rail.is-empty { display: none; }
+.pv-rail > * { pointer-events: auto; }
+
+/* One minimized panel. Collapsed: a rounded rectangle flush with the right
+   edge, icon only. The width transition is what "slides out" — the tab is
+   right-anchored, so growing it moves its left edge leftwards, over the
+   canvas. */
+.pv-rail-tab {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: var(--pv-rail-width-open);
+  height: var(--pv-rail-tab-h);
+  padding: 0 10px;
+  overflow: hidden;
+  white-space: nowrap;
+  cursor: pointer;
+  text-align: left;
+  color: var(--text-secondary);
+  background: var(--panel-translucent);
+  border: 1px solid var(--glass-border);
+  border-right: 0;
+  /* Square on the right: the tab is part of the window edge, not a chip
+     hovering beside it. */
+  border-radius: var(--radius-md) 0 0 var(--radius-md);
+  box-shadow: var(--elev-1);
+  -webkit-backdrop-filter: var(--hud-filter);
+  backdrop-filter: var(--hud-filter);
+  transition: width var(--transition), color var(--transition),
+              background var(--transition), box-shadow var(--transition);
+}
+.pv-rail-tab:hover,
+.pv-rail-tab:focus-visible {
+  width: var(--pv-rail-open-w);
+  color: var(--text-primary);
+  background: var(--glass-bg-strong);
+  box-shadow: var(--elev-2);
+}
+.pv-rail-tab:focus-visible { outline: none; box-shadow: var(--focus-ring), var(--elev-2); }
+.pv-rail-icon { font-size: var(--fs-18); flex: 0 0 auto; }
+/* The label is present at every width — it is what the tab grows to reveal, so
+   it must be laid out (and readable to a screen reader) rather than toggled. */
+.pv-rail-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+}
+
+/* The header control that sends a panel here. Sits with the panel's other
+   header actions; the glyph points the way the panel is about to go, which is
+   the same direction its tab arrives from. */
+.pv-panel-min-btn .material-symbols-outlined { font-size: var(--fs-18); }
+.pv-panel-chrome:not(.pv-panel-floating) .pv-panel-min-btn { display: none; }
+
+/* Leaving along the path the tab arrives on. Short, and reversed on
+   the way back by simply not applying it — the panel reappears at full size in
+   the place it left, which is the whole promise the rail makes. */
+.pv-panel-minimizing {
+  transition: opacity var(--transition), transform var(--transition);
+  transform: translateX(18px) scale(0.985);
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pv-rail-tab { transition: none; }
+  .pv-panel-minimizing { transition: none; transform: none; }
+}

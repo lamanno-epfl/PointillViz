@@ -1,0 +1,361 @@
+/* Import wizard · Step 3: the signal. The one convert step, whichever view the Map step
+   was in.
+
+   Three things on the bench: pictures of the file, the tabs they feed, the tissue at the
+   end of the path. The frame, the tiles and the controls are wizardDesign.css's; the
+   wires, ports and rows are the wire engine's (wizardWires.css). Every rule is scoped under
+   #wstep-convert. */
+
+#wstep-convert {
+  --pb3-row:   clamp(34px, 5vh, 60px);
+  --pb3-pic:   clamp(64px, 6.2vw, 124px);
+  --pb3-disc:  clamp(120px, 19vh, 228px);
+  /* The line that names the dataset, where the Map step's strip says it: under the header,
+     and on a very tall window where that page, at its largest (1036 px), sits centred. */
+  --pb3-head-top: max(16px, calc((100vh - var(--bn-header-h) - 1036px) / 2 + 4px));
+  --pb3-move:  240ms;
+  --pb3-draw:  520ms;
+  --pb3-pulse: 2600ms;
+}
+
+/* ---- The stage: file, gutter, tabs, gutter, end ------------------------------
+   Exactly the canvas under the header, and the same width and edges as the Map step's tiles. */
+#wstep-convert .pb3-stage {
+  position: relative; box-sizing: border-box; flex: none;
+  width: 100%; max-width: var(--bn-page-max); margin-inline: auto;
+  height: calc(100vh - var(--bn-header-h)); overflow: hidden;
+  padding: calc(var(--pb3-head-top) + 28px) var(--bn-page-x);   /* clear of that line, and its mirror below */
+  display: grid; align-items: center;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: auto minmax(56px, 1fr) minmax(272px, 420px) minmax(56px, 0.7fr) minmax(176px, calc(var(--pb3-disc) + 26px));
+  transition: padding-right var(--pb3-move) var(--ease-out);
+}
+/* The board steps aside for the log when there is room to. */
+@media (min-width: 1240px) { #wstep-convert .pb3-stage.is-log-open { padding-right: 604px; } }
+
+#wstep-convert .pb3-file:empty, #wstep-convert .pb3-tabs:empty { visibility: hidden; }
+#wstep-convert .pb3-file { grid-column: 1; }
+#wstep-convert .pb3-tabs { grid-column: 3; }
+#wstep-convert .pb3-end  { grid-column: 5; }
+
+/* What is being converted. */
+#wstep-convert .pb3-head {
+  position: absolute; left: var(--bn-page-x); right: var(--bn-page-x); top: var(--pb3-head-top);
+  display: flex; align-items: center; gap: 6px; min-height: 22px; min-width: 0; padding: 0 2px;
+}
+#wstep-convert .pb3-head .bn-tile-icon { font-size: 16px !important; }
+#wstep-convert .pb3-head-name {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--font-mono); font-size: var(--bn-fs-data); line-height: 20px; color: var(--bn-ink);
+}
+
+/* ---- The file: its own pictures, no words ------------------------------------- */
+#wstep-convert .pb3-file,
+#wstep-convert .pb3-tabs {
+  --pb3-k: 1;
+  position: relative; box-sizing: border-box; padding: var(--sp-2) 0;
+  background: var(--bn-tile); border: 1px solid var(--bn-line); border-radius: var(--bn-r-tile);
+  box-shadow: var(--bn-contact);
+}
+#wstep-convert .pb3-file { width: calc(var(--pb3-pic) + 46px); }
+#wstep-convert .pb3-tabs { min-width: 0; }
+#wstep-convert .pb3-file.is-scroll,
+#wstep-convert .pb3-tabs.is-scroll { max-height: 100%; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--bn-line-strong) transparent; }
+#wstep-convert .pb3-bundle + .pb3-bundle { margin-top: calc(var(--sp-2) * var(--pb3-k)); }
+
+#wstep-convert .pb3-src {
+  display: grid; grid-template-columns: minmax(0, 1fr) var(--port); grid-template-rows: minmax(0, 1fr);
+  column-gap: var(--sp-2); padding: 0 var(--sp-2) 0 var(--sp-3);
+  height: calc(var(--pb3-h, 24px) * var(--pb3-k));
+}
+#wstep-convert .pb3-src--tall { --pb3-h: calc(var(--pb3-row) * 1.08); }
+#wstep-convert .pb3-src--mid  { --pb3-h: calc(var(--pb3-row) * 0.62); }
+#wstep-convert .pb3-src--fan  { --pb3-h: calc(var(--pb3-row) * 0.44); }
+#wstep-convert .pb3-src .pb-src-pic { height: 100%; min-width: 0; padding-block: 2px; box-sizing: border-box; justify-content: flex-end; }
+#wstep-convert .pb3-src .pb-mini { width: 100%; height: 100%; }
+#wstep-convert .pb3-src .pb-mini--strip { height: 8px; }
+#wstep-convert .pb3-src--tall .pb-src-pic { padding-block: 3px; }
+/* A picture of the tissue comes forward when it is pointed at, the small ones barely. */
+#wstep-convert .pb3-src:hover .pb-mini { transform: scale(1.08); transform-origin: right center; }
+#wstep-convert .pb3-src--tall:hover .pb-mini { transform: scale(1.35); }
+/* A fan of histograms would otherwise read as one block of light. */
+#wstep-convert .pb3-src--fan.is-used .pb-mini--hist { color: var(--bn-ink-3); }
+#wstep-convert .pb3-src--fan.is-lit .pb-mini--hist { color: var(--bn-on); }
+#wstep-convert .pb3-src-icon { font-size: 15px !important; font-variation-settings: 'wght' 300; color: var(--bn-ink-3); }
+#wstep-convert .pb3-more { font-family: var(--font-mono); font-size: var(--bn-fs-cap); color: var(--bn-ink-3); font-variant-numeric: tabular-nums; }
+
+/* A column's name, only when its wire is lit. In the gutter, on the wire's own start. */
+#wstep-convert .pb3-src-name {
+  position: absolute; z-index: 6; left: calc(100% + 8px); top: 50%; transform: translateY(-50%);
+  max-width: 22vw; padding: 1px 6px; box-sizing: border-box; pointer-events: none;
+  background: var(--bn-float); border-radius: var(--bn-r-small);
+  font-family: var(--font-mono); font-size: var(--bn-fs-cap); line-height: 14px; color: var(--bn-ink);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  opacity: 0; transition: opacity var(--transition);
+}
+#wstep-convert .pb3-src.is-lit .pb3-src-name,
+#wstep-convert .pb3-src:hover .pb3-src-name { opacity: 1; }
+
+/* ---- The tabs: what is being built ------------------------------------------------ */
+#wstep-convert .pb3-dst {
+  grid-template-columns: var(--port) minmax(0, 1fr) auto var(--port);
+  column-gap: var(--sp-3); padding: 0 var(--sp-2);
+  height: max(26px, calc(var(--pb3-row) * var(--pb3-k)));
+  outline: none;
+}
+#wstep-convert .pb3-dst:focus-visible { box-shadow: inset 0 0 0 2px var(--bn-on); border-radius: var(--bn-r-small); }
+#wstep-convert .pb3-dst .pb-dst-main { grid-template-columns: 18px auto minmax(0, 1fr) auto; column-gap: var(--sp-3); cursor: default; }
+#wstep-convert .pb3-dst .pb-dst-icon { font-size: 18px !important; color: var(--bn-ink-3); transition: color var(--pb3-move); }
+#wstep-convert .pb3-dst .pb-dst-name {
+  display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--font-sans); font-size: var(--bn-fs-label); font-weight: 500; line-height: 20px;
+  color: var(--bn-ink-2); transition: color var(--pb3-move);
+}
+#wstep-convert .pb3-dst .pb-dst-value {
+  font-family: var(--font-mono); font-size: var(--bn-fs-data); line-height: 16px; font-variant-numeric: tabular-nums;
+  text-align: right; white-space: nowrap;
+  color: var(--bn-ink-3); transition: color var(--pb3-move);
+}
+#wstep-convert .pb3-dst .pb-dst-end { display: inline-flex; align-items: center; gap: var(--sp-2); }
+#wstep-convert .pb3-glyph { display: inline-grid; place-items: center; width: 18px; height: 18px; }
+#wstep-convert .pb3-glyph .pb-glyph { font-size: 17px !important; }
+
+/* What stands just before the number, so the numbers keep their column: what was set on this
+   row (a pixel size, a gene transform), then anything worth a look. */
+#wstep-convert .pb3-note { display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--sp-2); min-width: 0; }
+#wstep-convert .pb3-tag { flex: none; font-family: var(--font-mono); font-size: var(--bn-fs-cap); line-height: 14px; color: var(--bn-ink-3); white-space: nowrap; }
+#wstep-convert .pb3-flag { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+#wstep-convert .pb3-flag:empty { display: none; }
+#wstep-convert .pb3-flag .pb-glyph { font-size: 15px !important; }
+#wstep-convert .pb3-note-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--font-mono); font-size: var(--bn-fs-cap); line-height: 14px; color: var(--bn-warn); white-space: nowrap; }
+#wstep-convert .pb3-flag .pv-help { flex: none; margin: 0; }
+
+/* The out port only exists once the row is wired on. */
+#wstep-convert .pb3-out { visibility: hidden; }
+#wstep-convert .pb3-out[data-wire] { visibility: visible; }
+
+/* Built: the number is a fact now. */
+#wstep-convert .pb3-dst.is-built .pb-dst-name,
+#wstep-convert .pb3-dst.is-warn .pb-dst-name,
+#wstep-convert .pb3-dst.is-built .pb-dst-value,
+#wstep-convert .pb3-dst.is-warn .pb-dst-value { color: var(--bn-ink); }
+
+/* Asked for, not built: shape first. A hollow cross, a dim name, no wire on, a broken wire in. */
+#wstep-convert .pb3-dst.is-cut .pb-dst-name { color: var(--bn-ink-3); }
+#wstep-convert .pb3-glyph-cut { font-variation-settings: 'FILL' 0, 'wght' 400; }
+#wstep-convert .pb-wire.pb3-cut .pb-wire-core { stroke-dasharray: 1.3 1.5; }
+
+/* The tick lands. */
+#wstep-convert .pb3-pop { animation: pb3Pop var(--pb3-move) var(--ease-out); }
+@keyframes pb3Pop { 0% { transform: scale(0.35); opacity: 0; } 70% { transform: scale(1.12); opacity: 1; } 100% { transform: scale(1); } }
+
+/* The wire on to the tissue draws faster than the first ones: it is the last beat. */
+#wstep-convert .pb-wire.pb3-seg-b.is-drawing .pb-wire-core { animation-duration: 280ms; }
+
+/* ---- The end of the path: the tissue, the clock, the action -------------------------- */
+/* The disc sits on the board's axis, so the wires fan in evenly; the rest hangs below it. */
+#wstep-convert .pb3-end { position: relative; min-width: 0; display: flex; flex-direction: column; align-items: center; }
+#wstep-convert .pb3-below {
+  position: absolute; top: calc(100% + var(--sp-4)); left: 0; right: 0;
+  display: flex; flex-direction: column; align-items: center; gap: var(--sp-3);
+}
+#wstep-convert .pb3-disc {
+  position: relative; flex: none; box-sizing: border-box; display: grid; place-items: center;
+  width: var(--pb3-disc); height: var(--pb3-disc); border-radius: 50%;
+  border: 1px solid var(--bn-line-strong); background: var(--bn-plate);
+  transition: border-color var(--pb3-draw), box-shadow var(--pb3-draw);
+}
+#wstep-convert .pb3-disc::before {
+  content: ""; position: absolute; inset: 7%; border-radius: 50%;
+  border: 1px solid var(--bn-line); pointer-events: none;
+}
+#wstep-convert .pb3-disc-dots { position: relative; display: block; width: 72%; height: 72%; }
+/* Canvas dots read this colour when they draw: dim until the signal lands. */
+#wstep-convert .pb3-disc-dots .bn-dots { color: var(--bn-ink-3); }
+#wstep-convert .pb3-end.is-on .pb3-disc-dots .bn-dots { color: var(--bn-on); }
+#wstep-convert .pb3-disc-port { position: absolute; left: calc(var(--port) / -2); top: calc(50% - var(--port) / 2); --port-fill: var(--bn-plate); }
+#wstep-convert .pb3-disc.is-empty .pb3-disc-dots {
+  box-sizing: border-box; width: 24%; height: 24%; border-radius: 50%; border: 1px solid var(--bn-ink-3);
+}
+#wstep-convert .pb3-end.is-on .pb3-disc.is-empty .pb3-disc-dots { border-color: var(--bn-on); }
+
+#wstep-convert .pb3-end.is-run .pb3-disc { animation: pb3Breathe var(--pb3-pulse) ease-in-out infinite; }
+@keyframes pb3Breathe {
+  0%, 100% { box-shadow: 0 0 0 0 var(--bn-on-soft); border-color: var(--bn-line-strong); }
+  50%      { box-shadow: 0 0 0 7px var(--bn-on-soft); border-color: var(--bn-on-line); }
+}
+#wstep-convert .pb3-end.is-on .pb3-disc { border-color: var(--bn-on); box-shadow: 0 0 0 7px var(--bn-on-soft); }
+/* The signal lands: one ring, once. */
+#wstep-convert .pb3-end.is-on .pb3-disc::after {
+  content: ""; position: absolute; inset: -1px; border-radius: 50%; pointer-events: none;
+  border: 1.5px solid var(--bn-on);
+  animation: pb3Land var(--pb3-draw) var(--ease-out) forwards;
+}
+@keyframes pb3Land { from { transform: scale(1); opacity: 0.9; } to { transform: scale(1.22); opacity: 0; } }
+
+/* Clock and action share one slot, so nothing moves when one becomes the other. */
+#wstep-convert .pb3-slot { position: relative; display: grid; place-items: center; min-height: var(--bn-h-xl); width: max(var(--pb3-disc), 160px); max-width: 100%; }
+#wstep-convert .pb3-slot[hidden] { display: none; }
+#wstep-convert .pb3-slot > * { grid-area: 1 / 1; }
+#wstep-convert .pb3-clock { color: var(--bn-ink); }
+#wstep-convert .pb3-end.is-on .pb3-clock { visibility: hidden; }
+/* The last stretch of the path: from the tissue to the action. */
+#wstep-convert .pb3-end.is-on .pb3-slot::before {
+  content: ""; position: absolute; left: calc(50% - var(--path-w) / 2); bottom: 100%; width: var(--path-w); height: var(--sp-4);
+  background: var(--bn-on);
+}
+/* It works the moment the reply is in; it only comes into view with the last tick. */
+#wstep-convert #convert-open { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); min-width: 0; line-height: 1.2; }
+#wstep-convert .pb3-end.is-reply:not(.is-on) #convert-open { opacity: 0; transform: translateY(3px); transition: none; }
+#wstep-convert .pb3-end.is-on #convert-open { transition: opacity var(--pb3-move) var(--ease-out), transform var(--pb3-move) var(--ease-out), background-color var(--transition); }
+#wstep-convert .pb3-open-label { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+#wstep-convert .pb3-open-label > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#wstep-convert .pb3-open-label > .pb3-open-name { font-family: var(--font-mono); font-size: var(--bn-fs-cap); font-weight: 500; line-height: 13px; opacity: 0.9; }
+
+/* Multi-file: one segment per call. Only a reply fills one. */
+#wstep-convert .pb3-segs { display: flex; gap: 3px; width: min(160px, 100%); }
+#wstep-convert .pb3-segs[hidden] { display: none; }
+#wstep-convert .pb3-segs i { flex: 1 1 0; height: 3px; border-radius: 2px; background: var(--bn-line-strong); transition: background-color var(--pb3-move); }
+#wstep-convert .pb3-segs i.is-ok { background: var(--bn-on); }
+#wstep-convert .pb3-segs i.is-warn { background: var(--bn-warn); }
+#wstep-convert .pb3-segs i.is-hot { background: var(--bn-err); }
+#wstep-convert .pb3-segs i.is-run { background: var(--bn-on-line); animation: pb3Busy var(--pb3-pulse) ease-in-out infinite; }
+
+/* A job that reports its own progress (an example dataset's): the fraction on the
+   segments' rail, its last message under it. A fraction it does not know sweeps. */
+#wstep-convert .pb3-progress { display: flex; flex-direction: column; align-items: center; gap: 7px; width: min(260px, 100%); }
+#wstep-convert .pb3-progress[hidden] { display: none; }
+#wstep-convert .pb3-progress-bar { position: relative; display: block; width: min(160px, 100%); height: 3px; border-radius: 2px; overflow: hidden; background: var(--bn-line-strong); }
+#wstep-convert .pb3-progress-bar > i { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: inherit; background: var(--bn-on); transition: width var(--pb3-move) var(--ease-out); }
+#wstep-convert .pb3-progress.is-unknown .pb3-progress-bar > i { width: 34%; animation: pb3Sweep 1.6s var(--ease-std) infinite; }
+@keyframes pb3Sweep { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+#wstep-convert .pb3-progress-text {
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--font-mono); font-size: var(--bn-fs-cap); line-height: 14px; font-variant-numeric: tabular-nums; color: var(--bn-ink-2);
+}
+
+#wstep-convert .pb3-cap { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: var(--sp-2); min-height: 28px; }
+#wstep-convert .pb3-time,
+#wstep-convert .pb3-count { font-family: var(--font-mono); font-size: var(--bn-fs-data); font-variant-numeric: tabular-nums; color: var(--bn-ink-2); }
+#wstep-convert .pb3-time[hidden], #wstep-convert .pb3-count[hidden], #wstep-convert .pb3-general[hidden],
+#wstep-convert .pb3-back-mini[hidden], #wstep-convert .pb3-trace[hidden] { display: none; }
+#wstep-convert .pb3-general { display: inline-flex; align-items: center; gap: 5px; font-family: var(--font-mono); font-size: var(--bn-fs-cap); color: var(--bn-warn); }
+#wstep-convert .pb3-general .pb-glyph { font-size: 15px !important; }
+#wstep-convert .pb3-general .pv-help { margin: 0; }
+#wstep-convert .pb3-log-toggle[aria-expanded="true"] { background: var(--bn-raised); color: var(--bn-ink); }
+
+/* ---- Failed -------------------------------------------------------------------------- */
+#wstep-convert .pb3-stage.is-failed {
+  grid-template-columns: auto minmax(56px, 1fr) 62px clamp(112px, 11vw, 168px) minmax(280px, 460px);
+}
+#wstep-convert .pb3-stage.is-failed.is-groups {
+  grid-template-columns: auto minmax(56px, 1fr) minmax(272px, 400px) minmax(40px, 0.4fr) minmax(280px, 400px);
+}
+/* The board steps back to a rail of the tabs' icons: the message needs the room, and no
+   tab has a number to report. */
+#wstep-convert .pb3-stage.is-failed:not(.is-groups) .pb3-tabs { padding-inline: 0; }
+#wstep-convert .pb3-stage.is-failed:not(.is-groups) .pb3-dst { grid-template-columns: var(--port) minmax(0, 1fr); column-gap: var(--sp-1); padding: 0 6px; }
+#wstep-convert .pb3-stage.is-failed:not(.is-groups) .pb3-dst .pb-dst-main { grid-template-columns: 18px; }
+#wstep-convert .pb3-stage.is-failed:not(.is-groups) .pb3-dst .pb-dst-name,
+#wstep-convert .pb3-stage.is-failed:not(.is-groups) .pb3-dst .pb-dst-value,
+#wstep-convert .pb3-stage.is-failed:not(.is-groups) .pb3-dst .pb3-note,
+#wstep-convert .pb3-stage.is-failed:not(.is-groups) .pb3-dst .pb-dst-end,
+#wstep-convert .pb3-stage.is-failed:not(.is-groups) .pb3-dst .pb3-out { display: none; }
+/* The failing tab keeps its name: the one word on the board. */
+#wstep-convert .pb3-stage.is-failed .pb3-dst.is-hot .pb-dst-icon { color: var(--bn-err); }
+#wstep-convert .pb3-stage.is-failed:not(.is-groups) .pb3-dst.is-hot .pb-dst-name {
+  display: block; position: absolute; left: calc(100% + 10px); top: 50%; transform: translateY(-50%);
+  overflow: visible; color: var(--bn-err);
+}
+#wstep-convert .pb3-stage.is-failed .pb3-end { align-items: flex-start; gap: var(--sp-3); }
+#wstep-convert .pb3-stage.is-failed .pb3-below { position: static; align-items: flex-start; gap: var(--sp-3); width: 100%; }
+#wstep-convert .pb3-stage.is-failed .pb3-disc { --pb3-disc: 104px; }
+#wstep-convert .pb3-fail { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-3); min-width: 0; width: 100%; }
+#wstep-convert .pb3-fail[hidden] { display: none; }
+#view-wizard #wstep-convert .pb3-fail-title { margin: 0; font-family: var(--font-sans); font-size: var(--bn-fs-title); font-weight: 500; line-height: 1.3; letter-spacing: -0.01em; color: var(--bn-ink); }
+#wstep-convert .pb3-fail-box { width: 100%; box-sizing: border-box; }
+#wstep-convert .pb3-fail-msg {
+  max-height: 34vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  font-family: var(--font-mono); font-size: var(--bn-fs-data); line-height: 18px; color: var(--bn-ink); user-select: text;
+}
+#wstep-convert .pb3-fail-trace {
+  width: 100%; box-sizing: border-box; margin: 0; max-height: 30vh; overflow: auto; padding: 8px 10px;
+  background: var(--bn-tile); border: 1px solid var(--bn-line); border-radius: var(--bn-r-ctl);
+  white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--bn-fs-cap); line-height: 16px; color: var(--bn-ink-2);
+  user-select: text; scrollbar-width: thin; scrollbar-color: var(--bn-line-strong) transparent;
+}
+#wstep-convert .pb3-fail-trace[hidden] { display: none; }
+#wstep-convert .pb3-fail-actions { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+#wstep-convert .pb3-stage.is-failed .pb3-cap { justify-content: flex-start; min-height: 0; }
+#wstep-convert .pb3-stage.is-failed .pb3-cap:empty { display: none; }
+#wstep-convert .pb3-stage.is-failed .pb3-segs { display: none; }
+
+/* ---- Multi-file: one row per dataset --------------------------------------------------- */
+#wstep-convert .pb3-stage.is-groups .pb3-dst--group .pb-dst-main { grid-template-columns: minmax(40px, auto) minmax(0, 1fr) auto 52px 44px; column-gap: var(--sp-2); }
+/* All failed: nothing to report on any row but that it failed. */
+#wstep-convert .pb3-stage.is-failed.is-groups .pb3-dst--group .pb-dst-main { grid-template-columns: minmax(40px, auto) minmax(0, 1fr) 52px; }
+#wstep-convert .pb3-stage.is-failed.is-groups .pb3-strip,
+#wstep-convert .pb3-stage.is-failed.is-groups .pb3-rowtime { display: none; }
+#wstep-convert .pb3-strip { display: inline-flex; align-items: center; justify-content: flex-end; gap: 3px; min-width: 0; overflow: hidden; }
+#wstep-convert .pb3-strip-icon { font-size: 13px !important; color: var(--bn-ink-3); opacity: 0.55; font-variation-settings: 'wght' 300; transition: color var(--pb3-move), opacity var(--pb3-move); }
+#wstep-convert .pb3-strip-icon.is-built { color: var(--bn-on); opacity: 1; }
+#wstep-convert .pb3-strip-icon.is-warn { color: var(--bn-warn); }
+#wstep-convert .pb3-rowtime { min-width: 40px; text-align: right; font-family: var(--font-mono); font-size: var(--bn-fs-cap); line-height: 14px; font-variant-numeric: tabular-nums; color: var(--bn-ink-3); }
+#wstep-convert .pb3-rowtime.is-running { color: var(--bn-on); }
+#wstep-convert .pb3-dst--group.is-active { background: var(--bn-on-soft); }
+#wstep-convert .pb3-src.is-active .pb-mini { color: var(--bn-on); }
+#wstep-convert .pb3-src.is-queued .pb-mini { opacity: 0.45; }
+#wstep-convert .pb3-dst--group.is-active .pb-dst-value,
+#wstep-convert .pb3-dst--group.is-active .pb-dst-name { color: var(--bn-ink); }
+#wstep-convert .pb3-dst--group:not(.is-active):not(.is-built):not(.is-warn):not(.is-hot) .pb-dst-name { color: var(--bn-ink-3); }
+#wstep-convert .pb3-dst--group.is-hot .pb3-note-text { color: var(--bn-err); }
+#wstep-convert .pb3-busy { animation: pb3Busy var(--pb3-pulse) ease-in-out infinite; color: var(--bn-on); }
+@keyframes pb3Busy { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+#wstep-convert .pb3-openslot { display: inline-grid; place-items: center; width: 22px; height: 22px; }
+#wstep-convert .pb3-row-open { width: 22px; height: 22px; }
+#wstep-convert .pb3-row-open .material-symbols-outlined { font-size: 15px; }
+#wstep-convert .pb3-row-open:hover { color: var(--bn-on); }
+
+/* ---- The log, behind one small button --------------------------------------------------- */
+#wstep-convert .pb3-log .bn-sheet-body { padding: 0; }
+#wstep-convert .pb3-log .convert-log.convert-log {
+  margin: 0; padding: var(--bn-tile-pad); max-height: none; min-height: 100%; box-sizing: border-box;
+  background: none; border: 0; border-radius: 0;
+  font-size: var(--bn-fs-data); line-height: 1.55; color: var(--bn-ink-2); user-select: text;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+
+/* ---- Paper: no glow, so the states read from shape and weight ------------------------------ */
+/* Here traces merge rather than cross, so no paper casing: it would leave gaps at the merge. */
+body.theme-light #wstep-convert .pb-wire .pb-wire-halo { opacity: 0; }
+body.theme-light #wstep-convert .pb3-src.is-used .pb-mini { color: var(--bn-ink-3); }
+body.theme-light #wstep-convert .pb3-src.is-lit .pb-mini,
+body.theme-light #wstep-convert .pb3-src.is-active .pb-mini { color: var(--bn-on); }
+body.theme-light #wstep-convert .pb3-end.is-run .pb3-disc { animation-name: pb3BreatheLight; }
+@keyframes pb3BreatheLight { 0%, 100% { border-color: var(--bn-line-strong); } 50% { border-color: var(--bn-on-line); } }
+body.theme-light #wstep-convert .pb3-end.is-on .pb3-disc { border-width: 2px; box-shadow: none; }
+
+/* ---- Small windows ---------------------------------------------------------------------------- */
+@media (max-width: 900px) {
+  #wstep-convert { --pb3-pic: 56px; --pb3-disc: 104px; }
+  #wstep-convert .pb3-stage {
+    grid-template-columns: auto minmax(28px, 1fr) minmax(236px, 300px) minmax(28px, 0.6fr) minmax(160px, 170px);
+  }
+  #wstep-convert .pb3-stage.is-failed { grid-template-columns: auto minmax(28px, 1fr) 62px 104px minmax(220px, 340px); }
+  /* What no longer fits on a row goes whole, not in pieces: the glyph and its ? still say it. */
+  #wstep-convert .pb3-note-text,
+  #wstep-convert .pb3-strip { display: none; }
+  #wstep-convert .pb3-stage.is-groups:not(.is-failed) .pb3-dst--group .pb-dst-main { grid-template-columns: minmax(40px, auto) minmax(0, 1fr) 52px 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #wstep-convert .pb3-stage { transition: none; }
+  #wstep-convert .pb3-pop,
+  #wstep-convert .pb3-busy,
+  #wstep-convert .pb3-segs i.is-run,
+  #wstep-convert .pb3-progress.is-unknown .pb3-progress-bar > i,
+  #wstep-convert .pb3-end.is-run .pb3-disc { animation: none; }
+  #wstep-convert .pb3-progress-bar > i { transition: none; }
+  #wstep-convert .pb3-end.is-on .pb3-disc::after { content: none; }
+  #wstep-convert .pb3-end #convert-open { transition: none; transform: none; }
+}

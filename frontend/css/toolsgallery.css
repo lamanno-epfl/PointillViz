@@ -1,0 +1,2068 @@
+/* ==========================================================================
+   toolsgallery.css — the Tools tab as a full-workspace view
+   (frontend/js/toolsGallery.js).
+
+   NO SECOND GALLERY. The cards, their groups, their previews and their click
+   handlers are the ones tabs.js builds inside #tab-panel-tools; this
+   sheet only changes where that panel is allowed to spend its width and how
+   its cards are laid out once it has the room. Everything visual comes from
+   the existing tokens and from the .tool-launcher-* rules in style.css — those
+   are extended here, never replaced, so a card in the workspace is the same
+   card as in the sidebar, larger.
+
+   Two mode classes, set together by TOOLS_GALLERY._setMode():
+     #viewer-body.pv-tools-mode  — the LAYOUT switch (who gets the width).
+     body.pv-tools-mode          — the OVERLAY switch (what must stand down
+                                   while the workspace owns the area). Needed
+                                   on <body> because the floating analysis
+                                   panels and the minimize rail are not
+                                   descendants of #viewer-body.
+   ========================================================================== */
+
+/* ---- 1. Layout mode -----------------------------------------------------
+   The outermost tab rail (.tab-strip, flex:0 0 auto inside #viewer-sidebar) is
+   untouched and stays exactly where it is — this hands the rest of the row to
+   #tab-panels, which is where the Tools panel already lives. That is what
+   keeps the workspace a real in-app view rather than an overlay: no fixed
+   positioning, no modal, no reparented DOM, and no second scroll model.
+   ------------------------------------------------------------------------ */
+#viewer-body.pv-tools-mode #viewer-sidebar { flex: 1 1 auto; min-width: 0; }
+#viewer-body.pv-tools-mode #tab-panels { flex: 1 1 auto; min-width: 0; }
+
+/* The canvas stage leaves the layout rather than being narrowed: a stage kept
+   at some residual width would both reserve space the gallery asked for and
+   keep deck.gl painting a strip nobody can read. display:none is the same
+   thing `.view { display: none }` already does to the whole viewer on the way
+   to Home, so it is a state this app is known to survive — nothing is
+   destroyed, no dataset call is repeated, and the camera/paint state lives on
+   VIEWER, not in the box. Restoring it re-fires the ResizeObserver on
+   #viewer-canvas-wrap (viewer.js _observeViewerResize), which is the app's one
+   resize path: repaint, scale bar, minimap, then overlay re-projection. */
+#viewer-body.pv-tools-mode #viewer-stage { display: none; }
+
+/* ---- 2. Panels and rail stand down --------------------------------------
+   Floating analysis panels are position:fixed siblings of the views, so they
+   would hover over the workspace. They are hidden VISUALLY only — no inline
+   style, class or dock state of theirs is touched, so nothing has to be put
+   back on the way out and no second panel manager exists. visibility:hidden
+   also takes them out of the tab order and the accessibility tree, which
+   pointer-events alone would not.
+
+   Matched on the shared chrome classes rather than a copy of
+   PANEL_INTERACTIONS.FLOATING_ANALYSIS: a list restated here would be a second
+   source of truth and would miss the next panel that joins the family. */
+body.pv-tools-mode .analysis-popup,
+body.pv-tools-mode .pv-panel-chrome.pv-panel-floating,
+body.pv-tools-mode #alluvial-panel.alluvial-floating,
+body.pv-tools-mode #pv-panel-rail {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* ---- 3. The workspace panel ---------------------------------------------
+   .tab-panel stays THE single vertical scroll container (style.css), so the
+   per-tab scrollTop memory and overscroll containment are inherited unchanged.
+   Only its sidebar chrome comes off: the fixed --sidebar-width, the right
+   border it drew against the canvas, and the 14px inset that would have run
+   the grid into the rail. Padding moves onto the header and the list so the
+   sticky header can span the full width. */
+#viewer-body.pv-tools-mode #tab-panel-tools {
+  width: auto; min-width: 0;
+  border-right: 0;
+  background: var(--bg-primary);
+  padding: 0 0 var(--sp-10);
+  gap: 0;
+  /* Nothing is laid over a card: the preview overlays live in the detail
+     pane, which is `position: sticky` and therefore its own containing block.
+     This one stops any absolutely positioned descendant from escaping to the
+     viewport. */
+  position: relative;
+  /* THE THREE NUMBERS THE SPLIT IS BUILT ON, declared here so every rule that
+     needs one reads the same value. The first two are WRITTEN BY JS — see
+     TOOLS_GALLERY._observeChrome, one ResizeObserver on the header and the
+     panel — and never read back by it; these declarations are the values that
+     hold until mount() runs, and 132px is the header's measured height at two
+     rows. Erring large is deliberate: too small hides a pinned group heading
+     behind the sticky header, too large only opens a gap.
+     --tools-detail-w clamps the pane between a floor sized for its schematic's
+     legibility and the width past which it is simply a large picture.
+     The floor narrowly misses that target; the arithmetic is written out
+     because it is easy to get wrong. The plate is full-bleed to the pane's
+     PADDING box, not to its border box: .tools-detail carries a 1px border on
+     each side and `scrollbar-gutter: stable`, which reserves this app's global
+     6px scrollbar track (style.css ::-webkit-scrollbar). So at the clamp floor
+     the plate is 520 - 2 - 6 = 512px, i.e. 512 / 172 = 2.98 px per viewBox
+     unit, which puts the 3-unit .tlp-gr-chip at 8.93px — 0.8% UNDER a 3.0
+     px/unit reading floor.
+     The floor stays at 520: raising it to 530px (530 - 2 - 6 = 522 ->
+     3.035 px/unit) would clear the reading floor, at the cost of narrowing the
+     gallery beside the pane. Firefox ignores ::-webkit-scrollbar and reserves
+     ~15px, so a cross-engine guarantee would also need `scrollbar-width: thin`
+     on .tools-detail. */
+  --tools-head-h: 132px;
+  --tools-panel-h: 100dvh;
+  --tools-detail-w: clamp(520px, 32vw, 640px);
+  /* Keeps a Tab-focused card from landing underneath the sticky header: the
+     measured header plus one step, so it follows a header that grows or
+     shrinks instead of guessing at it. */
+  scroll-padding-top: calc(var(--tools-head-h) + var(--sp-4));
+}
+
+/* ---- 3a. The split ------------------------------------------------------
+   The "?" on a card turns the panel into two columns: the gallery on the
+   left, the detail pane on the right. Nothing is added to or removed from the
+   DOM to do it — .tools-split is a class on the panel and the four children
+   are placed explicitly, so the pane can sit in the markup after
+   .tools-workspace-empty (where tabs.js emits it, and where the tab order
+   wants it) while appearing beside the list. The cards keep their floor, so
+   opening the pane removes columns rather than resizing every card.
+   --sp-6 for the column gap and not --sp-8: 32px is the PAGE gutter, and
+   reusing it here would read as the pane sitting outside the page rather than
+   inside it. The head keeps the full width by spanning both columns and
+   cancelling the panel's new right padding. */
+#viewer-body.pv-tools-mode #tab-panel-tools.tools-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--tools-detail-w);
+  grid-auto-rows: auto;
+  align-content: start;
+  column-gap: var(--sp-6);
+  padding-right: var(--sp-8);
+}
+#viewer-body.pv-tools-mode .tools-split > .tools-workspace-head {
+  grid-column: 1 / -1; grid-row: 1; margin-right: calc(-1 * var(--sp-8));
+}
+#viewer-body.pv-tools-mode .tools-split > .tools-launcher-list { grid-column: 1; grid-row: 2; padding-right: 0; }
+#viewer-body.pv-tools-mode .tools-split > .tools-workspace-empty { grid-column: 1; grid-row: 3; }
+#viewer-body.pv-tools-mode .tools-split > .tools-detail { grid-column: 2; grid-row: 2; }
+/* The "no analysis tools" note is emitted only when NO built-in card exists —
+   but a community tool can still be installed and selected in that state, so
+   the split can happen with this paragraph on the page. Placed explicitly so
+   auto-placement can never drop it into the pane's column. */
+#viewer-body.pv-tools-mode .tools-split > .tools-empty { grid-column: 1; }
+/* The container takes programmatic focus when the workspace opens
+   (TOOLS_GALLERY.focusWorkspace) — announce it, but do not draw a ring for a
+   focus the user did not ask for. Keyboard focus still rings normally. */
+#viewer-body.pv-tools-mode #tab-panel-tools:focus:not(:focus-visible) { outline: none; }
+
+/* ---- 4. Header: back, title, search -------------------------------------
+   Sticky rather than a fixed flex row, because the panel itself is the scroll
+   container: sticky keeps "Back to viewer" and the search field reachable at
+   any scroll depth without a second nested scroll box. Opaque so cards pass
+   under it cleanly; --z-dock sits above the cards and below every popover. */
+.tools-workspace-head {
+  position: sticky; top: 0; z-index: var(--z-dock);
+  /* The panel is a flex column; without this the header would be a shrinkable
+     item competing with the grid below it. */
+  flex: 0 0 auto;
+  display: flex; flex-direction: column; gap: var(--sp-3);
+  padding: var(--sp-5) var(--sp-8) var(--sp-4);
+  background: var(--bg-primary);
+  border-bottom: 1px solid var(--border);
+}
+.tools-workspace-head-row {
+  display: flex; align-items: center; gap: var(--sp-4);
+  flex-wrap: wrap; row-gap: var(--sp-2);
+}
+.tools-workspace-back { flex: 0 0 auto; }
+.tools-workspace-back .material-symbols-outlined { font-size: 18px; }
+.tools-workspace-titleblock { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+/* Mono uppercase eyebrow at display size — the Pathway Gallery's own title
+   idiom, one step down (24 vs 28) because this one shares its row with a
+   button rather than owning a modal header. */
+.tools-workspace-title {
+  margin: 0;
+  font-family: var(--font-mono); text-transform: uppercase;
+  font-size: var(--fs-24); font-weight: 600;
+  line-height: var(--lh-tight); letter-spacing: var(--tracking-eye);
+  color: var(--text-primary);
+}
+.tools-workspace-subtitle {
+  margin: 0;
+  font-family: var(--font-sans); font-size: var(--fs-13); line-height: var(--lh-snug);
+  color: var(--text-muted);
+}
+
+.tools-workspace-head-filters { gap: var(--sp-3); }
+.tools-workspace-filter { display: flex; align-items: center; gap: var(--sp-2); }
+/* Fixed width, not flexible: the tally beside it appears and disappears while
+   typing, and a flexible field would resize under the cursor when it does. */
+.tools-workspace-search {
+  flex: 0 0 clamp(220px, 26vw, 380px);
+  height: 30px; padding: 2px 10px; font-size: var(--fs-13);
+}
+/* The UA search widget's clear ✕ follows neither theme; Escape clears the
+   field instead (toolsGallery.js), the same contract the Pathway Gallery's
+   search already uses. */
+.tools-workspace-search::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+/* Written only while a query is active, so an unfiltered gallery carries no
+   redundant "16 of 16" — but its box is reserved either way so the row does
+   not shift when the first character is typed. */
+.tools-workspace-count {
+  flex: 0 0 auto; min-width: 160px;
+  font-family: var(--font-mono); font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap); text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+/* Prev / next for the open card, shown only while one is open. GEOMETRY ONLY —
+   the skin, the hover, the press and the entire disabled vocabulary come from
+   .btn-mini (style.css) and system.css's shared [disabled] rule, so a boundary
+   arrow greys out exactly like every other disabled control in the app and
+   needs nothing restated here. Sitting in the header rather than on the card
+   is what keeps it clear of the preview plate and out of the schematic's
+   reading. */
+.tools-workspace-nav { flex: 0 0 auto; display: flex; align-items: center; gap: var(--sp-1); }
+.tools-workspace-nav[hidden] { display: none; }
+.tools-workspace-nav-btn { padding: 2px 6px; }
+.tools-workspace-nav-btn .material-symbols-outlined { font-size: 18px; }
+
+/* ---- 5. Groups and grid -------------------------------------------------
+   The groups are the built-in ones tabs.js assembles plus the Community Tools
+   group plugins.js appends. Each group's list is a responsive grid:
+   auto-fill + minmax bounds the card at both ends — it never drops below the
+   floor, and on a very wide screen it gains columns instead of stretching a
+   handful of cards across the page. */
+#viewer-body.pv-tools-mode .tools-launcher-list {
+  gap: var(--sp-8);
+  padding: var(--sp-6) var(--sp-8) 0;
+}
+/* The card floor: 172px gives seven cards a row at 1440px and nine at
+   1920px. The track is minmax(floor, 1fr), so the floor sets the column
+   COUNT and 1fr the rendered width.
+   THE RATIO MAKES EVERY ROW THE SAME HEIGHT. The slot (rule 6b) carries it, so
+   a row's height is a function of the column width alone, never of the
+   tallest title in it. The worst title band is two title lines plus a
+   subtitle: 2 x 11 x 1.3 + 2 + 10 x 1.25 = 43.1px, so a card needs
+     8 (pad) + 43.1 + 8 (gap) + 0.744186(W - 16) (the 86:64 plate) + 8
+     = 55.2 + 0.744186W
+   against W / 0.92 = 1.086957W available, which fits whenever W >= 161.2px.
+   Every floor in this file clears that bound. */
+#viewer-body.pv-tools-mode .tools-launcher-group-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--tools-card-min, 172px), 1fr));
+  gap: var(--sp-3);
+  --tools-card-min: 172px;
+  --tools-card-ar: 0.92;
+}
+/* With the detail pane open the gallery loses roughly a third of its width;
+   the floor stays, so the cards keep their size and the row loses columns. */
+#viewer-body.pv-tools-mode #tab-panel-tools.tools-split .tools-launcher-group-list {
+  --tools-card-min: 172px;
+}
+
+/* ---- 5a. The group head -------------------------------------------------
+   Title, count and a hairline in one grid row. The <section>'s
+   aria-labelledby still points at the <h3> ALONE, so the count does not enter
+   the group's accessible name. */
+#viewer-body.pv-tools-mode .tools-launcher-group-head {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  grid-template-areas: "title count rule";
+  align-items: center; column-gap: var(--sp-3);
+  padding: var(--sp-2) 0;
+  /* Opaque, so a heading pinned by position: sticky is not read through by the
+     cards scrolling under it. */
+  background: var(--bg-primary);
+}
+#viewer-body.pv-tools-mode .tools-launcher-group-title {
+  grid-area: title;
+  display: flex; align-items: center; gap: var(--sp-3);
+  font-size: var(--fs-14); letter-spacing: var(--tracking-eye);
+  /* The hairline moves to the head's ::after, where it runs on from the
+     count to the row's end. */
+  border-bottom: 0; padding-bottom: 0;
+}
+/* THE ACCENT TICK, and it is content:"" for an accessibility reason rather
+   than a stylistic one: an icon-font ligature in a pseudo-element is read out
+   verbatim by several screen readers, so four group glyphs would have cost
+   four spurious announcements — and would have competed with sixteen card
+   glyphs for attention besides. An empty box announces nothing. */
+#viewer-body.pv-tools-mode .tools-launcher-group-title::before {
+  content: ""; flex: 0 0 auto; width: 3px; height: 0.9em;
+  border-radius: var(--radius-pill); background: var(--accent);
+}
+#viewer-body.pv-tools-mode .tools-launcher-group-head::after {
+  content: ""; grid-area: rule; height: 1px; background: var(--rule);
+}
+/* STATIC, aria-hidden, and written once from cards.length at grouping time.
+   A live "3 of 5" would have to be written from applyFilter(), and the
+   late-cards MutationObserver watches childList over this subtree and re-runs
+   applyFilter from its callback — a textContent write here IS a childList
+   mutation, so that is a loop. The header's role="status" "N of M tools" is
+   the only live readout and only exists while a query is running. */
+#viewer-body.pv-tools-mode .tools-group-count {
+  grid-area: count;
+  padding: 2px var(--sp-2); border-radius: var(--radius-pill);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  background: var(--accent-soft);
+  font-family: var(--font-mono); font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap); color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+/* THE COUNT IS STATIC (tabs.js writes it once, and deliberately — see the
+   comment there), so while a search is running it is the number of tools IN
+   the group, not the number still visible. A pill reading "5" over one visible
+   card is a contradiction the user has to resolve, so the pill steps aside for
+   the duration instead.
+   .tools-workspace-count is "" with no query and "N of M tools" with one
+   (toolsGallery.applyFilter), so :not(:empty) on it is an exact, JS-free proxy
+   for "a query is live" — no new write reaches the filter, and its
+   one-attribute contract over the card (it writes only `hidden`) is
+   untouched.
+   `visibility`, not `display`: the head is a grid with a `title count rule`
+   row, and removing the box would let the heading and its rule slide sideways
+   every time the user typed or cleared a character.
+   :has() rather than a class, against this file's usual preference for a
+   greppable class write, precisely BECAUSE no JS may write here; it is already
+   used in style.css, analysis.css and tokens.css. */
+#viewer-body.pv-tools-mode #tab-panel-tools:has(.tools-workspace-count:not(:empty)) .tools-group-count {
+  visibility: hidden;
+}
+#viewer-body.pv-tools-mode .tools-launcher-group { gap: var(--sp-3); }
+/* Scoped to >=1101px because --tools-head-h is only meaningful where the
+   workspace header cannot wrap. The header above is sticky at top: 0 with
+   --z-dock (6); --z-base (1) puts a pinned heading UNDER it and under every
+   popover, and sticky is bounded by its own <section>, so at most one heading
+   is ever pinned. --tools-head-h is declared on the panel (rule 3) and
+   overwritten from head.offsetHeight by _observeChrome's ResizeObserver, so
+   this heading and the detail pane pin to the same horizontal — including
+   after the header wraps to a third row. */
+@media (min-width: 1101px) {
+  #viewer-body.pv-tools-mode .tools-launcher-group-head {
+    position: sticky; top: var(--tools-head-h); z-index: var(--z-base);
+  }
+}
+
+/* ---- 6. The card, with room ---------------------------------------------
+   Skin, hover, focus ring and motion all stay with style.css's
+   .tool-launcher-card. What changes is proportion: the 86px preview column
+   becomes a full-width plate above the text, which is what buys the schematic
+   previews roughly nine times their sidebar area, and the two facts get a
+   readable measure instead of a 77px column. */
+#viewer-body.pv-tools-mode .tool-launcher-card {
+  /* A compact frame: the plate and the title get the width. */
+  padding: var(--sp-2);
+  /* The containing block for the card's own absolutely positioned chrome. The
+     "?" is a sibling in the SLOT rather than a child of this <button>, and it
+     positions against the slot — but the card is what the hover and focus
+     skins live on, so it is kept a containing block rather than leaving a
+     future child to resolve against the panel. */
+  position: relative;
+  /* --sp-2 between the title row and the content below it, so the
+     COMPARES/SHOWS break below can be a clearly visible --sp-3 without
+     shrinking the preview, the type or the texts. The title itself does not
+     move: it is the first item in the column and the card's padding pins
+     it. */
+  gap: var(--sp-2);
+  border-radius: var(--radius-lg);
+  /* NO aspect-ratio HERE. Every card is inside a .tools-card-slot, the slot is
+     what the grid places, and the slot carries the ratio (rule 6b) while the
+     card fills it with `height: 100%`. A ratio declared here could never win —
+     the slot rules are later in the file and more specific. */
+}
+
+/* THE TITLE ROW IS THE ALIGNMENT MECHANISM, and `margin-bottom: auto` is the
+   whole of it. The card is a flex column; giving the title row auto bottom
+   margin puts the title at the card's top at its NATURAL height — one line or
+   two, with or without a subtitle — and pushes the plate flush against the
+   card's bottom padding. Every card in a row has the same width, so every
+   plate has the same width, so every plate has the same height, so every plate
+   in a row shares a top and a bottom y. Uniform rows with ZERO reserved
+   height and no fixed title band to go stale.
+   (A reserved band covering the worst 2-line-title-plus-subtitle case would
+   leave dead air above the plate on every card with a one-line title and no
+   subtitle, and a shorter band would misalign plate tops across a row.)
+   padding-right: 20px is the clearance for the "?" that sits at the slot's top
+   right corner, 20px wide at --sp-15 from the edge. */
+#viewer-body.pv-tools-mode .tool-launcher-title-row {
+  align-items: start; gap: var(--sp-15); padding-right: 20px; margin-bottom: auto;
+}
+/* THE MARK. 18px is the smallest Material Symbols size that keeps a filled
+   counter legible next to --fs-12 caps; !important because the icon font's own
+   size rule in style.css is written that way and loses to it otherwise.
+   --text-muted so the glyph reads as a mark rather than as a second accent
+   competing with the group tick. */
+#viewer-body.pv-tools-mode .tool-launcher-icon {
+  flex: 0 0 16px; font-size: 16px !important;
+  color: var(--text-muted); line-height: var(--lh-snug);
+}
+#viewer-body.pv-tools-mode .tools-card-slot:hover .tool-launcher-icon { color: var(--text-secondary); }
+/* ONE SIZE FOR EVERY CARD — no per-card sizing, no JS measurement, no
+   transform. Titles wrap to a second line where they need it, which costs
+   nothing: `margin-bottom: auto` on the title row pins the plate to the
+   card's bottom padding, so plate tops agree across a row whatever each title
+   does, and the card ratio (rule 5) was solved against a two-line title band
+   plus a subtitle. --tracking-cap is the tracking this card already uses for
+   its subtitle (mono small caps at the small end of the ramp). */
+#viewer-body.pv-tools-mode .tool-launcher-title {
+  font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap);
+  line-height: var(--lh-snug);
+  flex: 1 1 auto; min-width: 0;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+/* A community title is whatever a third-party plugin.json says, so it may
+   break anywhere. Its subtitle (author and version) is not drawn on the card:
+   the detail pane repeats it, the search still reads it, and the two title
+   lines get the room instead. */
+#viewer-body.pv-tools-mode .pvt-card .tool-launcher-title {
+  overflow-wrap: anywhere;
+}
+#viewer-body.pv-tools-mode .pvt-card .tool-launcher-subtitle { display: none; }
+/* THE CARDS WITH A SUBTITLE PUT THEIR TITLE IN A STACK, not in a bare
+   .tool-launcher-title — Region Summary & Comparison and the Section
+   Comparisons in tabs.js, and every community card. The stack is therefore
+   what has to take the free space on those cards; without this the title
+   row's inherited `justify-content: space-between` (style.css) pins the whole
+   stack to the right edge. */
+#viewer-body.pv-tools-mode .tool-launcher-title-stack { flex: 1 1 auto; min-width: 0; }
+#viewer-body.pv-tools-mode .tool-launcher-subtitle { font-size: var(--fs-10); }
+/* THE CARD CARRIES NO PROSE: a picture and a name. The COMPARES/SHOWS text
+   stays IN THE DOM — it is the search haystack, and a community tool's
+   description is composed from it — it is simply not drawn. The "Open →"
+   chip goes with it: a card that opens on click needs no label saying so. */
+#viewer-body.pv-tools-mode .tool-launcher-meta { display: none; }
+#viewer-body.pv-tools-mode .tool-launcher-open { display: none; }
+/* THE ONE EXCEPTION, and it is a contract rather than a nicety: a community
+   tool this dataset cannot run must still say WHY, on the card, because a tool
+   the user installed and cannot find is indistinguishable from a failed
+   install. plugins.js appends "Shows" and then "Not here", so :last-child IS
+   the reason and nothing else. The plate is what pays for the room. */
+#viewer-body.pv-tools-mode .pvt-card-off .tool-launcher-preview { display: none; }
+#viewer-body.pv-tools-mode .pvt-card-off .tool-launcher-meta { display: grid; font-size: var(--fs-11); }
+#viewer-body.pv-tools-mode .pvt-card-off .tool-launcher-fact { display: none; }
+#viewer-body.pv-tools-mode .pvt-card-off .tool-launcher-fact:last-child { display: flex; }
+#viewer-body.pv-tools-mode .pvt-card-off .tool-launcher-open { display: inline; }
+
+/* THE PLATE ROW IS `auto`, NOT `minmax(0, auto)`. A compressible track whose
+   MINIMUM is zero drops the plate out of the card's min-content height. A card
+   whose minimum does not count its own preview does not force the grid rows
+   around it to make room, so wherever the rows are not already tall enough the
+   track stays at its base size of 0 and the plate never reaches the height its
+   aspect-ratio asks for: the box grows, the picture does not.
+   `auto` makes the plate's full aspect height the row's minimum, so it
+   propagates outward: plate -> row -> card min-content -> the grid tracks the
+   card spans. Nothing in the chain can silently drop it.
+   The normal card's row is never compressed: --tools-card-ar leaves headroom
+   at every desktop column width.
+   align-content: start still puts the leftover height at the BOTTOM of the
+   card. */
+#viewer-body.pv-tools-mode .tool-launcher-content {
+  /* THE PLATE ROW MUST BE STRETCHED.
+     A launcher card is a <button>, and the UA stylesheet in both Blink and
+     WebKit carries `button { align-items: flex-start }`, so this card's column
+     flex box does not stretch its rows — each is sized to fit-content in the
+     inline axis. With .tool-launcher-meta hidden, the only in-flow child is
+     the plate, whose own `width: 100%` is a cyclic percentage during intrinsic
+     sizing and therefore resolves as `auto`, and whose picture is
+     `position: absolute` and so contributes nothing — leaving a max-content
+     width of exactly its two 1px borders.
+     `align-self: stretch` restores the flex default the UA rule displaced, at
+     the one element that lost it. The cross size then comes from the card
+     instead of from its content, so the percentage above resolves against a
+     definite width in every state, whatever the fact block holds.
+     Standards-only: no UA sniff, no vendor selector.
+
+     THIS IS LOAD-BEARING ON EVERY CARD, IN EVERY STATE: the card hides
+     .tool-launcher-meta unconditionally (see the rule above). Delete
+     `align-self: stretch` or `grid-template-rows: auto auto` and every plate
+     in the gallery resolves to 2px at once — and the failure reads as "the
+     previews vanished", not as a flexbox bug. */
+  align-self: stretch;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  /* --sp-2 between the picture and the fact block: the stacked facts carry
+     two kickers, and their height comes from here rather than from the
+     card's own padding or its title-to-content gap, so the preview and the
+     title keep their places. */
+  gap: var(--sp-2);
+  min-height: 0;
+  align-content: start;
+}
+/* 86:64 is the viewBox every schematic in toolpreviews.js is drawn against and
+   the frame the one raster preview was cropped for, so holding that ratio is
+   what keeps all sixteen undistorted at any card width. */
+#viewer-body.pv-tools-mode .tool-launcher-preview {
+  width: 100%; min-height: 0; aspect-ratio: 86 / 64;
+  /* A 12px decorative grid, in proportion to the compact card's plate. */
+  background-size: 12px 12px;
+}
+/* A community tool without preview art shows a single Material Symbol, sized
+   to hold the same share of the compact card's plate as the drawings do. */
+#viewer-body.pv-tools-mode .pvt-preview-icon { font-size: 28px; }
+
+/* ---- 6b. The slot and the "?" ---------------------------------------------
+   A launcher card is a native <button>, and a <button> may contain neither
+   another button nor anything focusable. The "?" is a button, so it sits
+   OUTSIDE the card, as a SIBLING of it inside a wrapper that is the grid
+   item. That wrapper generalises the .pvt-card-slot plugins.js uses to hang a
+   Remove button off an unavailable community card. */
+#viewer-body.pv-tools-mode .tools-card-slot {
+  position: relative; isolation: isolate;
+  /* THE RATIO LIVES HERE, because the slot is what the grid places; the
+     card fills it. Every slot is exactly W / --tools-card-ar tall, so every
+     row — explicit or implicit, full or half empty, first or last — is the
+     same height, and none of it is content-derived. That is what makes "two
+     rows" a real, constant quantity and what stops a lone card in a group from
+     defining a short row of its own. Content that would not fit is handled by
+     the non-overflow bound in rule 5, never by clipping. */
+  aspect-ratio: var(--tools-card-ar, auto);
+}
+#viewer-body.pv-tools-mode .tools-card-slot > .tool-launcher-card,
+#viewer-body.pv-tools-mode .tools-card-slot > .pvt-card-slot { height: 100%; }
+#viewer-body.pv-tools-mode .tools-card-slot .tool-launcher-card {
+  height: 100%; aspect-ratio: auto;
+}
+/* THE DESCRIBED CARD. Its "?" opened the detail pane; the card keeps its size
+   and takes a ring in the hover vocabulary, one step past it. The ring is
+   INSET so it cannot collide with a neighbour's `outline-offset: 2px` focus
+   ring across the grid gap. */
+#viewer-body.pv-tools-mode .tool-launcher-card.tools-card-selected {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--bg-card) 88%, var(--accent) 12%);
+  box-shadow: var(--elev-1), inset 0 0 0 1px var(--accent);
+}
+#viewer-body.pv-tools-mode .tools-card-selected .tool-launcher-icon { color: var(--accent); }
+
+/* ONE HOVER SURFACE. The "?" is a sibling of the card, so the card's own
+   :hover drops the moment the pointer crosses onto it —
+   the card would visibly un-highlight while the user reached for its help
+   button. Restating style.css's three hover declarations on the slot makes the
+   whole slot one surface. */
+#viewer-body.pv-tools-mode .tools-card-slot:hover > .tool-launcher-card,
+#viewer-body.pv-tools-mode .tools-card-slot:hover > .pvt-card-slot > .tool-launcher-card {
+  transition-timing-function: var(--ease-out);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--bg-card) 90%, var(--accent) 10%);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+#viewer-body.pv-tools-mode .tools-help-btn {
+  position: absolute; top: var(--sp-15); right: var(--sp-15); z-index: 2;
+  width: 20px; height: 20px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--bg-card) 90%, transparent);
+  /* Quiet until the card is under the pointer or the control is focused, so
+     the schematics, not a row of help buttons, are what the eye meets. */
+  opacity: 0.6;
+}
+#viewer-body.pv-tools-mode .tools-help-btn .material-symbols-outlined { font-size: 14px !important; }
+/* A 28px hit area around the 20px "?": a near miss reaches the "?" rather
+   than the card under it, whose click launches the tool. */
+#viewer-body.pv-tools-mode .tools-help-btn::after {
+  content: ""; position: absolute; inset: -4px; border-radius: var(--radius-pill);
+}
+#viewer-body.pv-tools-mode .tools-card-slot:hover .tools-help-btn,
+#viewer-body.pv-tools-mode .tools-help-btn:hover,
+#viewer-body.pv-tools-mode .tools-help-btn:focus-visible { opacity: 1; }
+/* Lit while the pane describes this card. */
+#viewer-body.pv-tools-mode .tools-card-slot.is-selected .tools-help-btn {
+  opacity: 1; color: var(--accent-ink); background: var(--accent); border-color: var(--accent);
+}
+/* There is no hover on a touch screen, so the quiet state would make the
+   control invisible AND leave it under the 24px minimum target. */
+@media (pointer: coarse) {
+  #viewer-body.pv-tools-mode .tools-help-btn { width: 32px; height: 32px; opacity: 1; }
+}
+
+/* COMPARES ABOVE SHOWS, BOTH THE FULL CARD WIDTH. One column, so the reading
+   order is the order the two facts answer in: what is being related, then what
+   you get to see. No rule per tool — this one declaration restacks all
+   sixteen, and the community cards built by plugins.js with the same classes.
+   Two columns would cost more than they look: each fact would get barely
+   130px, so a sentence would break every three or four words and the taller
+   of the two would set the height for both. At full width a sentence takes
+   one or two lines and the block below it starts where the one above ended.
+   Only a gap and a column count: no width, no font size and no line height is
+   touched.
+
+   THE BREAK BETWEEN THE TWO BLOCKS IS THIS `gap`, AND IT IS A REAL ONE.
+   Because the block is a SINGLE-COLUMN grid, the gap falls between the two
+   grid items, i.e. after the LAST LINE of the COMPARES sentence and before
+   the SHOWS kicker — not merely between the two headings, and not a fixed
+   distance measured from the top. A one-line COMPARES and a three-line
+   COMPARES are therefore both followed by exactly the same space, and SHOWS
+   can never butt up against the sentence above it.
+   --sp-4 is eight times the 2px a kicker sits above its own sentence, so the
+   pair reads unmistakably as two blocks rather than four stacked lines. One
+   value, every card, built-in and community alike. */
+#viewer-body.pv-tools-mode .tool-launcher-meta {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-4);
+}
+#viewer-body.pv-tools-mode .tool-launcher-fact {
+  font-size: var(--fs-13); line-height: var(--lh-normal);
+}
+/* 2px rather than --sp-1: a kicker sits directly on its own sentence, so it
+   needs the smaller of the two distances to read as its label. */
+#viewer-body.pv-tools-mode .tool-launcher-kicker {
+  font-size: var(--fs-11); margin-bottom: 2px;
+}
+/* The selected card shows the two facts at --fs-11 (rule 6b), which is
+   the only place these three rules apply to a card that is showing them.
+   Everywhere else .tool-launcher-meta is display: none. */
+/* An unavailable community tool is a card inside a wrapper that carries its
+   Remove button. That wrapper is NOT the grid item — .tools-card-slot is,
+   and .pvt-card-slot nests inside it (see the
+   `.tools-card-slot > .pvt-card-slot { height: 100% }` rule in 6b) — but it is
+   the box between the slot and the card, so it has to pass the slot's height
+   through or the row's cards end at different heights. */
+#viewer-body.pv-tools-mode .pvt-card-slot { height: 100%; }
+#viewer-body.pv-tools-mode .pvt-card-slot .tool-launcher-card { flex: 1 1 auto; }
+
+/* ---- 6a1b. The detail pane's two expandable bands ------------------------
+   Σ METHOD and touch_app INTERACTIONS. One overlay, two bands, one stylesheet
+   — so a rule here means the same thing in both and they cannot drift apart.
+   What tells them apart is the mark (Σ against the touch_app glyph), the
+   heading, and that they open. In the detail pane the bands are in normal
+   flow: they grow when opened, and the pane scrolls. */
+
+/* ONE HORIZONTAL BASIS, and it is a structural fact rather than a
+   maintained one. The overlay is a block child of .tools-detail-bands and the
+   two bands are block children of the overlay, so all three are the pane's
+   content width by construction — there is nothing left to measure and nothing
+   to keep in step. box-sizing is border-box throughout (the global rule in
+   style.css, restated because it is load-bearing: each box has its own --sp-3
+   padding and its own hairline, and only under border-box does one width value
+   mean one identical OUTER width). max-width matches for the same reason. */
+.tools-bands-overlay,
+.tools-bands-overlay .tools-band {
+  box-sizing: border-box;
+  max-width: 100%;
+}
+
+/* AN ORDINARY BLOCK IN THE PANE. Inside .tools-detail-bands it takes the
+   pane's content width by being laid out in it, and an open detail simply
+   grows because the pane is the thing that scrolls. min-width: 0 is what
+   keeps a long uninterrupted action string from widening the flex column. */
+.tools-bands-overlay {
+  display: flex; flex-direction: column;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+
+/* A band. Closed it takes the room its heading and one summary line need;
+   open it takes what is left, and its detail scrolls inside that. */
+.tools-band {
+  flex: 0 0 auto;
+  min-width: 0; min-height: 0;
+  display: flex; flex-direction: column;
+  padding: var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--bg-card) 55%, transparent);
+}
+.tools-band.is-open { flex: 1 1 auto; }
+
+.tools-band-head {
+  flex: 0 0 auto;
+  display: flex; align-items: center; gap: var(--sp-2);
+  padding: 0; margin: 0;
+  background: none; border: 0; color: inherit; font: inherit;
+  cursor: pointer; text-align: left;
+}
+.tools-band-head:disabled { cursor: default; }
+.tools-band-head:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: var(--radius-xs); }
+/* The mark and the icon occupy the SAME 16px, so both headings line up down
+   their left edge and their summaries share one indent. */
+.tools-band-mark {
+  flex: 0 0 auto; width: 16px; text-align: center;
+  font-family: var(--font-mono); font-size: var(--fs-14); font-weight: 600;
+  color: var(--text-muted); line-height: var(--lh-normal);
+}
+.tools-band-icon {
+  flex: 0 0 auto; width: 16px;
+  font-size: 16px !important; color: var(--text-muted);
+  line-height: var(--lh-normal);
+}
+.tools-band-title {
+  flex: 1 1 auto; min-width: 0;
+  font-family: var(--font-mono); font-size: var(--fs-11); font-weight: 500;
+  letter-spacing: var(--tracking-cap); color: var(--text-secondary);
+}
+.tools-band-caret {
+  flex: 0 0 auto; font-size: 16px !important; color: var(--text-muted);
+  transition: transform var(--transition);
+}
+.tools-band.is-open .tools-band-caret { transform: rotate(180deg); }
+
+/* The compact state: one short line, aligned under the heading. */
+.tools-band-summary {
+  flex: 0 0 auto;
+  margin: var(--sp-1) 0 0 calc(16px + var(--sp-2));
+  font-family: var(--font-sans); font-size: var(--fs-12);
+  line-height: var(--lh-normal); color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* The detail. It scrolls INSIDE its own box — the card never grows. tabindex
+   makes that scroller reachable from the keyboard, which a scrollable region
+   otherwise would not be. */
+.tools-band-detail {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  margin: var(--sp-3) 0 0 calc(16px + var(--sp-2));
+  display: flex; flex-direction: column; gap: var(--sp-3);
+}
+.tools-band-detail[hidden] { display: none; }
+.tools-band-detail:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: var(--radius-xs); }
+.tools-band-sec { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tools-band-sec-label {
+  font-family: var(--font-mono); font-size: var(--fs-10);
+  letter-spacing: var(--tracking-cap); color: var(--text-muted);
+}
+/* METHOD's rubric text. */
+.tools-band-sec-text {
+  font-family: var(--font-sans); font-size: var(--fs-12);
+  line-height: var(--lh-normal); color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* INTERACTIONS reads as action → effect. Two columns while there is room for
+   the action to stay on one line, one column below that — never a smaller
+   type size, which is the wrong lever for a narrow card. */
+.tools-band-row {
+  display: grid;
+  grid-template-columns: minmax(0, 12em) minmax(0, 1fr);
+  gap: 2px var(--sp-3);
+  align-items: baseline;
+  margin-top: 3px;
+}
+.tools-band-act {
+  min-width: 0;
+  font-family: var(--font-mono); font-size: var(--fs-11);
+  line-height: var(--lh-normal); color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.tools-band-eff, .tools-band-note {
+  min-width: 0;
+  font-family: var(--font-sans); font-size: var(--fs-12);
+  line-height: var(--lh-normal); color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.tools-band-note { margin-top: 3px; }
+@media (max-width: 1100px) {
+  /* One column: at this width 12em of action plus an effect beside it would
+     leave the effect too narrow to read. */
+  .tools-band-row { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ---- 6a2. Type for the three labelled expanded schematics ----------------
+   Colocalization, Marker Dot Plot and Cell-Type Distribution redraw
+   themselves with labels while their card is expanded (TOOL_PREVIEWS.expanded).
+   Their text lives inside the SVG, so these sizes are viewBox USER UNITS and
+   scale with the diagram — the same rule .tlp-lbl already follows, and the
+   reason the numbers look small: the expanded viewBox is 172 wide against a
+   plate of roughly 600px, so 3.6 units render at about 13px.
+   Nothing here applies to a card that is not expanded: the .tlp-exp class only
+   exists on the swapped-in drawing, and closing the card puts the original
+   markup back. */
+.tlp-exp-lbl, .tlp-exp-sm, .tlp-exp-cap {
+  font-family: var(--font-mono);
+  letter-spacing: var(--tracking-body);
+}
+.tlp-exp-lbl { font-size: 3.6px; fill: var(--text-secondary); }
+.tlp-exp-sm  { font-size: 3.2px; fill: var(--text-muted); }
+/* The two encoding captions and the distribution's axis line — the eyebrow
+   role, so uppercase and tracked like every other caption in the gallery. */
+.tlp-exp-cap {
+  font-size: 3.2px; fill: var(--text-muted);
+  letter-spacing: var(--tracking-cap); font-weight: 500;
+}
+
+/* The size-legend dots carry no encoding of their own — they are the size key,
+   so they take a neutral ink rather than a palette colour. */
+.tlp-exp-dot { fill: var(--text-secondary); }
+/* The violin preview's unnumbered axis: a direction, not a scale. */
+.tlp-exp-axis { stroke: var(--border); stroke-width: 0.9; fill: none; }
+.tlp-exp-axis-head { fill: var(--border); }
+
+/* ---- 6g. Region Comparison's explanatory loop ---------------------------
+   ONE 15s cycle, all of it CSS keyframes on elements inside the expanded
+   schematic. There is no timer, no requestAnimationFrame and no JS state: the
+   card's collapse removes the <svg>, and removing the element is the entire
+   teardown. Nothing here can run on in the background.
+   The whole plate is pointer-events:none already (.tool-launcher-preview .tlp),
+   so none of this intercepts the card's own clicks. The scroll at 70-80% is a
+   translate INSIDE a clipped group — the gallery and the card never move.
+   Percentages of the cycle:
+      3-18  draw region A          18-21  A closes and fills
+     21-31  "Draw region B to compare" is offered and clicked
+     34-47  draw region B          47-50  B closes and fills
+     50-56  "Compare regions" is clicked
+     56-60  the comparison window opens on Cell types
+     60-66  the cursor moves to the Diff genes tab and clicks it
+     66-80  the gene rows show, then the window scrolls down to the volcano
+     80-92  the volcano is held, then the close control is clicked
+     92-100 the window is gone and the neutral cloud is back  */
+.tlp-rc-btn {
+  font-family: var(--font-mono); font-size: 3.4px;
+  letter-spacing: var(--tracking-cap); fill: var(--text-primary);
+}
+.tlp-rc-tab { font-family: var(--font-mono); font-size: 3.2px; fill: var(--text-secondary); }
+.tlp-rc-title {
+  font-family: var(--font-mono); font-size: 4px;
+  letter-spacing: var(--tracking-cap); fill: var(--text-primary);
+}
+.rc-cell { fill: var(--text-muted); opacity: 0.45; }
+.rc-cell-a, .rc-cell-b { opacity: 0; }
+.rc-cell-a { fill: var(--cmp-a); }
+.rc-cell-b { fill: var(--cmp-b); }
+.rc-fill-a, .rc-fill-b { opacity: 0; }
+.rc-fill-a { fill: var(--cmp-a-soft); }
+.rc-fill-b { fill: var(--cmp-b-soft); }
+.rc-line-a, .rc-line-b {
+  fill: none; stroke-width: 1.1; stroke-linejoin: round;
+  stroke-dashoffset: var(--rc-len); opacity: 0;
+}
+.rc-line-a { stroke: var(--cmp-a); }
+.rc-line-b { stroke: var(--cmp-b); }
+.rc-panel-box, .rc-confirm-box {
+  fill: var(--bg-card); stroke: var(--text-primary); stroke-width: 0.6;
+}
+.rc-panel, .rc-confirm, .rc-analysis { opacity: 0; }
+.rc-analysis-box { fill: var(--bg-card); stroke: var(--border); stroke-width: 0.6; }
+.rc-close-hit { fill: none; }
+.rc-close-x { stroke: var(--text-muted); stroke-width: 0.9; stroke-linecap: round; }
+.rc-tab-box { fill: none; stroke: var(--border); stroke-width: 0.5; }
+.rc-badge-a, .rc-bar-a, .rc-diff-a, .rc-vol-a { fill: var(--cmp-a); }
+.rc-badge-b, .rc-bar-b, .rc-diff-b, .rc-vol-b { fill: var(--cmp-b); }
+.rc-vol-n { fill: var(--text-muted); opacity: 0.55; }
+.rc-diff-center { stroke: var(--border); stroke-width: 0.6; }
+.rc-vol-axis { stroke: var(--border); stroke-width: 0.6; fill: none; }
+.rc-view-dg { opacity: 0; }
+/* The pointer both explanatory loops draw — one definition, two hooks. */
+.tlp-anim-cursor { fill: var(--text-primary); stroke: var(--bg-primary); stroke-width: 0.7; }
+
+@keyframes rc-draw   { 0%,3% { stroke-dashoffset: var(--rc-len); opacity: 0; }
+                       3.1% { opacity: 1; }
+                       18%,92% { stroke-dashoffset: 0; opacity: 1; }
+                       95%,100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes rc-draw-b { 0%,34% { stroke-dashoffset: var(--rc-len); opacity: 0; }
+                       34.1% { opacity: 1; }
+                       47%,92% { stroke-dashoffset: 0; opacity: 1; }
+                       95%,100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes rc-show-a { 0%,18% { opacity: 0; } 21%,92% { opacity: 1; } 95%,100% { opacity: 0; } }
+@keyframes rc-show-b { 0%,47% { opacity: 0; } 50%,92% { opacity: 1; } 95%,100% { opacity: 0; } }
+@keyframes rc-panel  { 0%,20% { opacity: 0; } 22%,30% { opacity: 1; } 32%,100% { opacity: 0; } }
+@keyframes rc-confirm{ 0%,49% { opacity: 0; } 51%,55% { opacity: 1; } 57%,100% { opacity: 0; } }
+/* The window opens after the confirmation and closes when the x is clicked. */
+@keyframes rc-window { 0%,55% { opacity: 0; } 58%,90% { opacity: 1; } 93%,100% { opacity: 0; } }
+/* The scene dims while the window is over it, and comes back for the reset. */
+@keyframes rc-dim    { 0%,55% { opacity: 1; } 58%,90% { opacity: 0.22; } 93%,100% { opacity: 1; } }
+/* The two tabs trade the active outline when the tab is clicked. */
+@keyframes rc-tab-on { 0%,64% { stroke: var(--accent); } 64.1%,100% { stroke: var(--border); } }
+@keyframes rc-tab-off{ 0%,64% { stroke: var(--border); } 64.1%,100% { stroke: var(--accent); } }
+@keyframes rc-ct     { 0%,64% { opacity: 1; } 65%,100% { opacity: 0; } }
+@keyframes rc-dg     { 0%,64% { opacity: 0; } 65%,100% { opacity: 1; } }
+/* THE SCROLL, and it is only this: a translate inside the clipped body. */
+@keyframes rc-scroll { 0%,70% { transform: translateY(0); }
+                       80%,100% { transform: translateY(-52px); } }
+/* The pointer walks the two contours, then each control in turn. */
+@keyframes rc-cursor {
+  0%, 3%   { transform: translate(54px, 31px); opacity: 1; }
+  4.9%     { transform: translate(69px, 37px); }
+  6.8%     { transform: translate(75px, 53px); }
+  8.7%     { transform: translate(67px, 67px); }
+  10.6%    { transform: translate(53px, 73px); }
+  12.5%    { transform: translate(39px, 65px); }
+  14.4%    { transform: translate(33px, 51px); }
+  16.3%    { transform: translate(41px, 37px); }
+  18%, 21% { transform: translate(54px, 31px); }
+  26%, 31% { transform: translate(133px, 34px); }
+  34%      { transform: translate(122px, 57px); }
+  35.6%    { transform: translate(137px, 63px); }
+  37.2%    { transform: translate(143px, 78px); }
+  38.8%    { transform: translate(136px, 92px); }
+  40.4%    { transform: translate(122px, 98px); }
+  42%      { transform: translate(108px, 92px); }
+  43.6%    { transform: translate(102px, 78px); }
+  45.2%    { transform: translate(109px, 63px); }
+  47%, 50% { transform: translate(122px, 57px); }
+  53%, 56% { transform: translate(86px, 110px); }
+  61%, 66% { transform: translate(72px, 43px); }
+  71%, 84% { transform: translate(100px, 78px); }
+  88%, 91% { transform: translate(151px, 29px); opacity: 1; }
+  93%,100% { transform: translate(151px, 29px); opacity: 0; }
+}
+.tlp-exp .rc-line-a { animation: rc-draw 15s linear infinite; }
+.tlp-exp .rc-line-b { animation: rc-draw-b 15s linear infinite; }
+.tlp-exp .rc-cell-a, .tlp-exp .rc-fill-a { animation: rc-show-a 15s linear infinite; }
+.tlp-exp .rc-cell-b, .tlp-exp .rc-fill-b { animation: rc-show-b 15s linear infinite; }
+.tlp-exp .rc-panel { animation: rc-panel 15s linear infinite; }
+.tlp-exp .rc-confirm { animation: rc-confirm 15s linear infinite; }
+.tlp-exp .rc-analysis { animation: rc-window 15s linear infinite; }
+.tlp-exp .rc-scene { animation: rc-dim 15s linear infinite; }
+.tlp-exp .rc-cursor { animation: rc-cursor 15s linear infinite; }
+.tlp-exp .rc-tab-ct { animation: rc-tab-on 15s linear infinite; }
+.tlp-exp .rc-tab-dg { animation: rc-tab-off 15s linear infinite; }
+.tlp-exp .rc-view-ct { animation: rc-ct 15s linear infinite; }
+.tlp-exp .rc-view-dg { animation: rc-dg 15s linear infinite; }
+.tlp-exp .rc-doc { animation: rc-scroll 15s linear infinite; }
+
+/* Reduced motion gets the ANSWER instead of the walkthrough — both
+   regions drawn and coloured, and the comparison window open on Diff genes
+   with its gene rows and volcano already scrolled into view. That is the
+   state the loop exists to arrive at; nothing moves and nothing is left
+   mid-gesture. */
+@media (prefers-reduced-motion: reduce) {
+  .tlp-exp .rc-line-a, .tlp-exp .rc-line-b, .tlp-exp .rc-cell-a, .tlp-exp .rc-cell-b,
+  .tlp-exp .rc-fill-a, .tlp-exp .rc-fill-b, .tlp-exp .rc-panel, .tlp-exp .rc-confirm,
+  .tlp-exp .rc-analysis, .tlp-exp .rc-scene, .tlp-exp .rc-cursor,
+  .tlp-exp .rc-tab-ct, .tlp-exp .rc-tab-dg,
+  .tlp-exp .rc-view-ct, .tlp-exp .rc-view-dg, .tlp-exp .rc-doc {
+    animation: none !important;
+  }
+  .tlp-exp .rc-line-a, .tlp-exp .rc-line-b { stroke-dashoffset: 0; opacity: 1; }
+  .tlp-exp .rc-cell-a, .tlp-exp .rc-cell-b, .tlp-exp .rc-fill-a, .tlp-exp .rc-fill-b { opacity: 1; }
+  .tlp-exp .rc-analysis { opacity: 1; }
+  .tlp-exp .rc-scene { opacity: 0.22; }
+  .tlp-exp .rc-panel, .tlp-exp .rc-confirm, .tlp-exp .rc-cursor, .tlp-exp .rc-view-ct { opacity: 0; }
+  .tlp-exp .rc-view-dg { opacity: 1; }
+  .tlp-exp .rc-doc { transform: translateY(-30px); }
+  .tlp-exp .rc-tab-ct { stroke: var(--border); }
+  .tlp-exp .rc-tab-dg { stroke: var(--accent); }
+}
+
+/* ---- 6h. Distance Gradient's explanatory loop ---------------------------
+   ONE 12s cycle, same shape as the Region Comparison loop above: CSS keyframes
+   on classed elements inside the expanded schematic, so collapsing the card
+   removes the <svg> and that is the whole teardown — no timer, no rAF, nothing
+   to stop. The story is the tool's own: drag ONE line, watch which cells the
+   band keeps, see them cut into bins, and read the profile standing on the
+   line it was measured along.
+   Colours are .grad-band-fill / .grad-line-stroke / .grad-line-dot from
+   analysis.css: --accent for the transect, its dots and the single-series
+   curve, and the band as a faint fill with a dashed edge.
+      4-18  drag A->B        18-24  endpoints and the 10% band appear
+     24-34  the cells inside the band light up
+     34-42  the bin boundaries appear
+     42-58  the profile draws along the line
+     58-78  it is held        78-90  the close control is clicked
+     90-100 everything is gone and the neutral cloud is back  */
+.tlp-gr-title {
+  font-family: var(--font-mono); font-size: 4px;
+  letter-spacing: var(--tracking-cap); fill: var(--text-primary);
+}
+.tlp-gr-chip { font-family: var(--font-mono); font-size: 3px; fill: var(--text-secondary); }
+.tlp-gr-axis { font-family: var(--font-mono); font-size: 4px; fill: var(--warm); }
+.gr-cell { fill: var(--text-muted); opacity: 0.4; }
+.gr-cell-in { fill: var(--accent); opacity: 0; }
+.gr-band {
+  fill: color-mix(in srgb, var(--accent) 8%, transparent);
+  stroke: color-mix(in srgb, var(--accent) 40%, transparent);
+  stroke-dasharray: 3 3; stroke-width: 0.6; opacity: 0;
+}
+.gr-line {
+  fill: none; stroke: color-mix(in srgb, var(--accent) 85%, transparent);
+  stroke-width: 1.4; stroke-linecap: round;
+  stroke-dashoffset: var(--gr-len); opacity: 0;
+}
+.gr-dot { fill: var(--accent); stroke: var(--warm); stroke-width: 0.6; }
+.gr-ends, .gr-bins, .gr-result, .gr-popup, .gr-meta { opacity: 0; }
+.gr-bins path { stroke: color-mix(in srgb, var(--accent) 30%, transparent); stroke-width: 0.5; fill: none; }
+.gr-curve { fill: none; stroke: var(--accent); stroke-width: 1.3; stroke-linejoin: round;
+            stroke-dasharray: 300; stroke-dashoffset: 300; }
+.gr-area { fill: color-mix(in srgb, var(--accent) 22%, transparent); opacity: 0.4; }
+.gr-popup-box { fill: var(--bg-card); stroke: var(--border); stroke-width: 0.6; }
+.gr-chip { fill: none; stroke: var(--border); stroke-width: 0.5; }
+.gr-chip-on { stroke: var(--accent); }
+.gr-close-x { stroke: var(--text-muted); stroke-width: 0.9; stroke-linecap: round; }
+
+@keyframes gr-line   { 0%,4% { stroke-dashoffset: var(--gr-len); opacity: 0; }
+                       4.1% { opacity: 1; }
+                       18%,88% { stroke-dashoffset: 0; opacity: 1; }
+                       92%,100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes gr-band   { 0%,18% { opacity: 0; } 24%,88% { opacity: 1; } 92%,100% { opacity: 0; } }
+@keyframes gr-ends   { 0%,18% { opacity: 0; } 22%,88% { opacity: 1; } 92%,100% { opacity: 0; } }
+@keyframes gr-in     { 0%,26% { opacity: 0; } 34%,88% { opacity: 0.95; } 92%,100% { opacity: 0; } }
+@keyframes gr-bins   { 0%,36% { opacity: 0; } 42%,88% { opacity: 1; } 92%,100% { opacity: 0; } }
+@keyframes gr-result { 0%,42% { opacity: 0; } 44%,88% { opacity: 1; } 92%,100% { opacity: 0; } }
+@keyframes gr-curve  { 0%,44% { stroke-dashoffset: 300; } 58%,100% { stroke-dashoffset: 0; } }
+@keyframes gr-popup  { 0%,2% { opacity: 0; } 4%,88% { opacity: 1; } 92%,100% { opacity: 0; } }
+@keyframes gr-meta   { 0%,44% { opacity: 0; } 48%,88% { opacity: 1; } 92%,100% { opacity: 0; } }
+@keyframes gr-cursor {
+  0%, 4%   { transform: translate(30px, 78px); opacity: 1; }
+  18%,24%  { transform: translate(150px, 42px); }
+  34%      { transform: translate(120px, 56px); }
+  46%      { transform: translate(90px, 62px); }
+  58%,78%  { transform: translate(90px, 62px); }
+  86%,90%  { transform: translate(157px, 12px); opacity: 1; }
+  92%,100% { transform: translate(157px, 12px); opacity: 0; }
+}
+.tlp-exp .gr-line { animation: gr-line 12s linear infinite; }
+.tlp-exp .gr-band { animation: gr-band 12s linear infinite; }
+.tlp-exp .gr-ends { animation: gr-ends 12s linear infinite; }
+.tlp-exp .gr-cell-in { animation: gr-in 12s linear infinite; }
+.tlp-exp .gr-bins { animation: gr-bins 12s linear infinite; }
+.tlp-exp .gr-result { animation: gr-result 12s linear infinite; }
+.tlp-exp .gr-curve { animation: gr-curve 12s linear infinite; }
+.tlp-exp .gr-popup { animation: gr-popup 12s linear infinite; }
+.tlp-exp .gr-meta { animation: gr-meta 12s linear infinite; }
+.tlp-exp .gr-cursor { animation: gr-cursor 12s linear infinite; }
+
+/* Reduced motion gets the ANSWER — the transect drawn through the tissue,
+   the band and its kept cells, the bins, and the finished profile standing on
+   the line. The link between what was drawn and what was measured is exactly
+   what stays visible. */
+@media (prefers-reduced-motion: reduce) {
+  .tlp-exp .gr-line, .tlp-exp .gr-band, .tlp-exp .gr-ends, .tlp-exp .gr-cell-in,
+  .tlp-exp .gr-bins, .tlp-exp .gr-result, .tlp-exp .gr-curve, .tlp-exp .gr-popup,
+  .tlp-exp .gr-meta, .tlp-exp .gr-cursor { animation: none !important; }
+  .tlp-exp .gr-line { stroke-dashoffset: 0; opacity: 1; }
+  .tlp-exp .gr-curve { stroke-dashoffset: 0; }
+  .tlp-exp .gr-band, .tlp-exp .gr-ends, .tlp-exp .gr-bins,
+  .tlp-exp .gr-result, .tlp-exp .gr-popup, .tlp-exp .gr-meta { opacity: 1; }
+  .tlp-exp .gr-cell-in { opacity: 0.95; }
+  .tlp-exp .gr-cursor { opacity: 0; }
+}
+
+/* ---- 6i. The two Section Comparison loops -------------------------------
+   ONE stylesheet for both cards, because both draw the same scene from
+   TOOL_PREVIEWS.expanded._secScene and differ only in their chart. A class
+   here therefore means the same thing in Categorical Composition and in Gene
+   Expression, and the two loops cannot drift out of step.
+
+   THE STORY, ON A 16s CYCLE. Three views of one set of cells, in the order
+   the tool produces them:
+     0-20%   the specimen, with three parallel cuts through it. Each slab
+             lights in turn, so the cuts are ordered rather than simultaneous;
+    18-26%   the slabs pull slightly apart — the same "exploded" reading a
+             section series has, and the moment the three become countable;
+    24-32%   the cloud shrinks aside. It NEVER LEAVES: what it becomes is the
+             reminder of where the cuts were, which the whole picture rests on;
+    28-46%   each cut arrives as its own 2D image, in the same order;
+    44-52%   a short connector from each image to its own bar / point;
+    48-64%   the summary is drawn from those sections;
+    64-86%   THE OVERVIEW HOLDS. Cloud, strip and chart are on screen together
+             and connected — the state the whole loop exists to arrive at, and
+             the state prefers-reduced-motion is pinned to;
+    86-94%   the cursor reaches the popup's close control and clicks it;
+    92-100%  everything clears and the loop starts again.
+
+   All of it is opacity and transform on keyframes — no timer, no rAF, no
+   state touched. Removing the SVG is the entire teardown. */
+.tlp-exp .sc-cell { fill: var(--text-muted); opacity: 0.30; }
+.tlp-exp .sc-cell-in { opacity: 0.95; }
+.tlp-exp .sc-face {
+  fill: color-mix(in srgb, var(--accent) 8%, transparent);
+  stroke: color-mix(in srgb, var(--accent) 45%, transparent);
+  stroke-width: 0.5; stroke-dasharray: 2 1.6;
+}
+.tlp-exp .sc-panel-box {
+  fill: color-mix(in srgb, var(--bg-card) 70%, transparent);
+  stroke: var(--border); stroke-width: 0.5;
+}
+.tlp-exp .sc-panel-rim {
+  fill: none; stroke: color-mix(in srgb, var(--accent) 38%, transparent);
+  stroke-width: 0.5; stroke-dasharray: 2 1.6;
+}
+.tlp-exp .sc-link {
+  fill: none; stroke: var(--border); stroke-width: 0.6; stroke-dasharray: 20;
+}
+.tlp-exp .sc-axis, .tlp-exp .sc-axis-tick {
+  fill: none; stroke: var(--text-muted); stroke-width: 0.5; opacity: 0.75;
+}
+.tlp-exp .sc-popup-box {
+  fill: color-mix(in srgb, var(--bg-card) 92%, transparent);
+  stroke: var(--border); stroke-width: 0.6;
+}
+.tlp-exp .sc-close-x { stroke: var(--text-muted); stroke-width: 1; fill: none; }
+
+/* The cloud is the one element that MOVES rather than fades: it shrinks into
+   the corner and stays there as the reminder of where the cuts were. fill-box
+   puts the origin at its own centre, so the scale happens about the specimen
+   and not about the viewBox corner. */
+.tlp-exp .sc-cloud {
+  transform-box: fill-box; transform-origin: 50% 50%;
+  animation: sc-cloud 16s ease-in-out infinite;
+}
+.tlp-exp .sc-popup { animation: sc-popup 16s linear infinite; }
+.tlp-exp .sc-slab-0 { animation: sc-slab-a 16s ease-in-out infinite; }
+.tlp-exp .sc-slab-1 { animation: sc-slab-b 16s ease-in-out infinite; }
+.tlp-exp .sc-slab-2 { animation: sc-slab-c 16s ease-in-out infinite; }
+.tlp-exp .sc-pan-0 { animation: sc-pan-a 16s ease-out infinite; }
+.tlp-exp .sc-pan-1 { animation: sc-pan-b 16s ease-out infinite; }
+.tlp-exp .sc-pan-2 { animation: sc-pan-c 16s ease-out infinite; }
+.tlp-exp .sc-link-0 { animation: sc-link-a 16s ease-out infinite; }
+.tlp-exp .sc-link-1 { animation: sc-link-b 16s ease-out infinite; }
+.tlp-exp .sc-link-2 { animation: sc-link-c 16s ease-out infinite; }
+.tlp-exp .sc-chart { animation: sc-chart 16s linear infinite; }
+.tlp-exp .sc-bars {
+  transform-box: fill-box; transform-origin: 50% 100%;
+  animation: sc-bars 16s ease-out infinite;
+}
+.tlp-exp .sc-line { stroke-dasharray: 240; animation: sc-line 16s ease-out infinite; }
+.tlp-exp .sc-cursor { animation: sc-cursor 16s linear infinite; }
+
+/* The three cuts, each lit in its own window and then held — so the order I,
+   II, III is established once and never contradicted afterwards. The small
+   outward shift is the "exploded" reading; it is deliberately tiny, because
+   the cuts have to stay inside the object they came from. */
+@keyframes sc-slab-a { 0%,4% { opacity: 0.15; transform: translate(0,0); }
+                       8%,17% { opacity: 1; transform: translate(0,0); }
+                       26%,90% { opacity: 1; transform: translate(-2.5px, 4.5px); }
+                       94%,100% { opacity: 0; transform: translate(-2.5px, 4.5px); } }
+@keyframes sc-slab-b { 0%,9% { opacity: 0.15; transform: translate(0,0); }
+                       13%,17% { opacity: 1; transform: translate(0,0); }
+                       26%,90% { opacity: 1; transform: translate(0,0); }
+                       94%,100% { opacity: 0; transform: translate(0,0); } }
+@keyframes sc-slab-c { 0%,14% { opacity: 0.15; transform: translate(0,0); }
+                       18%,19% { opacity: 1; transform: translate(0,0); }
+                       26%,90% { opacity: 1; transform: translate(2.5px, -4.5px); }
+                       94%,100% { opacity: 0; transform: translate(2.5px, -4.5px); } }
+/* Full size while the cuts are being made, then aside — scaled to 0.36 and
+   moved so its centre lands at roughly (23, 33), clear of the strip. */
+@keyframes sc-cloud { 0%,2% { opacity: 0; transform: none; }
+                      6%,24% { opacity: 1; transform: none; }
+                      32%,90% { opacity: 1; transform: translate(-63px, -35px) scale(0.36); }
+                      94%,100% { opacity: 0; transform: translate(-63px, -35px) scale(0.36); } }
+/* Each image arrives after its own cut, in the same order. */
+@keyframes sc-pan-a { 0%,28% { opacity: 0; } 34%,90% { opacity: 1; } 94%,100% { opacity: 0; } }
+@keyframes sc-pan-b { 0%,33% { opacity: 0; } 39%,90% { opacity: 1; } 94%,100% { opacity: 0; } }
+@keyframes sc-pan-c { 0%,38% { opacity: 0; } 44%,90% { opacity: 1; } 94%,100% { opacity: 0; } }
+@keyframes sc-link-a { 0%,44% { stroke-dashoffset: 20; opacity: 0; }
+                       46% { opacity: 1; } 50%,90% { stroke-dashoffset: 0; opacity: 1; }
+                       94%,100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes sc-link-b { 0%,46% { stroke-dashoffset: 20; opacity: 0; }
+                       48% { opacity: 1; } 52%,90% { stroke-dashoffset: 0; opacity: 1; }
+                       94%,100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes sc-link-c { 0%,48% { stroke-dashoffset: 20; opacity: 0; }
+                       50% { opacity: 1; } 54%,90% { stroke-dashoffset: 0; opacity: 1; }
+                       94%,100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes sc-chart { 0%,48% { opacity: 0; } 53%,90% { opacity: 1; } 94%,100% { opacity: 0; } }
+@keyframes sc-bars  { 0%,50% { transform: scaleY(0); } 62%,100% { transform: scaleY(1); } }
+@keyframes sc-line  { 0%,52% { stroke-dashoffset: 240; } 64%,100% { stroke-dashoffset: 0; } }
+@keyframes sc-popup { 0%,1% { opacity: 0; } 3%,90% { opacity: 1; } 94%,100% { opacity: 0; } }
+/* The cursor waits off-picture through the analysis, then goes to the close
+   control and presses it — the same shape both other loops end with. */
+@keyframes sc-cursor {
+  0%,84% { opacity: 0; transform: translate(120px, 96px); }
+  85% { opacity: 1; transform: translate(120px, 96px); }
+  89%,90% { opacity: 1; transform: translate(151px, 6px); }
+  91% { opacity: 1; transform: translate(153px, 8px); }
+  92%,93% { opacity: 1; transform: translate(151px, 6px); }
+  95%,100% { opacity: 0; transform: translate(151px, 6px); }
+}
+
+/* Reduced motion gets THE OVERVIEW — the state the loop exists to reach.
+   All three layers at once: the shrunk cloud with its cuts still marked, the
+   three 2D section images, and the chart drawn from them, with the connectors
+   between. Nothing about what the tool does is lost by not animating. */
+@media (prefers-reduced-motion: reduce) {
+  .tlp-exp .sc-cloud, .tlp-exp .sc-popup, .tlp-exp .sc-chart, .tlp-exp .sc-bars,
+  .tlp-exp .sc-line, .tlp-exp .sc-cursor,
+  .tlp-exp .sc-slab-0, .tlp-exp .sc-slab-1, .tlp-exp .sc-slab-2,
+  .tlp-exp .sc-pan-0, .tlp-exp .sc-pan-1, .tlp-exp .sc-pan-2,
+  .tlp-exp .sc-link-0, .tlp-exp .sc-link-1, .tlp-exp .sc-link-2 { animation: none !important; }
+  .tlp-exp .sc-cloud { opacity: 1; transform: translate(-63px, -35px) scale(0.36); }
+  .tlp-exp .sc-slab-0 { opacity: 1; transform: translate(-2.5px, 4.5px); }
+  .tlp-exp .sc-slab-1 { opacity: 1; }
+  .tlp-exp .sc-slab-2 { opacity: 1; transform: translate(2.5px, -4.5px); }
+  .tlp-exp .sc-pan-0, .tlp-exp .sc-pan-1, .tlp-exp .sc-pan-2,
+  .tlp-exp .sc-popup, .tlp-exp .sc-chart { opacity: 1; }
+  .tlp-exp .sc-link-0, .tlp-exp .sc-link-1, .tlp-exp .sc-link-2 { opacity: 1; stroke-dashoffset: 0; }
+  .tlp-exp .sc-bars { transform: scaleY(1); }
+  .tlp-exp .sc-line { stroke-dashoffset: 0; }
+  .tlp-exp .sc-cursor { opacity: 0; }
+}
+
+/* ---- 6k. Spatial Gene Patterns' explanatory loop ------------------------
+   THE STORY, ON AN 18s CYCLE, in the order the panel actually works:
+     0-8%     the tissue and the panel, nothing computed yet;
+     8-13%    the cursor presses "Calculate spatial gene patterns"; the button
+              goes to its own "Calculating…" state;
+    16-30%    the selected gene's expression arrives: Gene I, the top of the
+              ranking, painted in viridis as the Genes tab paints it — one
+              bright region, its hotspot, and a weaker second one;
+    30-48%    the cursor presses the Annotation match row and the tissue is
+              recoloured categorically. The regions RESEMBLE the bright ones
+              without coinciding with them, because a match is a resemblance;
+    38-46%    the panel scrolls down to Similar spatial genes. It is the group
+              INSIDE the drawing that moves — the gallery never scrolls;
+    52-58%    Gene II is picked and its expression appears;
+    62-90%    Gene III, displaced a little further, and the answer holds:
+              the selected gene, its annotation match and the similar genes
+              are all readable together. This is the state reduced motion is
+              pinned to;
+    90-94%    the cursor reaches the close control and presses it;
+    96-100%   everything clears, the untouched tissue is back, and the loop
+              starts again.
+   Opacity and one transform, nothing else. No timer, no rAF, no state read or
+   written — removing the SVG is the whole teardown. */
+.tlp-exp .sg-panel-box {
+  fill: var(--bg-card); stroke: var(--border); stroke-width: 0.6;
+}
+/* Same fill as the panel, so what leaves the viewport simply stops existing —
+   a cover rather than a clip path, which would need a document-unique id. */
+.tlp-exp .sg-mask { fill: var(--bg-card); }
+.tlp-exp .sg-btn {
+  fill: color-mix(in srgb, var(--accent) 30%, transparent);
+  stroke: var(--accent); stroke-width: 0.5;
+}
+.tlp-exp .sg-btn-off {
+  fill: color-mix(in srgb, var(--text-muted) 18%, transparent);
+  stroke: var(--border);
+}
+.tlp-exp .sg-tag {
+  fill: color-mix(in srgb, var(--accent) 22%, transparent);
+  stroke: none;
+}
+.tlp-exp .sg-row {
+  fill: color-mix(in srgb, var(--accent) 26%, transparent);
+  stroke: var(--accent); stroke-width: 0.4;
+}
+.tlp-exp .sg-close-x { stroke: var(--text-muted); stroke-width: 1; fill: none; }
+
+.tlp-exp .sg-panel   { animation: sg-panel 18s linear infinite; }
+.tlp-exp .sg-neutral { animation: sg-neutral 18s linear infinite; }
+.tlp-exp .sg-gene    { animation: sg-gene 18s linear infinite; }
+.tlp-exp .sg-annot   { animation: sg-annot 18s linear infinite; }
+.tlp-exp .sg-g2      { animation: sg-g2 18s linear infinite; }
+.tlp-exp .sg-g3      { animation: sg-g3 18s linear infinite; }
+.tlp-exp .sg-run     { animation: sg-run 18s linear infinite; }
+.tlp-exp .sg-running { animation: sg-running 18s linear infinite; }
+.tlp-exp .sg-scroll  { animation: sg-scroll 18s ease-in-out infinite; }
+.tlp-exp .sg-match   { animation: sg-match 18s linear infinite; }
+.tlp-exp .sg-pick2   { animation: sg-pick2 18s linear infinite; }
+.tlp-exp .sg-pick3   { animation: sg-pick3 18s linear infinite; }
+.tlp-exp .sg-cursor  { animation: sg-cursor 18s linear infinite; }
+
+/* EVERY EFFECT STARTS AT THE PRESS THAT CAUSES IT, never before it. The five
+   presses are at 12%, 32%, 54%, 64% and 92%; each colouring begins its
+   cross-fade on exactly that offset, so the outgoing state and the incoming
+   one swap under the cursor rather than ahead of it. */
+@keyframes sg-panel   { 0%,1% { opacity: 0; } 4%,92% { opacity: 1; } 96%,100% { opacity: 0; } }
+/* The backdrop cloud is the FIRST thing and the LAST thing: the loop returns
+   to the untouched tissue before it starts over. It hands over to the selected
+   gene's expression at 18%, where the "Calculating…" state ends — not while it
+   is still up. */
+@keyframes sg-neutral { 0%,2% { opacity: 0; } 5%,18% { opacity: 1; }
+                        22%,94% { opacity: 0; } 98%,100% { opacity: 1; } }
+@keyframes sg-gene    { 0%,18% { opacity: 0; } 22%,32% { opacity: 1; }
+                        36%,100% { opacity: 0; } }
+@keyframes sg-annot   { 0%,32% { opacity: 0; } 36%,54% { opacity: 1; }
+                        58%,100% { opacity: 0; } }
+@keyframes sg-g2      { 0%,54% { opacity: 0; } 58%,64% { opacity: 1; }
+                        68%,100% { opacity: 0; } }
+@keyframes sg-g3      { 0%,64% { opacity: 0; } 68%,92% { opacity: 1; }
+                        96%,100% { opacity: 0; } }
+/* The button and its running state are one control in two conditions. */
+@keyframes sg-run     { 0%,12% { opacity: 1; } 13%,17% { opacity: 0; }
+                        18%,100% { opacity: 1; } }
+@keyframes sg-running { 0%,12% { opacity: 0; } 13%,17% { opacity: 1; }
+                        18%,100% { opacity: 0; } }
+/* The menu scrolls, not the gallery. */
+@keyframes sg-scroll  { 0%,38% { transform: translateY(0); }
+                        46%,100% { transform: translateY(-26px); } }
+/* The Annotation match RESULT arrives on its own, before the cursor reaches it
+   — it is what the cursor then aims at, so it has to exist first. */
+@keyframes sg-match   { 0%,26% { opacity: 0; } 30%,100% { opacity: 1; } }
+/* A row's selected state, on the other hand, is a CONSEQUENCE of the press:
+   the gene labels are always there, the highlight appears on the click. */
+@keyframes sg-pick2   { 0%,54% { opacity: 0; } 56%,100% { opacity: 1; } }
+@keyframes sg-pick3   { 0%,64% { opacity: 0; } 66%,100% { opacity: 1; } }
+/* THE CURSOR'S TIP IS ITS TRANSLATE ORIGIN, so each target below is a point
+   INSIDE the control it presses, taken from the builder's own arithmetic:
+     Calculate button  x 106..166  y 17..27
+     Best match tag    x 106..126  y 70..76   (before the menu scrolls)
+     Gene II row       x 106..166  y 63..70   (after the -26 scroll)
+     Gene III row      x 106..166  y 71..78   (after the scroll)
+     Close             x 161..166  y  8..13
+   Each press is the same 2-unit nudge and release the other two loops use. */
+@keyframes sg-cursor {
+  0%,4% { opacity: 0; transform: translate(60px, 100px); }
+  5% { opacity: 1; transform: translate(60px, 100px); }
+  10%,11% { opacity: 1; transform: translate(126px, 21px); }
+  12% { opacity: 1; transform: translate(128px, 23px); }
+  13%,29% { opacity: 1; transform: translate(126px, 21px); }
+  31% { opacity: 1; transform: translate(112px, 73px); }
+  32% { opacity: 1; transform: translate(114px, 75px); }
+  33%,51% { opacity: 1; transform: translate(112px, 73px); }
+  53% { opacity: 1; transform: translate(112px, 66px); }
+  54% { opacity: 1; transform: translate(114px, 68px); }
+  55%,62% { opacity: 1; transform: translate(112px, 66px); }
+  63% { opacity: 1; transform: translate(112px, 74px); }
+  64% { opacity: 1; transform: translate(114px, 76px); }
+  65%,89% { opacity: 1; transform: translate(112px, 74px); }
+  91% { opacity: 1; transform: translate(162px, 10px); }
+  92% { opacity: 1; transform: translate(164px, 12px); }
+  93%,95% { opacity: 1; transform: translate(162px, 10px); }
+  96%,100% { opacity: 0; transform: translate(162px, 10px); }
+}
+
+/* Reduced motion gets THE ANSWER — the selected gene's expression on the
+   tissue, the Annotation match with its Best match, and the Similar spatial
+   genes list,
+   with the menu already scrolled to where all three are readable. Nothing
+   about what the tool does is lost by not animating. */
+@media (prefers-reduced-motion: reduce) {
+  .tlp-exp .sg-panel, .tlp-exp .sg-neutral, .tlp-exp .sg-gene, .tlp-exp .sg-annot,
+  .tlp-exp .sg-g2, .tlp-exp .sg-g3, .tlp-exp .sg-run, .tlp-exp .sg-running,
+  .tlp-exp .sg-scroll, .tlp-exp .sg-match, .tlp-exp .sg-pick2, .tlp-exp .sg-pick3,
+  .tlp-exp .sg-cursor { animation: none !important; }
+  .tlp-exp .sg-panel, .tlp-exp .sg-gene, .tlp-exp .sg-run,
+  .tlp-exp .sg-match, .tlp-exp .sg-pick2 { opacity: 1; }
+  .tlp-exp .sg-neutral, .tlp-exp .sg-annot, .tlp-exp .sg-g2, .tlp-exp .sg-g3,
+  .tlp-exp .sg-running, .tlp-exp .sg-pick3, .tlp-exp .sg-cursor { opacity: 0; }
+  .tlp-exp .sg-scroll { transform: translateY(-26px); }
+}
+
+/* ---- 6j. The Expression Landscape's Cells / Smooth switch ---------------
+   The SAME segmented control the Landscape tab itself carries: .pv-seg around
+   two .pv-seg-btn radios, styled once in style.css with its own active,
+   hover and focus-visible states in both themes. Nothing here re-skins it —
+   these rules place it and nothing else, so the switch in the preview and the
+   switch in the tool are one design.
+   Same overlay principle as the other preview controls in the detail pane:
+   transparent to the pointer, and only the control itself takes events
+   back. */
+.tools-ls-overlay { position: absolute; pointer-events: none; padding: var(--sp-3); }
+.tools-ls-overlay > * { pointer-events: none; }
+.tools-ls-overlay .tools-ls-seg { pointer-events: auto; }
+/* Top centre: the plate's own drawing keeps its lower two thirds for the
+   landscape, and the columns never reach up here. */
+.tools-ls-wrap {
+  position: absolute;
+  top: var(--sp-3); left: 0; right: 0;
+  display: flex; justify-content: center;
+}
+.tools-ls-seg {
+  /* The tab's .pv-seg is a full-width 2-column grid; over a picture it should
+     hug its two labels instead, so only the track sizing is restated. */
+  display: inline-grid; grid-auto-flow: column; width: auto;
+  background: color-mix(in srgb, var(--bg-card) 88%, transparent);
+  backdrop-filter: var(--hud-filter);
+  -webkit-backdrop-filter: var(--hud-filter);
+  border-radius: var(--radius-sm);
+}
+.tools-ls-seg .pv-seg-btn {
+  width: auto;
+  padding: var(--sp-1) var(--sp-3);
+  justify-content: center;
+  font-family: var(--font-mono); font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap);
+}
+
+/* ---- 6f. The Pathway Gallery's population picker ------------------------
+   One control, matching the real gallery's own two-button "Population" row.
+   Same sibling-overlay principle as the other four: not a child of the card,
+   transparent to the pointer except on the control, and outside the plate's
+   overflow:hidden so its menu is never clipped by the picture. */
+.tools-pathway-overlay { position: absolute; pointer-events: none; padding: var(--sp-3); }
+.tools-pathway-overlay > * { pointer-events: none; }
+.tools-pathway-overlay .tools-pathway-wrap { pointer-events: auto; }
+.tools-pathway-head {
+  position: absolute;
+  left: var(--sp-3); right: var(--sp-3); top: var(--sp-3);
+  display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap;
+}
+.tools-pathway-of {
+  font-family: var(--font-mono); font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap); text-transform: uppercase;
+  color: var(--text-secondary); white-space: nowrap;
+}
+.tools-pathway-wrap { position: relative; min-width: 0; }
+.tools-pathway-pick {
+  display: flex; align-items: center; gap: var(--sp-2); max-width: 100%;
+  padding: 3px var(--sp-2) 3px var(--sp-3);
+  border: 1px solid var(--text-primary);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--bg-card) 88%, transparent);
+  backdrop-filter: var(--hud-filter);
+  -webkit-backdrop-filter: var(--hud-filter);
+  color: var(--text-primary);
+  font: inherit; cursor: pointer; text-align: left;
+}
+.tools-pathway-pick:hover:not(:disabled) { border-color: var(--accent); }
+.tools-pathway-pick:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.tools-pathway-pick-label {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--font-mono); font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap); color: var(--text-primary);
+}
+.tools-pathway-caret { flex: 0 0 auto; font-size: 16px !important; color: var(--text-muted); }
+.tools-pathway-menu {
+  position: absolute;
+  top: 100%; left: 0;
+  z-index: 3;
+  margin: 4px 0 0; padding: 4px; list-style: none;
+  min-width: 180px; max-width: 260px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  box-shadow: var(--elev-2);
+}
+.tools-pathway-menu[hidden] { display: none; }
+.tools-pathway-option {
+  padding: 5px 8px; border-radius: var(--radius-xs); cursor: pointer;
+  font-family: var(--font-sans); font-size: var(--fs-12); color: var(--text-primary);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.tools-pathway-option:hover { background: var(--bg-hover); }
+.tools-pathway-option:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.tools-pathway-option.is-selected { color: var(--accent); }
+
+/* The four map frames inside the expanded schematic. A hairline only — the
+   maps themselves must stay the loudest thing in the picture. */
+.tlp-pw-panel { fill: none; stroke: var(--border); stroke-width: 0.5; }
+
+/* ---- 6e. The Alluvial Plot's two field pickers --------------------------
+   One over each side of the diagram, naming the column that side's categories
+   come from. Same sibling-overlay principle as the other three: not a child of
+   the card, transparent to the pointer except on its own controls, and — being
+   a child of the panel rather than of the preview plate — outside the plate's
+   overflow:hidden, so a menu is never clipped by the picture.
+   The expanded schematic leaves its top band empty for these two. */
+.tools-alluvial-overlay { position: absolute; pointer-events: none; padding: var(--sp-3); }
+.tools-alluvial-overlay > * { pointer-events: none; }
+.tools-alluvial-overlay .tools-alluvial-wrap { pointer-events: auto; }
+.tools-alluvial-head {
+  position: absolute;
+  left: var(--sp-3); right: var(--sp-3); top: var(--sp-3);
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: var(--sp-3);
+}
+/* Each control sits over the side it names; the menus drop from their own
+   button, and the right-hand one is right-aligned so it stays on the plate. */
+.tools-alluvial-wrap { position: relative; min-width: 0; max-width: 46%; }
+.tools-alluvial-pick {
+  display: flex; align-items: center; gap: var(--sp-2); max-width: 100%;
+  padding: 3px var(--sp-2) 3px var(--sp-3);
+  border: 1px solid var(--text-primary);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--bg-card) 88%, transparent);
+  backdrop-filter: var(--hud-filter);
+  -webkit-backdrop-filter: var(--hud-filter);
+  color: var(--text-primary);
+  font: inherit; cursor: pointer; text-align: left;
+}
+.tools-alluvial-pick:hover:not(:disabled) { border-color: var(--accent); }
+.tools-alluvial-pick:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.tools-alluvial-pick:disabled { cursor: default; }
+.tools-alluvial-pick-label {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--font-mono); font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap); color: var(--text-primary);
+}
+.tools-alluvial-caret { flex: 0 0 auto; font-size: 16px !important; color: var(--text-muted); }
+
+.tools-alluvial-menu {
+  position: absolute;
+  top: 100%; left: 0;
+  z-index: 3;
+  margin: 4px 0 0; padding: 4px; list-style: none;
+  min-width: 170px; max-width: 260px;
+  max-height: 210px; overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  box-shadow: var(--elev-2);
+}
+/* The right control is near the plate's edge, so its menu grows inwards. */
+.tools-alluvial-wrap--right .tools-alluvial-menu { left: auto; right: 0; }
+.tools-alluvial-menu[hidden] { display: none; }
+.tools-alluvial-option {
+  padding: 5px 8px; border-radius: var(--radius-xs); cursor: pointer;
+  font-family: var(--font-sans); font-size: var(--fs-12); color: var(--text-primary);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.tools-alluvial-option:hover { background: var(--bg-hover); }
+.tools-alluvial-option:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.tools-alluvial-option.is-selected { color: var(--accent); }
+
+/* ---- 6d. The Ridgeline Plot's two field pickers -------------------------
+   Same sibling-overlay principle as the other two: not a child of the card
+   (a <button> may not contain one), transparent to the pointer except on its
+   own controls, so the picture underneath still takes the card's second
+   click. The expanded schematic leaves its top band empty for these.
+   NOT CLIPPED: the overlay is a child of the panel, not of the preview plate,
+   so the plate's own overflow:hidden is nowhere on this subtree and a menu can
+   extend past the picture. */
+.tools-ridge-overlay { position: absolute; pointer-events: none; padding: var(--sp-3); }
+.tools-ridge-overlay > * { pointer-events: none; }
+.tools-ridge-overlay .tools-ridge-wrap { pointer-events: auto; }
+.tools-ridge-head {
+  position: absolute;
+  left: var(--sp-3); right: var(--sp-3); top: var(--sp-3);
+  display: flex; flex-direction: column; gap: var(--sp-3);
+  align-items: flex-start;
+}
+/* "Distribution of [ value ]" reads as one sentence, so it is centred over the
+   plot; the row-grouping picker sits left, above the row labels it names. */
+.tools-ridge-title {
+  align-self: center; max-width: 100%;
+  display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap;
+  justify-content: center;
+}
+.tools-ridge-of {
+  font-family: var(--font-mono); font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap); color: var(--text-secondary);
+  white-space: nowrap;
+}
+.tools-ridge-wrap { position: relative; min-width: 0; }
+.tools-ridge-pick {
+  display: flex; align-items: center; gap: var(--sp-2); max-width: 100%;
+  padding: 3px var(--sp-2) 3px var(--sp-3);
+  border: 1px solid var(--text-primary);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--bg-card) 88%, transparent);
+  backdrop-filter: var(--hud-filter);
+  -webkit-backdrop-filter: var(--hud-filter);
+  color: var(--text-primary);
+  font: inherit; cursor: pointer; text-align: left;
+}
+.tools-ridge-pick:hover:not(:disabled) { border-color: var(--accent); }
+.tools-ridge-pick:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.tools-ridge-pick:disabled { cursor: default; }
+.tools-ridge-pick-label {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--font-mono); font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap); color: var(--text-primary);
+}
+.tools-ridge-caret { flex: 0 0 auto; font-size: 16px !important; color: var(--text-muted); }
+
+.tools-ridge-menu {
+  position: absolute;
+  top: 100%; left: 0;
+  z-index: 3;
+  margin: 4px 0 0; padding: 4px; list-style: none;
+  min-width: 170px; max-width: 260px;
+  max-height: 210px; overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  box-shadow: var(--elev-2);
+}
+.tools-ridge-menu[hidden] { display: none; }
+.tools-ridge-option {
+  padding: 5px 8px; border-radius: var(--radius-xs); cursor: pointer;
+  font-family: var(--font-sans); font-size: var(--fs-12); color: var(--text-primary);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.tools-ridge-option:hover { background: var(--bg-hover); }
+.tools-ridge-option:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.tools-ridge-option.is-selected { color: var(--accent); }
+
+/* ---- 6c. The Violin Plot's grouping box ---------------------------------
+   One control for all three violins, sitting under them as their shared
+   category caption — a single full-width button, never three. Same overlay
+   principle as the split preview in the detail pane: the surface is
+   transparent to the pointer and only the box itself takes events back. The
+   pane's schematic leaves the band it occupies empty, so it covers no
+   violin. */
+.tools-violin-overlay { position: absolute; pointer-events: none; padding: var(--sp-3); }
+.tools-violin-overlay > * { pointer-events: auto; }
+.tools-violin-wrap {
+  position: absolute;
+  left: var(--sp-3); right: var(--sp-3); bottom: var(--sp-3);
+}
+
+/* CASE A — exactly one grouping, so there is nothing to switch to. The band
+   is captions and nothing else: no border, no ground, no caret, and the whole
+   wrapper is transparent to the pointer, so no click target exists here.
+   That absence is the message —
+   this grouping is what the dataset gives, and it does not change. */
+.tools-violin-wrap.is-static { pointer-events: none; }
+.tools-violin-static {
+  display: flex; align-items: center; gap: var(--sp-3);
+  width: 100%;
+  /* The box's padding PLUS its border, so the captions land at exactly the
+     same height in both states and a dataset switch does not make them jump. */
+  padding: calc(var(--sp-2) + 1px) calc(var(--sp-3) + 1px);
+  color: var(--text-primary);
+}
+
+/* CASE B — two or more groupings. ONE box around all three captions, never
+   three, and the whole box is the button that changes the grouping. Square
+   with a small radius, and outlined in --text-primary, which is the near-white
+   of the dark theme and the near-black of the light one: in both it is the
+   most present line in the plate, which is what says "this can be changed". */
+.tools-violin-groups {
+  display: flex; align-items: center; gap: var(--sp-3);
+  width: 100%;
+  /* --sp-2 vertically: enough to be a box, deliberately too little to read as
+     a second panel. Its height is one caption line plus this. */
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--text-primary);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--bg-card) 88%, transparent);
+  backdrop-filter: var(--hud-filter);
+  -webkit-backdrop-filter: var(--hud-filter);
+  color: var(--text-primary);
+  font: inherit; cursor: pointer; text-align: left;
+}
+.tools-violin-groups:hover:not(:disabled) { border-color: var(--accent); }
+.tools-violin-groups:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.tools-violin-groups:disabled { cursor: default; }
+
+/* THE CAPTION ROW. Each caption sits under ITS OWN violin, so this is a
+   positioning context and the captions are placed into it in pixels by
+   TOOLS_GALLERY.violinPreview._alignCaptions() from the very array the
+   schematic draws its violins with. It is NOT a flex distribution: the plate
+   also holds the axis and its name down the left, so evenly spreading three
+   captions across the box would put every one of them beside its violin
+   rather than under it. */
+.tools-violin-names {
+  flex: 1 1 auto; min-width: 0;
+  position: relative;
+}
+/* Zero-width, in flow, in the captions' own type: it is what gives the row
+   exactly one line's height once the captions themselves are taken out of
+   flow — a measured line box rather than a hard-coded one. */
+.tools-violin-strut {
+  font-family: var(--font-mono); font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap);
+}
+.tools-violin-name {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  /* Transparent to the pointer so a caption never intercepts the click meant
+     for the box it lies in — and, in Case A, never becomes a target at all. */
+  pointer-events: none;
+  font-family: var(--font-mono); font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap); color: var(--text-primary);
+}
+/* Named only when the family alone would not say which grouping is active. */
+.tools-violin-res {
+  flex: 0 0 auto;
+  font-family: var(--font-mono); font-size: var(--fs-10);
+  letter-spacing: var(--tracking-cap); text-transform: uppercase;
+  color: var(--text-muted);
+}
+.tools-violin-caret { flex: 0 0 auto; font-size: 16px !important; color: var(--text-muted); }
+
+/* Opens UPWARDS: the box is at the bottom of the plate, so a list dropping
+   below it would fall outside the card. */
+.tools-violin-menu {
+  position: absolute;
+  bottom: 100%; left: 0;
+  z-index: 2;
+  margin: 0 0 4px; padding: 4px; list-style: none;
+  min-width: 180px; max-width: 100%;
+  max-height: 200px; overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  box-shadow: var(--elev-2);
+}
+.tools-violin-menu[hidden] { display: none; }
+.tools-violin-option {
+  display: flex; align-items: center; gap: var(--sp-3);
+  padding: 5px 8px; border-radius: var(--radius-xs); cursor: pointer;
+  font-family: var(--font-sans); font-size: var(--fs-12); color: var(--text-primary);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.tools-violin-option-label {
+  flex: 1 1 auto; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis;
+}
+/* The tick marking the grouping now shown. It keeps its space in every row,
+   so choosing does not shift the list under the pointer. aria-selected is what
+   carries this to assistive tech; the glyph is decorative and never the only
+   signal — the row is also in --accent. */
+.tools-violin-check {
+  flex: 0 0 auto;
+  font-size: 16px !important;
+  color: var(--accent);
+  visibility: hidden;
+}
+.tools-violin-option:hover { background: var(--bg-hover); }
+.tools-violin-option:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.tools-violin-option.is-selected { color: var(--accent); }
+.tools-violin-option.is-selected .tools-violin-check { visibility: visible; }
+
+/* ---- 6b. The Split Distribution Plot's augmented expanded preview --------
+   A LAYER OVER THE PLATE, never inside it. The existing schematic is the
+   inline SVG toolpreviews.js draws and nothing here writes into it; these are
+   separate elements positioned over the same box by measurement (see
+   TOOLS_GALLERY.splitPreview.position). The overlay exists only while that one
+   card is expanded.
+   pointer-events is the important line: the overlay covers the whole picture,
+   so it has to be transparent to the pointer or it would swallow the second
+   click that opens the tool. Only its own two controls take events back. */
+.tools-split-overlay {
+  position: absolute;
+  pointer-events: none;
+  /* Padding, not geometry: it keeps the legend and the gene labels off the
+     plate's rounded edge. The plate is not resized and the picture inside it
+     is not scaled — those insets are the quiet margin the schematic already
+     has around its drawing. */
+  padding: var(--sp-3);
+}
+.tools-split-overlay > * { pointer-events: auto; }
+/* Non-interactive by design: labels, not controls. */
+.tools-split-gene { pointer-events: none; }
+
+/* The legend: one real <button> that owns the whole bordered box. Light and
+   near-white in the dark theme, dark on light — --text-primary is that colour
+   in both, so the outline is deliberately the most present line in the plate. */
+/* The legend and its list travel together: this wrapper is what sits top right
+   inside the plate, and it is the positioning context the list drops from, so
+   the list lands under the legend whatever height two group names give it. */
+.tools-split-legend-wrap {
+  position: absolute;
+  top: var(--sp-3);
+  right: var(--sp-3);
+  max-width: calc(100% - var(--sp-6));
+}
+.tools-split-legend {
+  display: flex; align-items: center; gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--text-primary);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--bg-card) 88%, transparent);
+  backdrop-filter: var(--hud-filter);
+  -webkit-backdrop-filter: var(--hud-filter);
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+  max-width: 100%;
+}
+.tools-split-legend:hover:not(:disabled) { border-color: var(--accent); }
+.tools-split-legend:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.tools-split-legend:disabled { cursor: default; }
+.tools-split-legend-rows { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.tools-split-legend-row { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+/* A filled square, and never the only carrier of the meaning — the group's own
+   name sits beside it in every row. */
+.tools-split-swatch {
+  flex: 0 0 auto; width: 10px; height: 10px; border-radius: 2px;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25) inset;
+}
+.tools-split-legend-name {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--font-mono); font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap);
+  color: var(--text-primary);
+}
+.tools-split-caret { flex: 0 0 auto; font-size: 16px !important; color: var(--text-muted); }
+
+/* The category list, dropping from the legend it belongs to. */
+.tools-split-menu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 2;
+  margin: 4px 0 0; padding: 4px; list-style: none;
+  min-width: 160px; max-width: 240px;
+  max-height: 220px; overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  box-shadow: var(--elev-2);
+}
+.tools-split-menu[hidden] { display: none; }
+.tools-split-option {
+  padding: 5px 8px; border-radius: var(--radius-xs); cursor: pointer;
+  font-family: var(--font-sans); font-size: var(--fs-12); color: var(--text-primary);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.tools-split-option:hover { background: var(--bg-hover); }
+.tools-split-option:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.tools-split-option.is-selected { color: var(--accent); }
+
+/* Gene captions. Positioned in the SVG's own user units turned into percent
+   (x = 26/86 and 62/86, baseline y = 51/64), so each one sits under its own
+   violin at any plate size. Axis-label typography, not body text. */
+.tools-split-gene {
+  position: absolute;
+  transform: translate(-50%, 6px);
+  font-family: var(--font-mono); font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap); text-transform: uppercase;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+/* ---- 6l. The detail pane ------------------------------------------------
+   The right-hand column of the split. It holds the selected tool's large
+   schematic, that tool's interactive preview controls, its METHOD and
+   INTERACTIONS bands, where it came from, and Open. It is not a re-hosted
+   analysis panel: nothing here fetches, computes or reads viewer state.
+
+   `position: sticky` earns its keep three times over. It pins the pane beside
+   a gallery the user is scrolling; it is a POSITIONED value, so the pane is
+   the containing block for the absolutely positioned preview overlays; and
+   with `overflow-y: auto` it is their scroll container. All three are
+   properties it needed for its own layout anyway.
+   #tab-panel-tools remains THE single vertical scroll container for the tab,
+   so per-tab scrollTop memory and overscroll containment are untouched.
+   `scrollbar-gutter: stable` so that opening a band cannot narrow the content
+   box and shift the plate sideways by 15px. */
+#viewer-body.pv-tools-mode .tools-detail {
+  position: sticky; top: var(--tools-head-h); align-self: start;
+  margin-top: var(--sp-6);
+  max-height: calc(var(--tools-panel-h) - var(--tools-head-h) - var(--sp-6));
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable;
+  display: flex; flex-direction: column; gap: var(--sp-4);
+  padding: var(--sp-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  /* ONE SOURCE OF TRUTH FOR THE PANE'S COLOUR, and it is opaque. The mix is
+     resolved here and the same custom property backs the pane, its sticky
+     head and its foot, so no band of another colour shows top or bottom.
+     Translucency would buy nothing: #tab-panel-tools is --bg-primary, so the
+     pane would only ever composite against that one colour anyway. */
+  --tools-pane-bg: color-mix(in srgb, var(--bg-card) 82%, var(--bg-primary));
+  background: var(--tools-pane-bg);
+  box-shadow: var(--elev-1);
+  /* The entrance. Only opacity and transform move — see rule 6l1 — so the one
+     synchronous relayout the split costs is acknowledged rather than animated
+     sixty times a second. */
+  opacity: 1; transform: none;
+  transition: opacity var(--dur-fast) var(--ease-out),
+              transform var(--dur)    var(--ease-out);
+}
+/* The pane sets display from an author sheet, which outranks the UA's
+   [hidden] rule, exactly as the cards and the groups do. */
+#viewer-body.pv-tools-mode .tools-detail[hidden] { display: none; }
+
+/* Five columns: mark, title block, provenance, the prev/next arrows and the
+   close button.
+   `top: 0`, NOT the negative of the pane's padding. A sticky offset is measured
+   from the SCROLLPORT, and a scroll container's scrollport is its PADDING box —
+   so 0 already pins the head flush with the pane's inner border edge, and
+   -20px would pin it 20px ABOVE that edge, where `overflow-y: auto` would clip
+   the top of the icon and the title the moment it stuck.
+   The negative block margin then does the job a negative inset would reach
+   for: it absorbs the pane's own 20px of top padding into the head and hands it
+   straight back as the head's padding-top, so the pane's height is unchanged
+   and the head has 20px of its own opaque backing above the title for the body
+   to scroll under. The inline pair makes it FULL BLEED, like
+   .tools-detail-plate-wrap below — without it, 20px of the scrolling schematic
+   would show down each side of the pinned head. Both run to the padding box, so
+   both stop short of the `scrollbar-gutter: stable` reserve, together. */
+#viewer-body.pv-tools-mode .tools-detail-head {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+  align-items: start; gap: var(--sp-3);
+  position: sticky; top: 0; z-index: var(--z-base);
+  margin: calc(-1 * var(--sp-5)) calc(-1 * var(--sp-5)) 0;
+  padding: var(--sp-5) var(--sp-5) 0;
+  background: var(--tools-pane-bg);
+}
+#viewer-body.pv-tools-mode .tools-detail-icon { font-size: 20px !important; color: var(--accent); }
+/* One step under the panel <h2>'s --fs-24, which is the same relationship the
+   group <h3>s have to it. A PEER of those headings, not nested under one, so
+   the document's heading chain stays h2 -> h3. */
+#viewer-body.pv-tools-mode .tools-detail-title {
+  margin: 0; font-family: var(--font-mono); text-transform: uppercase;
+  font-size: var(--fs-18); font-weight: 600;
+  line-height: var(--lh-tight); letter-spacing: var(--tracking-eye);
+  color: var(--text-primary);
+}
+/* Copied from the card's own .tool-launcher-subtitle, and it is a
+   discriminator rather than decoration: two cards are titled "Section
+   Comparison" and this is what tells them apart. */
+#viewer-body.pv-tools-mode .tools-detail-subtitle {
+  margin: 2px 0 0; font-family: var(--font-mono); text-transform: uppercase;
+  font-size: var(--fs-12); letter-spacing: var(--tracking-cap); color: var(--text-muted);
+}
+
+/* PROVENANCE. Four states, because a plugin directory with no .pv_source.json
+   sidecar is "local" — a two-state badge would call such a tool a store tool
+   and link it to a page that does not list it. Token-only, so plugins.css's
+   zero-raw-colour lint is not even engaged. */
+#viewer-body.pv-tools-mode .tools-detail-source {
+  display: inline-flex; align-items: center; gap: var(--sp-2); margin: 0;
+  padding: 2px var(--sp-2); border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  font-family: var(--font-mono); font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap); text-transform: uppercase;
+  color: var(--text-muted); text-decoration: none;
+}
+#viewer-body.pv-tools-mode .tools-detail-source .material-symbols-outlined { font-size: 14px !important; }
+#viewer-body.pv-tools-mode .tools-detail-source[data-source="builtin"] .material-symbols-outlined { color: var(--accent); }
+#viewer-body.pv-tools-mode .tools-detail-source[data-source="store"] {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  background: var(--accent-soft);
+}
+#viewer-body.pv-tools-mode .tools-detail-store { margin-left: var(--sp-1); }
+
+/* The tool's description, under its name and above its picture. */
+#viewer-body.pv-tools-mode .tools-detail-about {
+  margin: 0;
+  font-family: var(--font-sans); font-size: var(--fs-13);
+  line-height: var(--lh-normal); letter-spacing: var(--tracking-body);
+  color: var(--text-secondary); overflow-wrap: anywhere;
+}
+/* THE WRAP CARRIES NO `overflow`, and that is load-bearing.
+   .tool-launcher-preview has overflow: hidden (style.css), and this file says
+   three separate times — at the Pathway, Alluvial and Ridgeline picker rules —
+   that the preview overlays sit outside it precisely so their menus can
+   escape it. Those menus are `top: 100%` at max-height 200-220px. The six
+   overlays are absolutely positioned children of THIS box, beside the plate
+   and not inside it; the plate keeps its own clip, for the picture.
+   Full-bleed: the schematic runs edge to edge of the pane, which is what makes
+   it read as a picture of the tool rather than as a thumbnail in a box. */
+#viewer-body.pv-tools-mode .tools-detail-plate-wrap {
+  position: relative;
+  margin-inline: calc(-1 * var(--sp-5));
+  width: calc(100% + 2 * var(--sp-5));
+}
+/* ONE RULE PLACES ALL SIX. In the pane the plate is not inside a <button>, so
+   the overlays are ordinary absolutely positioned children at inset: 0 and
+   there is nothing to measure in JS. */
+#viewer-body.pv-tools-mode .tools-detail-plate-wrap > .tools-split-overlay,
+#viewer-body.pv-tools-mode .tools-detail-plate-wrap > .tools-violin-overlay,
+#viewer-body.pv-tools-mode .tools-detail-plate-wrap > .tools-ridge-overlay,
+#viewer-body.pv-tools-mode .tools-detail-plate-wrap > .tools-alluvial-overlay,
+#viewer-body.pv-tools-mode .tools-detail-plate-wrap > .tools-pathway-overlay,
+#viewer-body.pv-tools-mode .tools-detail-plate-wrap > .tools-ls-overlay {
+  position: absolute; inset: 0;
+}
+/* 86:64 is the viewBox every schematic in toolpreviews.js is drawn against,
+   never to be changed — only the CSS box moves. The plate is
+   full-bleed to the pane's PADDING box, so at the 520px clamp floor it is
+   520 - 2 (the pane's borders) - 6 (the `scrollbar-gutter: stable` reserve, at
+   this app's global 6px scrollbar) = 512 x 381.02px, i.e. 2.98 CSS px per
+   viewBox unit, which lands 0.8% UNDER rather than over the 3.0 px/unit floor
+   the smallest string in the app (.tlp-gr-chip, 3 user units) needs — 8.93px
+   instead of 9.07px. The single-token escape, if it reads badly, is raising
+   the clamp floor to 530px (see the derivation at --tools-detail-w); 560px is
+   NOT the escape, it costs the third split column at 1440.
+   The decorative grid is 20px here, not the card's 16px: it is a
+   texture at the scale of the picture it sits behind. */
+#viewer-body.pv-tools-mode .tools-detail-plate {
+  width: 100%; aspect-ratio: 86 / 64;
+  border-block: 1px solid var(--border);
+  background:
+    linear-gradient(color-mix(in srgb, var(--border) 35%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--border) 35%, transparent) 1px, transparent 1px),
+    color-mix(in srgb, var(--bg-primary) 70%, transparent);
+  background-size: 20px 20px;
+  overflow: hidden; display: block; position: relative;
+}
+/* pointer-events: none so a click anywhere on the picture reaches the pane
+   rather than the drawing, and the overlays above it keep their own hits. */
+#viewer-body.pv-tools-mode .tools-detail-plate .tlp { display: block; width: 100%; height: 100%; pointer-events: none; }
+#viewer-body.pv-tools-mode .tools-detail-plate .tlp-img { object-fit: contain; object-position: center; }
+/* A community tool with no bundled art shows one Material Symbol; the card's
+   36px would be a speck across 520px. */
+#viewer-body.pv-tools-mode .tools-detail-plate .pvt-preview-icon { font-size: 72px; }
+/* THE LAST 4px, and why it is not arbitrary. The foot below carries
+   `margin-bottom: calc(-1 * var(--sp-5))` so it can bleed into the pane's own
+   --sp-5 padding; that lets the pinned foot cover --sp-5 (20px) of whatever
+   precedes it, while the pane's flex `gap` only contributes --sp-4 (16px).
+   The difference is exactly what would stay hidden under the foot at MAXIMUM
+   scroll, with the bands open or closed: it is a constant of the two tokens,
+   not of the content. Restating that difference as padding gives the bands'
+   own content the clearance back without changing the pane's height, the
+   foot's full bleed or the gap every other child uses. */
+#viewer-body.pv-tools-mode .tools-detail-bands {
+  display: block;
+  padding-bottom: calc(var(--sp-5) - var(--sp-4));
+}
+
+/* Sticky to the pane's bottom edge, so Open stays reachable without scrolling
+   past an open INTERACTIONS list. `margin-top: auto` pins it to the bottom when
+   the pane is shorter than its box.
+   `bottom: 0` and the negative block/inline margins are the mirror image of the
+   head above, for the same three reasons: 0 is already flush with the padding
+   box (the scrollport), the absorbed 20px keeps the pane's height unchanged,
+   and full bleed stops the schematic showing down the sides of the pinned foot.
+   Its border-top then spans exactly what the plate's border-block does. */
+#viewer-body.pv-tools-mode .tools-detail-foot {
+  position: sticky; bottom: 0;
+  margin: auto calc(-1 * var(--sp-5)) calc(-1 * var(--sp-5));
+  display: flex; flex-direction: column; gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-5) var(--sp-5);
+  background: var(--tools-pane-bg); border-top: 1px solid var(--border);
+}
+#viewer-body.pv-tools-mode .tools-detail-open { width: 100%; justify-content: center; }
+#viewer-body.pv-tools-mode .tools-detail-hint { margin: 0; font-size: var(--fs-12); }
+
+/* ---- 6l1. The split's one moment of motion ------------------------------
+   grid-template-columns is NEVER animated. It is animatable in current Chrome
+   and Firefox, and animating it would re-run auto-fill every frame — cards
+   popping between columns sixty times a second, plus a forced layout per frame
+   for anything still measuring. The columns change ONCE, synchronously, and
+   the only things that move are opacity and transform on the pane, neither of
+   which can reflow anything.
+   20px of travel (--sp-5) for a 520-640px surface is deliberate: displacement
+   scales inversely with surface size. The single reflow is acknowledged by one
+   composited fade on ONE element — not sixteen per-card animations, which
+   would be noise, and not a FLIP, which would pretend the cards had travelled.
+   CLOSING IS ASYMMETRIC, on purpose: there is no exit. An exit animation for a
+   surface the user just dismissed explains nothing, and holding the 520px
+   track open for 320ms would delay the full-width grid they asked for. */
+#viewer-body.pv-tools-mode #tab-panel-tools.is-entering .tools-detail {
+  opacity: 0; transform: translateX(var(--sp-5)); transition: none;
+}
+@keyframes tools-column-settle { from { opacity: .94 } to { opacity: 1 } }
+#viewer-body.pv-tools-mode #tab-panel-tools.is-entering .tools-launcher-list {
+  animation: tools-column-settle var(--dur-fast) var(--ease-out);
+}
+
+/* ---- 7. Search results --------------------------------------------------
+   `hidden` is the filter's only effect on a card, so nothing about the card,
+   its listener or its state is disturbed. The explicit rules are required:
+   [hidden] is a UA rule and .tool-launcher-card / .tools-launcher-group both
+   set `display` from an author sheet, which outranks it. */
+.tool-launcher-card[hidden],
+.tools-card-slot[hidden],
+.pvt-card-slot[hidden],
+.tools-launcher-group[hidden],
+.tools-workspace-empty[hidden] { display: none; }
+.tools-workspace-empty {
+  margin: 0; padding: var(--sp-10) var(--sp-8);
+  font-family: var(--font-sans); font-size: var(--fs-13);
+}
+
+/* ---- 8. Responsive ------------------------------------------------------
+   Only the card floor and the page gutters move. The grid itself needs no
+   breakpoint — auto-fill already drops columns as the area narrows, and the
+   panel never returns to --sidebar-width because rule 3 removes it
+   unconditionally while the mode is on. */
+@media (max-width: 1100px) {
+  /* The fixed ratio is a DESKTOP contract and is switched off here: below
+     1100px the column width runs from the floor to the full panel, and one
+     ratio across that range would either compress the narrow cards or leave
+     dead space under the wide ones. Rows go back to being content-sized. */
+  #viewer-body.pv-tools-mode .tools-launcher-group-list {
+    --tools-card-min: 160px;
+    --tools-card-ar: auto;
+  }
+  /* THE SPLIT COLLAPSES. Two things stop being true below 1101px at once: the
+     header can wrap, so --tools-head-h stops being a meaningful sticky offset
+     and both sticky surfaces stand down; and 1fr beside a 520px pane would
+     leave the gallery under two columns. The pane goes above the list instead
+     of beside it, at full width, and scrolls with the page rather than on its
+     own. `order` does it with no DOM move, so nothing about focus order,
+     scrollTop or the ResizeObserver changes. */
+  #viewer-body.pv-tools-mode #tab-panel-tools.tools-split {
+    display: flex; flex-direction: column; padding-right: 0;
+  }
+  #viewer-body.pv-tools-mode .tools-split > .tools-workspace-head { order: 0; margin-right: 0; }
+  #viewer-body.pv-tools-mode .tools-split > .tools-detail {
+    order: 1; position: static; max-height: none; overflow: visible;
+    margin: var(--sp-6) var(--sp-8) 0;
+  }
+  #viewer-body.pv-tools-mode .tools-split > .tools-launcher-list { order: 2; padding-right: var(--sp-8); }
+  #viewer-body.pv-tools-mode .tools-split > .tools-workspace-empty { order: 3; }
+  /* The pane's head and foot are sticky against the pane's own scroller,
+     which does not exist here. */
+  #viewer-body.pv-tools-mode .tools-detail-head,
+  #viewer-body.pv-tools-mode .tools-detail-foot { position: static; }
+}
+@media (max-width: 760px) {
+  #viewer-body.pv-tools-mode .tools-launcher-group-list { --tools-card-min: 148px; }
+  /* At this floor the title track is ~90px wide and cannot afford the mark's
+     16px plus its 6px gap. The glyph is wayfinding, not content — it is
+     aria-hidden and duplicated by the pane's own head — so it is the right
+     thing to drop first. */
+  #viewer-body.pv-tools-mode .tool-launcher-icon { display: none; }
+  #viewer-body.pv-tools-mode .tools-launcher-list { padding-left: var(--sp-4); padding-right: var(--sp-4); }
+  .tools-workspace-head { padding-left: var(--sp-4); padding-right: var(--sp-4); }
+  .tools-workspace-empty { padding-left: var(--sp-4); padding-right: var(--sp-4); }
+  .tools-workspace-search { flex: 1 1 180px; }
+  .tools-workspace-count { min-width: 0; }
+}
+@media (min-width: 2000px) {
+  #viewer-body.pv-tools-mode .tools-launcher-group-list { --tools-card-min: 196px; }
+  #viewer-body.pv-tools-mode #tab-panel-tools.tools-split .tools-launcher-group-list { --tools-card-min: 196px; }
+}

@@ -1,0 +1,1636 @@
+/* ==========================================================================
+   viewer.css — viewer enhancements: PointillViz logo, scatter-size widget,
+   3D scale bars, color picker, name-edit inputs, niches tab styling.
+   Uses design tokens from style.css / tokens.css — never hard-code colors.
+
+   HOUSE RULES FOR THIS SHEET
+
+   MATERIAL. Every backdrop-filter here feeds --hud-filter, never --glass-blur.
+     --glass-blur is a bare LENGTH owned by style.css; `backdrop-filter: 28px`
+     is invalid at computed-value time, and IACVT computes to `none` instead of
+     falling back to an earlier valid declaration — so the eight glass surfaces
+     in this file (#scale-bar, #scale-bar-3d, #minimap-container,
+     #scatter-control, #layout-popover, #hover-tooltip/.tooltip,
+     #lasso-shape-menu and .glass-panel) would render completely flat.
+     --hud-filter is the deliberately cheap tier: these chips sit
+     over a live deck.gl canvas and the tooltip tracks the cursor, so a 28px
+     backdrop re-blur would be per-frame GPU cost on the surfaces that can least
+     afford it. tokens.css's --glass-filter is the thick tier, for sheet-sized
+     surfaces elsewhere.
+
+   TYPE. Sizes come from the --fs-* ramp; UI text floors at --fs-11. The only
+     things below that are --fs-10, reserved for mono micro-badges whose box is
+     fixed by layout (counter pills, source tags, the inset's corner hint) —
+     never for prose. Numeric readouts that carry a MEASUREMENT (.sb3-label,
+     .sc-val, .ls-scale-val) are lifted to --fs-12. The 22px Codystar wordmark
+     is a deliberate off-ramp brand size, marked as such where it is declared.
+
+   TRACKING. --tracking-cap on mono small-caps, --tracking-body on everything
+     that is not uppercase. Tracking follows SIZE, never author taste.
+
+   MOTION. Durations and curves come from --dur-* / --ease-* (usually via
+     --transition). Nothing on a per-frame path gets a transition — see the
+     note on .sb3-line.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   PointillViz brand mark in the viewer header
+   -------------------------------------------------------------------------- */
+/* This sheet loads after home.css and declares the same selector at the same
+   specificity, so this rule is the one that wins. It mirrors what home.css
+   does for .pv-logo: the display face (Codystar) is scoped to the HERO
+   wordmark, and every small instance is set in the mono face at label size
+   with normal ink and no glow. At 22px the Codystar dots merge, and the
+   phosphor + halo would drop the mark to 2.76:1 on cream. */
+.viewer-pv-logo {
+  font-family: var(--font-mono);
+  text-transform: uppercase;
+  font-weight: 500;
+  font-size: var(--fs-16);
+  letter-spacing: var(--tracking-eye);
+  color: var(--text-primary);
+  text-shadow: none;
+  user-select: none;
+  line-height: 1;
+  margin-right: 4px;
+  opacity: 0.86;
+  transition: opacity var(--transition);
+}
+.viewer-pv-logo:hover {
+  opacity: 1;
+}
+
+/* --------------------------------------------------------------------------
+   3D scale bar trio (X / Y / Z)
+   Sits in same bottom-left corner as the 2D scale bar.
+   -------------------------------------------------------------------------- */
+#scale-bar-3d {
+  position: absolute; bottom: var(--sp-4); left: var(--sp-4); z-index: var(--z-overlay);
+  display: flex; flex-direction: column;
+  /* --panel-translucent carries both themes (obsidian dark / warm-white cream).
+     The unified-glass block near the end of this sheet overrides both
+     background and filter with !important anyway; these are kept honest so
+     the rule reads correctly on its own. */
+  background: var(--panel-translucent);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--rule);
+  -webkit-backdrop-filter: var(--hud-filter);
+  backdrop-filter: var(--hud-filter);
+  font-family: var(--font-mono); font-size: var(--fs-11); color: var(--warm);
+  letter-spacing: var(--tracking-cap);
+  min-width: 120px;
+}
+
+/* Header banner — same recipe as #scatter-control > header / #embed-inset
+   header (icon + uppercase mono-caps title + bottom divider) so all three
+   floating HUD panels read as one consistent family. */
+.sb3-header {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--rule);
+  font-family: var(--font-mono);
+  /* --fs-11 is the UI floor, and all three HUD headers (.sb3-header,
+     #scatter-control > header, #embed-inset > header) sit on it so the
+     "one consistent family" this section promises is true at the type level
+     too. */
+  font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+  color: var(--warm-mute);
+}
+.sb3-header .material-symbols-outlined { font-size: var(--fs-14); color: var(--phosphor); }
+.sb3-title { flex: 1; color: var(--warm); }
+
+.sb3-content {
+  display: flex; flex-direction: row; align-items: center; gap: 10px;
+  padding: 8px 10px;
+}
+
+/* Orientation gizmo — sits to the left of the X/Y/Z scale rows, fixed
+   bounding box regardless of any per-axis anisotropic scale factor. */
+#orientation-gizmo {
+  flex: 0 0 auto;
+  width: 72px; height: 72px;
+}
+
+.sb3-rows {
+  display: flex; flex-direction: column; gap: 6px;
+}
+
+.sb3-row {
+  display: grid;
+  grid-template-columns: 12px 1fr auto;
+  align-items: center;
+  gap: 8px;
+}
+.sb3-axis {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: var(--fs-11);
+  width: 12px; text-align: center;
+}
+/* The X/Y/Z hues are ENCODED — they key the letter to the bar to the gizmo — so
+   they come from the axis tokens rather than being restated as literals here.
+   --axis-z is indigo, one of the two legitimate uses of --indigo
+   (the other being --cmp-a); it is data, not chrome, and does not follow
+   --accent onto phosphor. */
+.sb3-x { color: var(--axis-x); }
+.sb3-y { color: var(--axis-y); }
+.sb3-z { color: var(--axis-z); }
+.sb3-line {
+  height: 3px;
+  background: var(--warm);
+  border-radius: 1px;   /* hairline bar: below --radius-xs, deliberately raw */
+  min-width: 10px;
+  width: 0;
+  /* NO transition on width. _update3DScaleBars() rewrites this width on every
+     camera move, so a 3D orbit would retrigger a layout transition many times
+     a second — the tween would add lag, not smoothness, and make a MEASUREMENT
+     bar lag behind the number beside it, which is a small lie about the data. */
+}
+.sb3-line-x { background: var(--axis-x); }
+.sb3-line-y { background: var(--axis-y); }
+.sb3-line-z { background: var(--axis-z); }
+.sb3-label {
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);   /* carries a measurement — lifted off the 10px floor */
+  color: var(--warm-mute);
+  min-width: 50px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* --------------------------------------------------------------------------
+   Floating scatter style control
+   Sits in bottom-right above the minimap.
+   -------------------------------------------------------------------------- */
+#minimap-container { bottom: var(--sp-4); }
+
+#scatter-control {
+  position: absolute;
+  right: var(--sp-4);
+  /* Sits above the minimap (120px tall + 6px*2 padding + 16px gap) */
+  bottom: calc(var(--sp-4) + 120px + 12px + 14px);
+  z-index: var(--z-dock);
+  width: 220px;
+  background: var(--panel-translucent);   /* theme-aware; see #scale-bar-3d */
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  -webkit-backdrop-filter: var(--hud-filter);
+  backdrop-filter: var(--hud-filter);
+  color: var(--warm);
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  box-shadow: var(--elev-2);
+  /* KEPT, unlike .sb3-line's: this width only changes on two discrete state
+     flips — .collapsed (header-only) and .focus-wide (the two focus opacity
+     rows need a 165px label column). Neither is on a per-frame path; nothing
+     writes this width from the render loop. */
+  transition: width var(--transition);
+}
+#scatter-control > header {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--rule);
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+  color: var(--warm-mute);
+}
+#scatter-control > header .material-symbols-outlined {
+  font-size: var(--fs-14);
+  color: var(--phosphor);
+}
+#scatter-control > header span:nth-child(2) { flex: 1; }
+.sc-collapse {
+  background: transparent;
+  border: 0;
+  color: var(--warm-mute);
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: var(--fs-14);
+  padding: 0 6px;
+  line-height: 1;
+}
+.sc-collapse:hover { color: var(--phosphor); }
+/* Restore automatic Cell Size and every default opacity for this dataset. */
+.sc-reset {
+  background: transparent; border: 1px solid var(--rule); border-radius: var(--radius-xs);
+  color: var(--warm-mute); cursor: pointer;
+  font-family: var(--font-mono); font-size: var(--fs-11); letter-spacing: var(--tracking-cap);
+  text-transform: uppercase; padding: 2px 7px; line-height: 1;
+}
+.sc-reset:hover { color: var(--phosphor); border-color: color-mix(in srgb, var(--phosphor) 45%, var(--rule)); }
+.sc-reset:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+/* Cell Size is inactive in presentation modes that do not render cell points.
+   Matches system.css's global [disabled] vocabulary (0.42 + not-allowed) —
+   this one is keyed on a class because the row is a <label>, not a control. */
+#scatter-control .sc-body label.sc-disabled { opacity: 0.42; }
+#scatter-control .sc-body label.sc-disabled input { cursor: not-allowed; }
+.sc-size-note {
+  font-family: var(--font-mono); font-size: var(--fs-11); letter-spacing: var(--tracking-body);
+  color: var(--warm-faint); line-height: var(--lh-snug); margin: -2px 0 2px;
+}
+
+#scatter-control .sc-body {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 8px 10px 10px;
+}
+#scatter-control .sc-body label {
+  display: grid;
+  grid-template-columns: 54px 1fr 38px;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-cap);
+  color: var(--warm-mute);
+}
+/* "Focused cells opacity" / "Other cells opacity" need much more label room
+   than the Cell Size/Opacity rows. 165px was measured against
+   the actual rendered text ("Focused cells opacity" is ~157px at this font/
+   letter-spacing) so both labels sit on one line with a small margin, rather
+   than wrapping. #scatter-control.focus-wide (toggled in _wireScatterControl's
+   sync(), only while a cell-type focus is pinned) grows the PANEL to match —
+   see the width override below — so the slider column doesn't get squeezed. */
+#scatter-control .sc-body label.sc-opa-focus {
+  grid-template-columns: 165px 1fr 38px;
+}
+/* Widen ONLY while the two focus-specific rows are showing; every other
+   panel (minimap, scale bars, UMAP inset, layout popover) is untouched, and
+   the normal single-Opacity state keeps the 200px width. Reuses
+   the transition: width already on the base #scatter-control rule, so the
+   grow/shrink when focus is pinned/cleared animates like collapse already
+   does, rather than snapping. max-width keeps it from ever overflowing a
+   narrow viewport (position: absolute; right: var(--sp-4) has no other
+   guard against that on its own). */
+/* :not(.collapsed) keeps this from fighting collapse's own width: auto —
+   that rule has no !important, so ours would otherwise always win and the
+   panel would refuse to shrink to its header when collapsed while a focus
+   happens to be pinned. */
+#scatter-control.focus-wide:not(.collapsed) {
+  width: 300px !important;
+  max-width: calc(100vw - 2 * var(--sp-4)) !important;
+}
+#scatter-control input[type="range"] {
+  width: 100%;
+  appearance: none;
+  background: transparent;
+  margin: 0;
+  height: 18px;
+}
+#scatter-control input[type="range"]::-webkit-slider-runnable-track {
+  height: 2px;
+  background: var(--rule);
+  border-radius: 1px;
+}
+#scatter-control input[type="range"]::-moz-range-track {
+  height: 2px;
+  background: var(--rule);
+  border-radius: 1px;
+}
+#scatter-control input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px; height: 12px;
+  background: var(--phosphor);
+  border-radius: 50%;
+  /* Literal #000 on purpose: this is a BEVEL, not a contrast device — it
+     darkens the thumb's own rim so the disc reads as raised. It works the same
+     way against both grounds, so there is no theme token to reach for. */
+  border: 1px solid color-mix(in srgb, var(--phosphor) 70%, #000);
+  margin-top: -5px;
+  cursor: pointer;
+}
+#scatter-control input[type="range"]::-moz-range-thumb {
+  width: 12px; height: 12px;
+  background: var(--phosphor);
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--phosphor) 70%, #000);   /* bevel, see above */
+  cursor: pointer;
+}
+.sc-val {
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);   /* live slider readout — a measurement, floored at 12 */
+  color: var(--warm);
+  text-align: right;
+}
+
+#scatter-control.collapsed { width: auto; }
+#scatter-control.collapsed .sc-body { display: none; }
+#scatter-control.collapsed > header { border-bottom: 0; }
+
+/* --------------------------------------------------------------------------
+   Color picker popover
+   -------------------------------------------------------------------------- */
+#color-picker-popover {
+  position: fixed;
+  /* Above #layout-popover and the floating analysis panels (which JS keeps in
+     20–29, see panelInteractions.js Z_BASE/Z_CEILING) because it is launched
+     FROM them. Expressed off --z-popover so it tracks the scale instead of
+     being a free integer; the scale has no "popover above a popover" step yet. */
+  z-index: calc(var(--z-popover) + 20);
+  width: 196px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--elev-2);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#color-picker-popover .cpp-swatches {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 4px;
+}
+#color-picker-popover .cpp-swatches > button {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  padding: 0;
+  /* transform gets the short press duration, colour the normal one, so the
+     press below lands ahead of the hover tint: respond on pointer-down. */
+  transition: transform var(--dur-press) var(--ease-std), border-color var(--transition);
+}
+#color-picker-popover .cpp-swatches > button:hover {
+  transform: scale(1.08);
+  border-color: var(--accent);
+}
+/* Not in system.css's control-family list (it is a bare swatch button, not a
+   .btn), so it gets its own press: back BELOW resting size, not merely back to
+   it, or the release from the hover-scaled state reads as nothing happening. */
+#color-picker-popover .cpp-swatches > button:active { transform: scale(0.97); }
+#color-picker-popover .cpp-input {
+  width: 100%;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+  padding: 0;
+  cursor: pointer;
+}
+#color-picker-popover .cpp-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+/* --------------------------------------------------------------------------
+   Anchored option menus — the Lasso selection-shape menu below/above
+   #btn-polygon, and the header .pv-menu dropdowns (#image-layer-menu,
+   #boundaries-kind-menu). Position is computed in JS and viewport-clamped,
+   the same pattern as the color-picker popover above. All of them use the
+   shared .glass-panel treatment per design-token policy.
+   -------------------------------------------------------------------------- */
+.lasso-tool-wrap, .pv-menu-wrap { position: relative; display: inline-flex; }
+:is(#lasso-shape-menu, .pv-menu) {
+  position: fixed;
+  z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  min-width: 200px;
+}
+:is(#lasso-shape-menu, .pv-menu) :is(.lasso-shape-opt, .pv-menu-opt) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--radius-xs);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--fs-13);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--transition), border-color var(--transition), color var(--transition);
+}
+/* The rule above sets `display`, which outranks the UA stylesheet's
+   `[hidden] { display: none }` — so an option carrying the `hidden` attribute
+   (today: the 3D Volume entry, offered only for genuinely 3D spatial
+   datasets) would otherwise still be shown. Written with the same
+   :is()-wrapped selector so it matches that rule's specificity and wins. */
+:is(#lasso-shape-menu, .pv-menu) :is(.lasso-shape-opt, .pv-menu-opt)[hidden] { display: none; }
+:is(#lasso-shape-menu, .pv-menu) :is(.lasso-shape-opt, .pv-menu-opt) .material-symbols-outlined { font-size: var(--fs-18); color: var(--text-muted); }
+:is(#lasso-shape-menu, .pv-menu) :is(.lasso-shape-opt, .pv-menu-opt):hover { background: var(--bg-hover); }
+:is(#lasso-shape-menu, .pv-menu) :is(.lasso-shape-opt, .pv-menu-opt):focus-visible { outline: none; box-shadow: var(--focus-ring); }
+/* Selected shape: accent fill + border + explicit check mark — never color
+   alone, per the same non-color-cue policy as the tab mode-selectors.
+   Foreground is --accent-ink, NOT #fff: the accent is phosphor, a bright
+   mid-tone on which white measures 1.61:1. --accent-ink is near-black on dark
+   (12.5:1) and flips to white on cream (5.9:1). */
+:is(#lasso-shape-menu, .pv-menu) :is(.lasso-shape-opt, .pv-menu-opt)[aria-checked="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+:is(#lasso-shape-menu, .pv-menu) :is(.lasso-shape-opt, .pv-menu-opt)[aria-checked="true"] .material-symbols-outlined:first-child { color: var(--accent-ink); }
+:is(#lasso-shape-menu, .pv-menu) :is(.lasso-shape-opt, .pv-menu-opt) :is(.lasso-check, .pv-menu-check) { margin-left: auto; opacity: 0; font-size: var(--fs-16); }
+:is(#lasso-shape-menu, .pv-menu) :is(.lasso-shape-opt, .pv-menu-opt)[aria-checked="true"] :is(.lasso-check, .pv-menu-check) { opacity: 1; }
+/* First-level entries (Projection | 3D Object) and the Back entry. They reuse
+   .lasso-shape-opt for size, colour, hover and focus, so only the trailing
+   affordance is new: a chevron in the check mark's slot. They carry no
+   aria-checked, so none of the checked rules above can apply to them. */
+#lasso-shape-menu .lasso-cat-opt .lasso-cat-more { margin-left: auto; font-size: var(--fs-16); }
+#lasso-shape-menu .lasso-back { color: var(--text-muted); }
+#lasso-shape-menu .lasso-back:hover { color: var(--text-primary); }
+
+/* Make swatches in legend rows obviously clickable */
+.legend li .swatch {
+  cursor: pointer;
+  transition: transform var(--transition), box-shadow var(--transition);
+}
+.legend li .swatch:hover {
+  transform: scale(1.18);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+/* --------------------------------------------------------------------------
+   Pencil edit affordance on legend rows
+   -------------------------------------------------------------------------- */
+.legend li {
+  position: relative;
+}
+.legend li .edit-pencil {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-left: 4px;
+  border-radius: var(--radius-xs);
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--transition), color var(--transition), background var(--transition);
+}
+.legend li:hover .edit-pencil { opacity: 1; }
+.legend li .edit-pencil:hover {
+  color: var(--accent);
+  background: var(--bg-hover);
+}
+.legend li .edit-pencil .material-symbols-outlined {
+  font-size: var(--fs-14);
+}
+.legend li .label-edit {
+  flex: 1;
+  background: var(--bg-secondary);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-xs);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--fs-12);
+  padding: 2px 6px;
+  min-width: 0;
+  outline: none;
+}
+
+/* --------------------------------------------------------------------------
+   Persistent cross-tab CATEGORICAL focus — the compact focus section below
+   the legend (the "Pin Focus Across Tabs" toggle + the "Reset" button, shared
+   by Cell Types, Niches, and Cats — see tabs.js's makeCategoricalTab) and the
+   header chip shown while a focus is active. One shared set of classes for
+   all — never duplicated per tab. Both buttons reuse the standard .btn-mini /
+   .btn-mini.active styling; Reset never carries .active (stays secondary).
+   -------------------------------------------------------------------------- */
+.cat-focus-section {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.cat-focus-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+
+#celltype-focus-chip {
+  min-width: 0; /* allow the pill to shrink instead of pushing header-right off-screen */
+}
+#celltype-focus-chip .ctf-swatch {
+  width: 10px; height: 10px; flex: 0 0 10px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(0,0,0,0.2) inset;
+}
+#celltype-focus-chip .ctf-name {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 160px; display: inline-block; vertical-align: bottom;
+}
+#celltype-focus-chip .clear {
+  background: none; border: 0; padding: 0; font: inherit;
+}
+#celltype-focus-chip .clear:hover { color: var(--accent); }
+#celltype-focus-chip .clear:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: var(--radius-xs); }
+
+/* --------------------------------------------------------------------------
+   Tiny toast for save status (color/name patches)
+   -------------------------------------------------------------------------- */
+.viewer-toast {
+  position: absolute;
+  left: 50%;
+  bottom: var(--sp-6);
+  transform: translateX(-50%);
+  /* --glass-bg-strong is the opaque-leaning member of the glass family and it
+     carries both themes. */
+  background: var(--glass-bg-strong);
+  color: var(--warm);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  padding: 8px 14px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap);
+  /* Sits above #layout-popover, below the colour-picker modal. Derived from the
+     scale rather than a free 40 — see #color-picker-popover on why this is a
+     calc() and not --z-toast: --z-toast (200) is the app-shell toast layer, and
+     this one is scoped inside the viewer canvas wrap. */
+  z-index: calc(var(--z-popover) + 10);
+  pointer-events: none;
+  animation: fadeIn var(--dur-fast) var(--ease-out);
+}
+.viewer-toast.err { color: var(--danger); border-color: var(--danger); }
+.viewer-toast.ok  { color: var(--phosphor); border-color: color-mix(in srgb, var(--phosphor) 50%, var(--rule)); }
+
+/* --------------------------------------------------------------------------
+   Multi-RGB picker slots — click-to-focus chips backed by a shared list
+   -------------------------------------------------------------------------- */
+.mg-slot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  font-size: var(--fs-11);
+  cursor: pointer;
+  width: 100%;
+  text-align: left;
+  font-family: inherit;
+  color: var(--text-primary);
+  transition: border-color var(--transition), background var(--transition), box-shadow var(--transition);
+}
+.mg-slot:hover { background: var(--bg-hover); border-color: color-mix(in srgb, var(--accent) 30%, var(--border)); }
+.mg-slot.active {
+  border-color: var(--phosphor);
+  background: color-mix(in srgb, var(--phosphor) 10%, var(--bg-card));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--phosphor) 35%, transparent),
+    0 0 14px -2px color-mix(in srgb, var(--phosphor) 40%, transparent);
+}
+/* .mg-slot.active's own box-shadow (0,2,0 specificity) otherwise beats the
+   global :focus-visible rule (0,1,0), hiding the keyboard focus ring on an
+   already-active slot. Layer both. */
+.mg-slot.active:focus-visible {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--phosphor) 35%, transparent),
+    0 0 14px -2px color-mix(in srgb, var(--phosphor) 40%, transparent),
+    var(--focus-ring);
+}
+.mg-slot .mg-color {
+  width: 18px; height: 18px;
+  border-radius: var(--radius-xs);
+  flex: 0 0 18px;
+  /* #fff and the black text-shadow are deliberate and stay literal: this glyph
+     sits on an ARBITRARY user-chosen channel colour, so it cannot key off a
+     theme token — white-with-a-dark-shadow is the only pair legible on all of
+     them. Not an accent fill, so --accent-ink does not apply. */
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  font-weight: 700;
+  letter-spacing: var(--tracking-body);
+  text-shadow: 0 1px 1px rgba(0,0,0,0.4);
+}
+.mg-slot .mg-name {
+  flex: 1;
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mg-slot .mg-name.muted { color: var(--text-muted); }
+.mg-slot .mg-clear {
+  cursor: pointer;
+  color: var(--text-muted);
+  padding: 0 4px;
+  font-size: var(--fs-14);
+  line-height: 1;
+}
+.mg-slot .mg-clear:hover { color: var(--danger); }
+/* "Channels ?" over the slots: how the three channels work is in its "?". */
+.mg-head { margin: 2px 0 4px; }
+.mg-search { margin-top: 4px; }
+.mg-gene-list { max-height: 38vh; }
+
+/* --------------------------------------------------------------------------
+   Embed tab — UMAP toggle + quick-color sub-section
+   -------------------------------------------------------------------------- */
+.embed-pick-lbl {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+.embed-pick-lbl select { margin-top: 4px; }
+.embed-show {
+  width: 100%;
+  justify-content: center;
+  padding: 8px 14px;
+}
+.embed-show.active {
+  background: color-mix(in srgb, var(--phosphor) 24%, var(--bg-card));
+  border-color: var(--phosphor);
+  color: var(--warm);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--phosphor) 35%, transparent) inset,
+    0 0 16px -4px color-mix(in srgb, var(--phosphor) 40%, transparent);
+}
+.embed-color-h {
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin: 8px 0 6px;
+}
+
+/* --------------------------------------------------------------------------
+   Embed tab — VIEW SETUP (which coordinates each view draws)
+   Two label + segmented-pair rows. The label column is fixed so the two
+   rows' buttons line up, and the buttons wrap under the label rather than
+   overflowing on a narrow rail.
+   -------------------------------------------------------------------------- */
+.embed-viewsetup { margin-top: 14px; }
+.ev-row {
+  display: flex; align-items: center; gap: 8px;
+  margin-bottom: 6px; flex-wrap: wrap;
+}
+.ev-lbl {
+  flex: 0 0 auto; min-width: 62px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.ev-btns { flex: 1 1 120px; gap: 4px; min-width: 0; }
+.ev-btns .btn-mini { flex: 1 1 auto; min-width: 0; }
+.ev-btns .btn-mini[disabled] { opacity: 0.4; cursor: not-allowed; }
+
+/* Slab tab — the Region-B phase banner. Accent left edge and the shared
+   .btn-mini vocabulary; it appears only while the sliders are editing Region
+   B, which is exactly when the tab needs to say so before anything else. */
+.slab-compare-banner {
+  margin: 10px 0 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+}
+.slab-compare-title {
+  margin: 0 0 4px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+  color: var(--text-primary);
+}
+.slab-compare-note { margin: 0 0 6px; font-size: var(--fs-11); line-height: 1.45; }
+.slab-compare-count {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  color: var(--text-primary);
+}
+
+/* Confirmation bar. Sticky to the bottom of the scrolling tab panel so it
+   stays reachable however far the three axis sections push the content down —
+   the same position:sticky pattern the rail's other pinned affordances use,
+   with the panel's own background behind it so rows cannot show through. */
+.slab-compare-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  gap: 4px;
+  margin-top: 12px;
+  padding: 8px 0 4px;
+  background: var(--bg-panel, var(--bg-card));
+  border-top: 1px solid var(--border);
+}
+/* REQUIRED companion to the `display: flex` above. An author `display`
+   declaration outranks the UA stylesheet's `[hidden] { display: none }`, so
+   without this the JS setting `hidden` has no visual effect at all and the bar
+   shows in every phase. Same pairing the Slab tab already uses for its own
+   panels (.slab-box-panel[hidden] / .slab-surface-panel[hidden] in style.css).
+   The banner above needs no such rule because it sets no `display`. */
+.slab-compare-actions[hidden] { display: none; }
+.slab-compare-actions .btn-mini { flex: 1 1 auto; }
+.slab-compare-actions .btn-mini[disabled] { opacity: 0.45; cursor: not-allowed; }
+
+/* Slab tab — "Analyze active volume". Common to both selection shapes, so it
+   sits below the two mode panels with a divider marking it as the shared
+   action rather than part of either one. Uses the existing .btn-mini and
+   .status vocabulary; nothing here is a new control style. */
+.slab-analyze-block {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.slab-analyze-msg { margin: 6px 0 0; font-size: var(--fs-11); }
+.slab-analyze[disabled] { opacity: 0.45; cursor: not-allowed; }
+
+/* Niches picker (when multiple resolutions) */
+.niche-pick-lbl {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+.niche-pick-lbl select { margin-top: 4px; }
+
+/* --------------------------------------------------------------------------
+   Pathways tab: a species switch, four source tabs (Hallmark · Reactome ·
+   GO · Mine), the list of the chosen source, and the selected pathway's card
+   with one chip per gene. Sits in the ~280-340px sidebar; every description
+   lives behind a "?" (paramHelp.js), never as a line of text.
+   -------------------------------------------------------------------------- */
+.pp-species {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 8px;
+}
+.pp-label {
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.pp-species-seg.pv-seg { margin: 0; }
+.pp-sources.pv-seg { grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0 0 6px; }
+.pp-species-seg .pv-seg-btn,
+.pp-sources .pv-seg-btn {
+  min-width: 0;
+  padding: 4px 2px;
+  font-size: var(--fs-11);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pp-pane { display: flex; flex-direction: column; gap: 4px; }
+.pp-searchrow { display: flex; align-items: center; gap: 6px; }
+.pp-search {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 4px 8px;
+  font-size: var(--fs-12);
+}
+.pp-curated {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-11);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.pp-curated[hidden] { display: none; }
+.pp-curated input { margin: 0; }
+.pp-counter {
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  letter-spacing: var(--tracking-body);
+  color: var(--text-muted);
+  margin: 0 2px 2px;
+  /* A 14px line box: an 11px face in a 12px one clips its descenders, and
+     this line reserves space whether or not it has text. */
+  min-height: 14px;
+  line-height: 14px;
+}
+/* The list scrolls inside a bordered well, so the card and the gene box
+   below it stay in reach whatever the source holds. */
+.pp-results {
+  max-height: 300px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+}
+.pp-results:empty { display: none; }
+/* A Hallmark process category: a quiet eyebrow that stays put while its
+   rows scroll under it. */
+.pp-cat {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 6px 8px 3px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-10);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+  color: var(--text-muted);
+  background: var(--bg-card);
+  border-bottom: 1px solid var(--border);
+}
+.pp-list { list-style: none; margin: 0; padding: 2px 0; }
+/* In a list a row reads as one line: the name, and its count or ID at the
+   right edge, so a column of numbers can be scanned. */
+.pp-list .pp-row-main { flex-direction: row; align-items: baseline; gap: 8px; }
+.pp-list .pp-row-main .pp-name { flex: 1; min-width: 0; }
+.pp-list .pp-row-main .pp-meta { flex: none; }
+.pp-empty { margin: 0; padding: 8px; font-size: var(--fs-11); }
+.pp-error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  font-size: var(--fs-11);
+  line-height: var(--lh-snug);
+  color: var(--text-secondary);
+}
+.pp-error .material-symbols-outlined { font-size: var(--fs-16) !important; color: var(--text-muted); }
+.pp-error-msg { flex: 1; min-width: 0; }
+
+/* A pathway row = a clickable main area (.pp-row-main) + hover action buttons
+   (.pp-row-actions). Selecting stays on the main area; Edit/Duplicate/Delete
+   (manual) or Customize (built-in) live in the actions. */
+.pp-preset {
+  display: flex;
+  align-items: stretch;
+  border-left: 2px solid transparent;
+  transition: background var(--transition), border-color var(--transition);
+}
+.pp-preset:hover { background: var(--bg-hover); }
+.pp-preset:active { background: var(--bg-hover); border-left-color: var(--accent); }
+.pp-preset.active { background: var(--accent-soft); border-left-color: var(--accent); }
+.pp-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 8px;
+  background: transparent;
+  border: 0;
+  text-align: left;
+  cursor: pointer;
+  color: var(--text-primary);
+}
+.pp-row-main:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.pp-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding-right: 4px;
+  opacity: 0;
+  transition: opacity var(--transition);
+}
+.pp-preset:hover .pp-row-actions,
+.pp-preset:focus-within .pp-row-actions { opacity: 1; }
+.pp-act {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px; height: 22px;
+  border: 0; border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: transform var(--dur-press) var(--ease-std),
+              background var(--transition), color var(--transition);
+}
+.pp-act:hover { background: var(--bg-card); color: var(--accent); }
+.pp-act:active { transform: scale(0.97); }
+.pp-act:focus-visible { outline: none; box-shadow: var(--focus-ring); opacity: 1; }
+.pp-act .material-symbols-outlined { font-size: var(--fs-15) !important; }
+.pp-act-del:hover { color: var(--danger); }
+.pp-preset .pp-name {
+  font-family: var(--font-sans);
+  font-size: var(--fs-11);
+  line-height: var(--lh-snug);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.pp-preset .pp-meta {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  font-family: var(--font-mono);
+  font-size: var(--fs-10);   /* row of micro-badges in fixed 14px line boxes */
+  color: var(--text-muted);
+}
+.pp-preset .pp-count {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0 4px;
+  line-height: 14px;
+}
+.pp-preset .pp-src {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0 4px;
+  line-height: 14px;
+  color: var(--text-muted);
+  letter-spacing: var(--tracking-body);
+}
+.pp-src-mine { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--border)) !important; }
+.pp-preset.active .pp-count,
+.pp-preset.active .pp-src {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+}
+
+.pp-preset .pp-id { font-family: var(--font-mono); }
+
+/* Mine — saved pathways + New pathway button + inline editor. */
+.pp-new-pathway {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 6px 8px;
+}
+.pp-new-pathway .material-symbols-outlined { font-size: var(--fs-15) !important; }
+.pp-editor {
+  margin: 6px 8px 8px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ppe-title { font-family: var(--font-sans); font-size: var(--fs-11); font-weight: 600; color: var(--text-primary); }
+.ppe-derived { font-size: var(--fs-11); }
+.ppe-label {
+  font-family: var(--font-mono); font-size: var(--fs-11); letter-spacing: var(--tracking-cap);
+  text-transform: uppercase; color: var(--text-muted); margin-top: 4px;
+}
+.ppe-name { width: 100%; height: 26px; font-size: var(--fs-12); padding: 4px 8px; }
+.ppe-gene-input-wrap { position: relative; }
+.ppe-gene-row { display: flex; gap: 4px; align-items: center; }
+.ppe-gene-row .ppe-gene-search { flex: 1; min-width: 0; height: 26px; font-size: var(--fs-12); padding: 4px 8px; }
+.ppe-gene-add { flex: 0 0 auto; }
+/* The selected pathway: name and its "?", where it comes from, how many of
+   its genes this dataset measured, and one chip per gene — measured, measured
+   under an older name (the panel's name after it), or not on this panel
+   (dashed and struck through). */
+.pp-selected {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.pp-selected[hidden] { display: none; }
+.pp-sel-head { display: flex; align-items: flex-start; gap: 4px; }
+.pp-sel-name {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-sans);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  line-height: var(--lh-snug);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.pp-sel-meta {
+  font-family: var(--font-mono);
+  font-size: var(--fs-10);
+  letter-spacing: var(--tracking-body);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.pp-sel-sum { font-size: var(--fs-11); color: var(--text-secondary); }
+.pp-sel-busy { color: var(--text-muted); }
+.pp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  max-height: 116px;
+  overflow: auto;
+  padding: 1px 0;
+}
+.pp-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 0 5px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-10);
+  line-height: 16px;
+  color: var(--text-primary);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.pp-chip.is-renamed { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.pp-chip-alt { color: var(--text-muted); }
+.pp-chip-alt::before { content: "\2192\00a0"; }
+.pp-chip.is-missing {
+  color: var(--text-muted);
+  background: transparent;
+  border-style: dashed;
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--text-muted) 55%, transparent);
+}
+.pp-chips-more { align-self: center; font-size: var(--fs-10); color: var(--text-muted); }
+.pp-notes { display: flex; flex-direction: column; gap: 2px; }
+.pp-note { font-size: var(--fs-10); color: var(--text-muted); }
+.pp-note[title] { text-decoration: underline dotted; text-underline-offset: 2px; cursor: help; }
+.pp-sel-actions { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
+.pp-link {
+  margin-left: auto;
+  font-size: var(--fs-11);
+  color: var(--text-secondary);
+  text-decoration: none;
+}
+.pp-link:hover { color: var(--accent); }
+.pp-link:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: var(--radius-xs); }
+
+/* The colour scale of the map (PATHWAY_COLOR): ±1 or Auto, with its "?". */
+.pp-scale {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 4px;
+}
+.pp-scale-seg.pv-seg { margin: 0; }
+.pp-scale-seg .pv-seg-btn { min-width: 0; padding: 4px 2px; font-size: var(--fs-11); white-space: nowrap; }
+/* The Genes tab's Values switch with three options does not fit beside its
+   label: the label and its "?" on the first line, the switch across the second,
+   each option as wide as its label and the room left shared out. */
+.gene-scale.gene-scale-3 {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "label help" "seg seg";
+  row-gap: 4px;
+}
+.gene-scale.gene-scale-3 > .pp-label { grid-area: label; }
+.gene-scale.gene-scale-3 > .pv-help { grid-area: help; }
+.gene-scale.gene-scale-3 > .gene-scale-seg { grid-area: seg; }
+.gene-scale.gene-scale-3 .pv-seg-btn { width: auto; flex: 1 1 auto; }
+
+/* Quick (unsaved) scoring area — a labelled paste-and-score shortcut. */
+.pp-quickscore { margin-top: 8px; }
+.pp-quickscore-label { font-size: var(--fs-11); line-height: var(--lh-snug); margin-bottom: 4px; }
+
+/* Expression Landscape (2.5D) sidebar controls — reuse existing input/slider/
+   .btn-mini tokens; only layout helpers here. */
+.ls-label {
+  display: block;
+  font-family: var(--font-mono); font-size: var(--fs-11); letter-spacing: var(--tracking-cap);
+  text-transform: uppercase; color: var(--text-muted); margin: 10px 0 3px;
+}
+.ls-color, .ls-range { width: 100%; }
+.ls-gene-wrap { position: relative; }
+.ls-gene-search { width: 100%; }
+/* Half the shared .legend height (style.css: max-height 60vh). The default
+   list LENGTH is right, but at 60vh it would push Height scale / Scaling / Height
+   range / Smoothness / Column width off the bottom of the panel; the list
+   already scrolls, so the space is better spent on the controls under it.
+   30vh also lines this up with the app's other in-panel gene lists
+   (.mg-gene-list 38vh) rather than inventing a size. */
+.ls-gene-list { max-height: 30vh; }
+/* Numeric readout beside the scale slider — a measurement, so --fs-12. */
+.ls-scale-val { min-width: 34px; text-align: right; font-family: var(--font-mono); font-size: var(--fs-12); color: var(--text-secondary); }
+.ls-gene-current { display: flex; align-items: center; gap: 4px; margin-top: 4px; }
+.ls-gene-current[hidden] { display: none; }
+.ls-gene-name { font-family: var(--font-mono); font-size: var(--fs-11); color: var(--text-primary); background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 1px 6px; }
+.ls-gene-clear { border: 0; background: transparent; color: var(--text-muted); cursor: pointer; font-size: var(--fs-14); line-height: 1; padding: 0 2px; }
+.ls-gene-clear:hover { color: var(--danger); }
+/* Aligned with system.css's global disabled vocabulary (0.42);
+   .ls-scale:disabled inherits its opacity from [disabled] there. */
+.ls-disabled { opacity: 0.42; }
+.ls-scale:disabled { cursor: not-allowed; }
+.ppe-genes { display: flex; flex-wrap: wrap; gap: 4px; min-height: 4px; margin-top: 2px; }
+.ppe-chip {
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 1px 3px 1px 6px;
+  font-family: var(--font-mono); font-size: var(--fs-11);
+  background: var(--bg-card); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); color: var(--text-primary);
+}
+.ppe-chip-bad { border-color: color-mix(in srgb, var(--danger) 50%, var(--border)); color: var(--danger); }
+/* One ramp step BELOW its chip, deliberately: the tag is a qualifier on the
+   gene name, and collapsing both onto --fs-11 would flatten that hierarchy. */
+.ppe-chip-tag { font-size: var(--fs-10); text-transform: uppercase; opacity: 0.85; }
+.ppe-chip-x { border: 0; background: transparent; color: inherit; cursor: pointer; font-size: var(--fs-13); line-height: 1; padding: 0 2px; }
+.ppe-chip-x:hover { color: var(--danger); }
+.ppe-validation { font-family: var(--font-mono); font-size: var(--fs-11); color: var(--text-muted); min-height: 14px; }
+.ppe-actions { margin-top: 4px; }
+/* Gallery: user-defined pathway badge (text, not color-only). */
+.pg-card-badge {
+  display: inline-block; margin-left: 6px;
+  font-family: var(--font-mono); font-size: var(--fs-10); text-transform: uppercase; letter-spacing: var(--tracking-cap);
+  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+  border-radius: var(--radius-sm); padding: 0 3px; vertical-align: middle;
+}
+.pp-empty,
+.pp-custom-hint {
+  padding: 10px 10px;
+  font-size: var(--fs-11);
+  line-height: var(--lh-normal);
+}
+
+/* --------------------------------------------------------------------------
+   Layout popover — per-section visibility + focus.
+   Floats top-right inside the viewer canvas wrap, mirroring the editorial
+   laboratory-panel look (subtle backdrop blur, mono labels).
+   -------------------------------------------------------------------------- */
+#layout-popover {
+  position: absolute;
+  top: var(--sp-4);
+  right: var(--sp-4);
+  z-index: var(--z-popover);
+  width: 260px;
+  max-height: calc(100% - 2 * var(--sp-4));
+  background: var(--panel-translucent);   /* theme-aware; see #scale-bar-3d */
+  border: 1px solid var(--rule, var(--border));
+  border-radius: var(--radius-sm);
+  box-shadow: var(--elev-2);
+  /* --hud-filter is the shared over-the-canvas tier and it is what
+     prefers-reduced-transparency switches off. */
+  -webkit-backdrop-filter: var(--hud-filter);
+  backdrop-filter: var(--hud-filter);
+  display: flex;
+  flex-direction: column;
+  font-family: var(--font-sans);
+  color: var(--text-primary);
+  animation: fadeIn var(--dur-fast) var(--ease-out);
+}
+
+#layout-popover .layout-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap);
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+#layout-popover .layout-head > span:first-child { flex: 1; }
+#layout-popover .layout-close {
+  background: transparent;
+  border: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-16);
+  line-height: 1;
+  padding: 0 6px;
+  cursor: pointer;
+  transition: transform var(--dur-press) var(--ease-std), color var(--transition);
+}
+#layout-popover .layout-close:active { transform: scale(0.97); }
+#layout-popover .layout-close:hover { color: var(--text-primary); }
+
+#layout-popover .layout-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 8px 10px 4px;
+}
+
+/* Scroll edges: the section list is the one place in this sheet where
+   chrome sits over content that scrolls under it. A 1px divider draws a hard
+   line whether or not there is anything below it; a mask fades the last rows
+   out instead, so "there is more" is carried by the material rather than by a
+   rule. Bottom-only — a top fade on an unscrolled list would be a lie.
+   Static mask, no animation: this composites once, not per frame. */
+#layout-popover .layout-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 6px 6px;
+  overflow-y: auto;
+  max-height: 38vh;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent 100%);
+}
+
+#layout-popover .layout-row {
+  display: grid;
+  grid-template-columns: 16px 12px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  border-radius: var(--radius-xs);
+  border: 1px solid transparent;
+  cursor: default;
+  font-size: var(--fs-12);
+  transition: background var(--transition), border-color var(--transition);
+}
+#layout-popover .layout-row:hover { background: var(--bg-hover); }
+#layout-popover .layout-row.focused {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+#layout-popover .layout-row.hidden .layout-name,
+#layout-popover .layout-row.hidden .layout-count,
+#layout-popover .layout-row.hidden .layout-swatch { opacity: 0.30; }
+
+#layout-popover .layout-cb {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+#layout-popover .layout-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: var(--radius-xs);
+  display: inline-block;
+}
+#layout-popover .layout-name {
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  letter-spacing: var(--tracking-body);   /* mixed-case section names, not caps */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  color: var(--text-primary);
+}
+#layout-popover .layout-name:hover { color: var(--accent); }
+#layout-popover .layout-row.focused .layout-name {
+  color: var(--accent);
+  font-weight: 600;
+}
+#layout-popover .layout-count {
+  font-family: var(--font-mono);
+  /* Matches the legend's own count size (--fs-11, forced below) so the same
+     quantity reads the same everywhere it appears. */
+  font-size: var(--fs-11);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+#layout-popover .layout-hint {
+  padding: 4px 10px 10px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  line-height: var(--lh-normal);
+  color: var(--text-muted);
+}
+
+/* --------------------------------------------------------------------------
+   Polygons toggle button in the viewer header.
+   Disabled by default; flips to accent-tinted "active" state when the user
+   switches the viewer from ScatterplotLayer → SolidPolygonLayer.
+   -------------------------------------------------------------------------- */
+/* Opacity and cursor are global (system.css [disabled] → 0.42 +
+   not-allowed). The hover background is NOT global — system.css
+   deliberately leaves background alone rather than guess
+   at each component's resting surface — so this one stays, holding the button
+   at its resting fill while disabled. */
+#btn-polygons:disabled:hover {
+  background: var(--bg-card);
+}
+#btn-polygons.active {
+  background: var(--accent);
+  /* --accent-ink, not #fff — see the lasso menu above. */
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
+/* Hover pushes the fill toward --text-primary rather than toward literal white:
+   that lightens on obsidian and DARKENS on cream, so the --accent-ink label
+   keeps its contrast in both themes instead of washing out on the light one. */
+#btn-polygons.active:hover {
+  background: color-mix(in srgb, var(--accent) 85%, var(--text-primary));
+  border-color: var(--accent);
+}
+
+
+/* === Unified glass chrome + right-edge dock ===
+   These surfaces sit over a live GL canvas, so they take --hud-filter. Never
+   `backdrop-filter: var(--glass-blur)` here: --glass-blur resolves to the bare
+   length 28px (style.css owns it), `backdrop-filter: 28px` is invalid at
+   computed-value time, and IACVT computes to `none` — it does NOT fall back to
+   an earlier valid declaration, so every surface would render as a flat
+   translucent rectangle. */
+
+#scatter-control, #minimap-container, #scale-bar, #scale-bar-3d, #layout-popover {
+  background: var(--panel-translucent) !important;
+  border: 1px solid var(--glass-border) !important;
+  border-radius: var(--glass-radius) !important;
+  box-shadow: var(--elev-2) !important;
+  -webkit-backdrop-filter: var(--hud-filter) !important;
+  backdrop-filter: var(--hud-filter) !important;
+}
+.tooltip {
+  background: var(--panel-translucent) !important;
+  border: 1px solid var(--glass-border) !important;
+  border-radius: var(--radius-md) !important;
+  box-shadow: var(--elev-2) !important;
+  /* The tooltip TRACKS THE CURSOR, so its backdrop is re-blurred on every
+     pointermove. It is the single strongest argument for the cheap tier. */
+  -webkit-backdrop-filter: var(--hud-filter) !important;
+  backdrop-filter: var(--hud-filter) !important;
+  font-size: var(--fs-11) !important; padding: 9px 13px !important;
+}
+/* right-edge dock: minimap pinned bottom-right, Style stacked just above it */
+#minimap-container {
+  right: var(--sp-4) !important; bottom: var(--sp-4) !important;
+  width: 200px !important; height: 134px !important; padding: 7px !important;
+  z-index: var(--z-overlay) !important;
+}
+#scatter-control {
+  right: var(--sp-4) !important;
+  bottom: calc(var(--sp-4) + 134px + 12px) !important;
+  width: 200px !important; z-index: var(--z-dock) !important;
+}
+#view-viewer.threed #scatter-control { bottom: var(--sp-4) !important; }
+#layout-popover { z-index: var(--z-popover) !important; }
+.analysis-popup { box-shadow: var(--elev-3) !important; border-radius: var(--glass-radius) !important; }
+#scale-bar, #scale-bar-3d { font-size: var(--fs-11) !important; }
+/* All three HUD panel headers are --fs-11 + --tracking-cap (see .sb3-header);
+   the #scale-bar rule above exists because that element's own font-size lives
+   in style.css. */
+#scatter-control > header { font-size: var(--fs-11) !important; letter-spacing: var(--tracking-cap); }
+#scatter-control .sc-body label { font-size: var(--fs-11) !important; }
+#scatter-control .sc-val { font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+.legend li .count { font-size: var(--fs-11) !important; font-variant-numeric: tabular-nums; }
+.legend li { font-size: var(--fs-13) !important; }
+.panel-head .sub { font-size: var(--fs-11) !important; }
+
+/* === command-center instrument treatment (additive) ===
+   Layer a faint scanline over the existing glass and swap the flat shadow for
+   the framed-instrument elevation (hairline ring + depth + top inset highlight)
+   so the floating panels read as HUD readouts. Pure chrome — never over data. */
+#scatter-control, #minimap-container, #scale-bar, #scale-bar-3d, #layout-popover {
+  background-image: var(--cc-scanline) !important;
+  box-shadow: var(--elev-hud) !important;
+}
+/* Active sidebar tab reads as a lit instrument key. The glow runs off the
+   LEFT EDGE only, where the active affordance already lives (style.css gives
+   .active a 3px accent left border + tinted ground), instead of haloing all
+   four edges.
+
+   The reason is a collision of two states. This rail carries TWO independent
+   states: "this tab's panel is showing" (.active) and "this tab is what the
+   canvas is currently painted by" (.painting, a 5px dot pinned 6px from the
+   TOP-RIGHT corner, style.css's .tab-strip-btn.painting::after). Both are
+   drawn in --accent, which is phosphor — so an all-round `inset 0 0 18px`
+   would put a bright phosphor wash into exactly the corner the phosphor dot
+   occupies, and the dot would disappear into it on any tab that is both
+   active and painting.
+
+   Differentiating by FORM rather than by hue keeps one accent: active owns the
+   left edge (border + ground + this glow), painting owns the top-right corner
+   (a hard-edged disc with its own halo, untouched). The two states remain
+   independently readable when they coincide, which they usually do. */
+.tab-strip-btn.active { box-shadow: inset 6px 0 14px -8px var(--accent-glow); }
+
+
+/* === Legend proportion bars + spotlight + colorbars === */
+
+.legend li { position: relative; }
+.legend-prop {
+  position: absolute; left: 8px; right: 8px; bottom: 2px; height: 2px;
+  border-radius: 1px; background: var(--rule-soft); pointer-events: none; overflow: hidden;
+}
+.legend-prop::before {
+  content: ""; position: absolute; left: 0; top: 0; bottom: 0;
+  width: var(--prop, 0%); background: var(--swatch, var(--accent));
+  opacity: 0.8; border-radius: 1px;
+}
+.legend li:hover { background: var(--bg-hover); box-shadow: inset 2px 0 0 var(--hl-ring); }
+.colorbar-gradient {
+  height: 12px !important; border-radius: var(--radius-xs) !important;
+  border: 1px solid var(--glass-border); box-shadow: inset 0 0 0 1px rgba(0,0,0,0.25);
+}
+.colorbar-labels { font-size: var(--fs-11) !important; font-variant-numeric: tabular-nums; color: var(--text-secondary) !important; }
+
+/* Colour range under a colour bar (colorRange.js): a rail over the values'
+   whole extent with two handles, the window between them lit, and the two
+   ends as numbers that can be typed. The handles are the Image tab's levels
+   pins: the minimum hollow, the maximum filled. Rules sit under .cr so they
+   outrank the app-wide input and button rules (input[type="number"] etc.). */
+.cr-host[hidden] { display: none !important; }
+.cr { display: flex; flex-direction: column; gap: 2px; margin-top: 2px; }
+.cr .cr-track {
+  position: relative; height: 14px; margin: 0 6px;
+  cursor: pointer; touch-action: none;
+}
+.cr .cr-rail, .cr .cr-fill {
+  position: absolute; top: 6px; height: 2px; border-radius: 1px; pointer-events: none;
+}
+.cr .cr-rail { left: 0; right: 0; background: var(--border); }
+.cr .cr-fill { background: var(--accent); }
+.cr .cr-h {
+  position: absolute; top: 1px; width: 12px; height: 12px; margin-left: -6px; padding: 0;
+  border: 0; background: transparent; cursor: ew-resize; touch-action: none;
+}
+.cr .cr-h::after {
+  content: ""; position: absolute; left: 1px; top: 1px; width: 10px; height: 10px;
+  box-sizing: border-box; border-radius: var(--radius-pill);
+  border: 1.5px solid var(--text-primary); background: var(--bg-card);
+}
+.cr .cr-h-hi::after { background: var(--text-primary); }
+.cr .cr-h:hover::after, .cr.dragging .cr-h:focus::after { border-color: var(--accent); }
+.cr .cr-h-hi:hover::after, .cr.dragging .cr-h-hi:focus::after { background: var(--accent); }
+.cr .cr-h:focus-visible { outline: none; }
+.cr .cr-h:focus-visible::after { box-shadow: var(--focus-ring); }
+.cr .cr-nums {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2);
+  font-family: var(--font-mono); font-size: var(--fs-10); color: var(--text-muted);
+}
+.cr .cr-num {
+  flex: 0 0 auto; width: 64px; height: 18px; padding: 0 var(--sp-1);
+  border: 1px solid transparent; border-radius: var(--radius-xs); background: transparent;
+  color: var(--text-primary); font: inherit; font-variant-numeric: tabular-nums;
+  -moz-appearance: textfield; appearance: textfield;
+}
+.cr .cr-num::-webkit-outer-spin-button,
+.cr .cr-num::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.cr .cr-num-hi { text-align: right; }
+.cr .cr-num:hover { border-color: var(--border); }
+.cr .cr-num:focus {
+  outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft);
+  background: var(--bg-secondary);
+}
+.cr .cr-cap {
+  display: inline-flex; align-items: center; gap: 2px; min-width: 0;
+  letter-spacing: var(--tracking-cap); text-transform: uppercase; white-space: nowrap;
+}
+.cr .cr-reset {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; padding: 0; border: 0; border-radius: var(--radius-xs);
+  background: transparent; color: var(--text-muted); cursor: pointer;
+}
+.cr .cr-reset .material-symbols-outlined { font-size: var(--fs-14); }
+.cr .cr-reset:hover { color: var(--text-primary); background: var(--bg-hover); }
+.cr .cr-reset:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.cr .cr-reset.off { visibility: hidden; }
+
+
+/* === Embedding mini-inset (linked brushing) === */
+
+/* Shared by the UMAP inset and #lasso-shape-menu, both of which float over the
+   GL canvas — so --hud-filter, same as the dock chips above (never
+   var(--glass-blur): see the note on the unified glass block). */
+.glass-panel {
+  background: var(--panel-translucent);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--glass-radius);
+  box-shadow: var(--elev-2);
+  -webkit-backdrop-filter: var(--hud-filter);
+  backdrop-filter: var(--hud-filter);
+}
+#embed-inset {
+  position: absolute; top: var(--sp-4); left: var(--sp-4);
+  z-index: var(--z-overlay); width: 200px; overflow: hidden;
+  /* flex column so .ei-body's height comes from THIS panel's own height
+     (header height subtracted by the flex algorithm) rather than shrink-
+     wrapping around its canvas child — required for PANEL_INTERACTIONS'
+     corner-resize (frontend/js/panelInteractions.js) to compute a stable
+     target size instead of circularly re-measuring the canvas it's about
+     to resize. At the default size the header and the content-sized body
+     add up to the panel's height, since .ei-body has no explicit height
+     until the user resizes. */
+  display: flex; flex-direction: column;
+}
+#embed-inset > header {
+  display: flex; align-items: center; gap: 6px;
+  padding: 6px 8px; border-bottom: 1px solid var(--glass-border);
+  /* --fs-11: the third of the three HUD panel headers, see .sb3-header. */
+  font-family: var(--font-mono); font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap); text-transform: uppercase;
+  color: var(--text-secondary);
+  flex: 0 0 auto;
+}
+#embed-inset > header .material-symbols-outlined { font-size: var(--fs-14) !important; color: var(--phosphor); }
+#embed-inset .ei-title { color: var(--text-primary); }
+/* --fs-10 micro-hint: it shares a 200px header row with an icon, a title and a
+   close button, so it is one of the fixed-box exceptions to the --fs-11 floor. */
+#embed-inset .ei-hint { margin-left: auto; color: var(--text-muted); font-size: var(--fs-10); letter-spacing: var(--tracking-body); text-transform: none; }
+/* Colouring status: "Cell Types · Pinned". Same --fs-10 micro-size and the
+   same margin-left:auto slot as .ei-hint, so the header keeps its
+   one flexible middle column and the actions stay pinned right. min-width:0 +
+   ellipsis is what keeps a long gene or niche name from pushing the two
+   buttons out of a 200px panel — the full text is in the title attribute. */
+#embed-inset .ei-status {
+  margin-left: auto;
+  min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--text-muted); font-size: var(--fs-10);
+  letter-spacing: var(--tracking-body); text-transform: none;
+}
+/* Pin + close are one action group at the right edge. Only the first gets the
+   leading gap, so they read as a pair rather than as two stray controls. */
+#embed-inset .ei-pin { margin-left: 6px; padding: 0 4px; line-height: 1.2; flex: 0 0 auto; }
+#embed-inset .ei-close { margin-left: 2px; padding: 0 5px; line-height: 1.2; flex: 0 0 auto; }
+#embed-inset .ei-pin .material-symbols-outlined {
+  font-size: var(--fs-14) !important;
+  /* Inherit the button's own colour rather than the header's phosphor accent,
+     so the shared .btn-mini / .btn-mini.active states are what distinguish
+     pressed from unpressed — no second, competing colour rule. */
+  color: inherit;
+  display: block;
+}
+/* Pressed state: the shared .btn-mini.active treatment carries the colour, and
+   the glyph switches to its FILLED variant so the two states are also
+   distinguishable without relying on colour alone. */
+#embed-inset .ei-pin.active .material-symbols-outlined {
+  font-variation-settings: "FILL" 1;
+}
+#embed-inset .ei-body { padding: 6px; flex: 1 1 auto; min-height: 0; }
+#embed-inset #embed-inset-canvas { display: block; border-radius: var(--radius-xs); cursor: crosshair; }
+
+/* ===================== HSV color picker (categorical color) =============
+   Persistent modal: the backdrop is inert by design (see colorpicker.js) —
+   only Cancel/Apply/Escape close it. Sized to fit a narrow sidebar and a
+   short viewport; the dialog itself scrolls rather than clipping. */
+/* Above every other layer in the app, including the app-shell toast (--z-toast,
+   200) — this dialog is modal and inert-backdropped, so nothing may cover it.
+   Expressed off the top of the z scale rather than as a free integer. */
+.cpk-overlay { position: fixed; inset: 0; z-index: calc(var(--z-toast) + 10); display: flex; align-items: center; justify-content: center; }
+/* A scrim, not a HUD chip: the 2px blur is a deliberately near-nothing veil over
+   a FULL viewport (the app already pays for a real blur on .modal-backdrop, and
+   the "no full-surface re-blur" argument applies double over a GL canvas), so
+   it does not take --hud-filter. No scrim token exists for either colour. */
+.cpk-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,0.45); backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); }
+.cpk-dialog {
+  position: relative; z-index: var(--z-base); display: flex; flex-direction: column; gap: 10px;
+  padding: 14px; width: 248px; max-width: calc(100vw - 24px); max-height: calc(100vh - 24px);
+  overflow-y: auto; background: var(--bg-card); color: var(--text-primary);
+  border: 1px solid var(--border); border-radius: var(--radius-md);
+  box-shadow: var(--elev-3);
+}
+.cpk-title { margin: 0; font-family: var(--font-mono); font-size: var(--fs-11); letter-spacing: var(--tracking-cap);
+  text-transform: uppercase; color: var(--text-muted); font-weight: 500;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cpk-wheel-wrap { position: relative; width: 208px; height: 208px; align-self: center; touch-action: none; }
+.cpk-wheel, .cpk-sv { position: absolute; display: block; touch-action: none; }
+.cpk-wheel { left: 0; top: 0; border-radius: 50%; }
+/* The inset black hairline here, on .cpk-sw, on the knobs and on
+   .colorbar-gradient stays a literal: these edges sit on ARBITRARY sampled
+   colour, so they cannot key off a theme token without becoming invisible on
+   some hues. Same reasoning as .mg-color's white glyph. */
+.cpk-sv { border-radius: var(--radius-xs); box-shadow: inset 0 0 0 1px rgba(0,0,0,0.25); }
+.cpk-hue-knob, .cpk-sv-knob {
+  position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%;
+  border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,0.55), 0 1px 3px rgba(0,0,0,0.5);
+  cursor: grab; touch-action: none;
+}
+.cpk-hue-knob:focus-visible, .cpk-sv-knob:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent), 0 0 0 4px rgba(0,0,0,0.5); }
+.cpk-compare { display: grid; grid-template-columns: auto auto 1fr; gap: 6px 8px; align-items: center; }
+.cpk-chip { display: flex; flex-direction: column; gap: 3px; align-items: center; }
+.cpk-chip-lbl { font-family: var(--font-mono); font-size: var(--fs-11); letter-spacing: var(--tracking-cap);
+  text-transform: uppercase; color: var(--text-muted); }
+.cpk-sw { display: block; width: 34px; height: 20px; border-radius: var(--radius-xs); border: 1px solid var(--border); }
+.cpk-hex-lbl { grid-column: 1 / -1; font-family: var(--font-mono); font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap); text-transform: uppercase; color: var(--text-muted); }
+.cpk-hex { grid-column: 1 / -1; width: 100%; height: 26px; padding: 0 8px;
+  font-family: var(--font-mono); font-size: var(--fs-12); }
+.cpk-hex[aria-invalid="true"] { border-color: var(--danger); }
+.cpk-err { margin: 0; min-height: 0; font-size: var(--fs-11); color: var(--danger); }
+.cpk-err:empty { display: none; }
+.cpk-actions { display: flex; justify-content: flex-end; gap: 6px; }
+/* opacity + cursor come from system.css's [disabled]; only the light theme's
+   softer scrim and paper-toned dialog shadow need saying here. --elev-3 already
+   carries a light variant. */
+body.theme-light .cpk-backdrop { background: rgba(30,32,44,0.35); }
+
+/* Neither a11y signal reaches this scrim on its own: it is a literal blur, not
+   --hud-filter, and system.css's blocks name .modal-backdrop and
+   .capture-backdrop but not this dialog's own backdrop. Deepen the veil in
+   exchange for the blur, exactly as that sheet does for the other two. Comma =
+   OR, so one block answers both questions with the same (correct) answer. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .cpk-backdrop { backdrop-filter: none; -webkit-backdrop-filter: none; background: rgba(0,0,0,0.82); }
+  body.theme-light .cpk-backdrop { background: rgba(30,32,44,0.72); }
+}
+/* Short viewports: shrink the wheel rather than letting the dialog clip. */
+@media (max-height: 620px) {
+  .cpk-wheel-wrap { transform: scale(0.82); transform-origin: top center; margin-bottom: -36px; }
+}

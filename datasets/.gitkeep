@@ -1,0 +1,2 @@
+# Datasets land here at convert time (one folder per dataset + manifest.json).
+# Contents are git-ignored; this file keeps the directory present on a fresh clone.

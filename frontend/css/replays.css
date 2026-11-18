@@ -1,0 +1,199 @@
+/* ==========================================================================
+   replays.css — the replay player (frontend/js/replayPlayer.js) and the
+   Depth replay panel (depthReplay.js). Tokens only. The one literal colour
+   per mark is DATA: a gene's fluorophore colour handed in as --tx-c /
+   --tx-c-light (as in transcripts.css).
+   ========================================================================== */
+
+/* ---- the player -------------------------------------------------------- */
+.pvp {
+  display: grid;
+  grid-template-columns: auto auto minmax(60px, 1fr) auto;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.pvp-play {
+  width: 28px; height: 28px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--accent); border-radius: var(--radius-pill);
+  background: var(--accent-soft); color: var(--accent);
+  cursor: pointer;
+}
+.pvp-play .material-symbols-outlined { font-size: 18px; }
+.pvp-play:hover { background: var(--accent); color: var(--accent-ink); }
+.pvp-play.is-playing { background: var(--accent); color: var(--accent-ink); }
+.pvp-play:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.pvp-speed {
+  display: inline-flex;
+  border: 1px solid var(--border); border-radius: var(--radius-pill);
+  overflow: hidden;
+}
+.pvp-speed-btn {
+  padding: 2px 6px; border: 0; background: transparent;
+  font-family: var(--font-mono); font-size: var(--fs-11);
+  color: var(--text-muted); cursor: pointer;
+}
+.pvp-speed-btn + .pvp-speed-btn { border-left: 1px solid var(--border); }
+.pvp-speed-btn:hover { color: var(--text-primary); background: var(--bg-hover); }
+.pvp-speed-btn.active { color: var(--accent-ink); background: var(--accent); }
+.pvp-speed-btn:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+
+.pvp-scrub { width: 100%; min-width: 0; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.pvp-scrub:disabled { cursor: not-allowed; }
+/* What the number is (the player's label), stacked over it: the scrubber
+   keeps its length and the row its height. */
+.pvp-readout {
+  display: flex; flex-direction: column; align-items: flex-end;
+  line-height: 1.1;
+}
+.pvp-label {
+  font-family: var(--font-mono); font-size: var(--fs-10);
+  letter-spacing: var(--tracking-cap); text-transform: uppercase;
+  color: var(--text-muted);
+}
+.pvp-read {
+  font-family: var(--font-mono); font-size: var(--fs-12);
+  color: var(--text-primary); text-align: right;
+  min-width: 6ch; font-variant-numeric: tabular-nums;
+}
+
+/* ---- the Depth replay panel ------------------------------------------------ */
+/* Position from PANEL_INTERACTIONS (--pv-left/--pv-top, --pv-w/--pv-h after a
+   resize); this owes position:absolute, the z floor of the floating band and
+   a size. Narrow and short on purpose: the canvas is the other half of the
+   replay, and everything that moves fits one screenful at 1280×800. */
+#tx-depth-panel.pv-panel-floating {
+  position: absolute;
+  z-index: 20;
+  width: 360px;
+  max-width: calc(100vw - 24px);
+  max-height: var(--analysis-panel-max-height);
+  overflow: hidden;
+}
+/* The title keeps its one line; the grip takes the slack. */
+#tx-depth-panel .pv-panel-title { flex: 0 0 auto; margin: 0; white-space: nowrap; }
+#tx-depth-panel > .pv-panel-header { padding: 8px 10px; }
+.txd-title .material-symbols-outlined { font-size: 18px; color: var(--accent); }
+
+.txd-body {
+  padding: var(--sp-2) var(--sp-3) var(--sp-3);
+  display: flex; flex-direction: column; gap: var(--sp-2);
+}
+
+/* Molecules at this depth, and state badges. */
+.txd-stats {
+  display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2);
+  font-family: var(--font-mono); font-size: var(--fs-11); color: var(--text-muted);
+  min-height: 18px;
+}
+.txd-mol b { color: var(--text-primary); font-weight: 600; font-variant-numeric: tabular-nums; }
+.txd-badges { display: inline-flex; flex-wrap: wrap; gap: var(--sp-1); margin-left: auto; }
+.txd-badge {
+  padding: 0 6px; border-radius: var(--radius-pill);
+  border: 1px solid var(--border); background: var(--bg-hover);
+  font-family: var(--font-mono); font-size: var(--fs-10); line-height: 16px;
+  color: var(--text-secondary); white-space: nowrap; cursor: default;
+}
+
+/* Four sparklines, two by two. */
+.txd-charts {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-2) 10px;
+}
+.txd-charts[hidden] { display: none; }
+.txd-chart { position: relative; margin: 0; min-width: 0; }
+.txd-chart figcaption {
+  display: flex; align-items: baseline; gap: 5px;
+  font-size: var(--fs-11); line-height: 1.2; margin-bottom: 1px; white-space: nowrap;
+}
+.txd-chart-title { color: var(--text-primary); font-weight: 600; }
+.txd-chart-unit { color: var(--text-muted); font-family: var(--font-mono); font-size: var(--fs-10); }
+/* "?" before a title: the shared control (paramHelp.css) opens the chart's
+   description over the panel, moving nothing. Only its place is set here. */
+.txd-chart .txd-help { align-self: center; margin: 0; }
+.txd-chart-val {
+  margin-left: auto; color: var(--text-primary); font-family: var(--font-mono);
+  font-size: var(--fs-11); font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.txd-spark { display: block; overflow: visible; }
+.txd-axis { stroke: var(--border); stroke-width: 1; }
+.txd-grid { stroke: var(--rule-soft); stroke-width: 1; }
+.txd-tick { fill: var(--text-muted); font-family: var(--font-mono); font-size: 8.5px; }
+.txd-xlabel { fill: var(--text-secondary); font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.02em; }
+.txd-line {
+  fill: none; stroke: var(--tx-c); stroke-width: 1.75;
+  stroke-linejoin: round; stroke-linecap: round;
+}
+body.theme-light .txd-line { stroke: var(--tx-c-light); }
+.txd-line-ink, body.theme-light .txd-line-ink { stroke: var(--text-secondary); }
+.txd-playhead { stroke: var(--accent); stroke-width: 1.5; }
+.txd-hover { stroke: var(--text-muted); stroke-width: 1; }
+.txd-hit { fill: transparent; cursor: crosshair; }
+
+.txd-tip {
+  position: absolute; z-index: 2; pointer-events: none;
+  min-width: 96px; padding: 5px 7px;
+  background: var(--bg-elevated); color: var(--text-primary);
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  box-shadow: var(--elev-1);
+  font-size: var(--fs-11); line-height: var(--lh-snug);
+}
+.txd-tip[hidden] { display: none; }
+.txd-tip-head { font-family: var(--font-mono); color: var(--text-muted); margin-bottom: 2px; }
+.txd-tip-row { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.txd-tip-row b { font-family: var(--font-mono); font-weight: 600; min-width: 5ch; text-align: right; }
+.txd-tip-row span { color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; }
+
+/* A series key is a short stroke — never the text. */
+.txd-key {
+  display: inline-block; flex: 0 0 auto;
+  width: 10px; height: 2px; margin-right: 5px; vertical-align: middle;
+  border-radius: 1px; background: var(--tx-c);
+}
+body.theme-light .txd-key { background: var(--tx-c-light); }
+.txd-key-ink, body.theme-light .txd-key-ink { background: var(--text-secondary); }
+
+/* The numbers at this depth. */
+.txd-table {
+  width: 100%; border-collapse: collapse;
+  font-family: var(--font-mono); font-size: var(--fs-11);
+  font-variant-numeric: tabular-nums;
+}
+.txd-table[hidden] { display: none; }
+.txd-table th, .txd-table td { padding: 1px 3px; text-align: right; white-space: nowrap; line-height: 1.45; }
+.txd-table thead th {
+  color: var(--text-muted); font-weight: 500; font-size: var(--fs-10);
+  letter-spacing: var(--tracking-cap); text-transform: uppercase;
+  border-bottom: 1px solid var(--rule);
+}
+.txd-table thead th:first-child, .txd-table tbody th { text-align: left; }
+.txd-table tbody th {
+  color: var(--text-primary); font-weight: 600;
+  max-width: 96px; overflow: hidden; text-overflow: ellipsis;
+}
+.txd-table tbody td { color: var(--text-primary); }
+.txd-table tbody tr + tr { border-top: 1px solid var(--rule-soft); }
+.txd-table tfoot td { text-align: left; padding-top: 2px; }
+
+.txd-foot {
+  display: flex; align-items: center; gap: var(--sp-2);
+  font-family: var(--font-mono); font-size: var(--fs-10); color: var(--text-muted);
+}
+.txd-paint {
+  display: inline-flex; align-items: center; gap: var(--sp-15); white-space: nowrap;
+  letter-spacing: var(--tracking-cap); text-transform: uppercase;
+}
+.txd-paint[hidden] { display: none; }
+.txd-paint-sel {
+  background: var(--bg-elevated); color: var(--text-primary);
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  font-family: var(--font-mono); font-size: var(--fs-11); padding: 1px 4px;
+  text-transform: none; letter-spacing: 0;
+}
+.txd-n { margin-left: auto; font-variant-numeric: tabular-nums; }
+.txd-cbar[hidden] { display: none; }
+
+/* The Transcripts tab: a chip counting molecules at a depth, not all of them. */
+#tab-panel-transcripts .txv-chip.at-depth .txv-chip-count { color: var(--accent); }
+#tab-panel-transcripts .txv-depth[hidden] { display: none; }

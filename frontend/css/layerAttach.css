@@ -1,0 +1,190 @@
+/* ==========================================================================
+   Post-hoc layers (frontend/js/layerAttach.js): the "+" joined to the
+   Transcripts, Image and Boundaries header buttons, and the sheet it opens.
+
+   The "+" is the header's own .btn, cut in two with its button (.lat-split).
+   The sheet is the app's .modal (scrim, centring, showModal's entrance) dressed
+   in the import wizard's sheet material: its head, body and foot are the
+   wizard's .bn-sheet-head / .bn-sheet-body / .bn-sheet-foot, and the rows are
+   the wizard's .tx-* rows, restyled here the way #wiz-main restyles them. The
+   bn- tokens live on :root / body.theme-light, so both themes follow.
+   ========================================================================== */
+
+/* ---- the split button ----------------------------------------------------- */
+.lat-split { display: inline-flex; align-items: stretch; }
+.lat-split > .btn:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.lat-split > .lat-add {
+  margin-left: -1px; padding: 0 6px; min-width: 28px;
+  border-top-left-radius: 0; border-bottom-left-radius: 0;
+}
+/* The half under the pointer or the focus draws its whole border over the
+   edge the two share. */
+.lat-split > .btn:hover:not(:disabled),
+.lat-split > .btn:focus-visible { position: relative; z-index: 1; }
+/* Why the "+" is disabled, where the dataset cannot take layers. */
+.lat-split > .lat-why { align-self: center; margin-left: var(--sp-1); }
+.lat-split > .lat-why[hidden] { display: none; }
+
+/* Running: the "+" becomes a ring that fills with the job's progress. No
+   rotation, so there is nothing for reduced motion to stop. */
+.lat-add.is-busy > .material-symbols-outlined { display: none; }
+.lat-add.is-busy::before {
+  content: ""; display: block; flex: none; width: 14px; height: 14px; border-radius: 50%;
+  background: conic-gradient(var(--accent) calc(var(--lat-pct, 0) * 1%),
+                             color-mix(in srgb, var(--text-muted) 40%, transparent) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+          mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+}
+
+/* Two more controls share the row with the dataset title. Below 1440 px Image
+   and Boundaries take the toolbar's icon-only form, as Transcripts, Lens and
+   Gating already do below 1600 px. The label is hidden from sight only, so it
+   stays the button's name; the title says what is shown. */
+@media (max-width: 1439px) {
+  #btn-image > span:not(.material-symbols-outlined),
+  #btn-boundaries > span:not(.material-symbols-outlined) {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
+    overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+}
+
+/* ---- the sheet ------------------------------------------------------------ */
+.lat-modal .modal-dialog.lat-sheet {
+  width: min(620px, calc(100vw - 32px));
+  max-height: min(760px, calc(100vh - 48px));
+  background: var(--bn-float); color: var(--bn-ink);
+  border: 1px solid var(--bn-line-strong); border-radius: var(--bn-r-tile);
+  box-shadow: var(--bn-shadow-float);
+  overflow: hidden;
+  font-family: var(--font-sans);
+  /* Controls inside anything that floats sit one step higher (wizardDesign.css). */
+  --bn-raised: var(--bn-float-raised); --bn-raised-hover: var(--bn-float-raised-hover);
+}
+/* Focus lands on the dialog itself when its text is clicked: no ring for that. */
+.lat-modal .lat-sheet:focus, .lat-modal .lat-sheet:focus-visible { outline: none; box-shadow: var(--bn-shadow-float); }
+.lat-sheet .bn-sheet-head .bn-tile-end { gap: 8px; }
+.lat-sheet .bn-sheet-body { display: flex; flex-direction: column; }
+.lat-sheet .bn-sheet-foot { justify-content: flex-end; }
+.lat-sheet .lat-foot-note {
+  flex: 1 1 auto; min-width: 0; margin-right: auto;
+  font-family: var(--font-mono); font-size: var(--bn-fs-cap); color: var(--bn-ink-3);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+/* The "?" in this material, a little larger than in the dense panels (the
+   wizard's own rule is scoped to .bn-sheet). */
+.lat-sheet .pv-help {
+  width: 16px; height: 16px; margin-left: 0; font-size: 10px;
+  border-color: var(--bn-line-control); color: var(--bn-ink-3);
+}
+.lat-sheet .pv-help:hover,
+.lat-sheet .pv-help[aria-expanded="true"] { color: var(--bn-ink); border-color: var(--bn-ink-2); }
+.lat-sheet .pv-help[aria-expanded="true"] { background: var(--bn-raised); }
+
+/* Inputs and selects: the wizard's (#view-wizard .input, #wstep-map select).
+   Three classes deep, to outrank body.theme-light .input / select (style.css). */
+.lat-modal .lat-sheet .input {
+  width: 100%; min-width: 0; height: 32px; padding: 0 10px;
+  background: var(--bn-raised); color: var(--bn-ink);
+  border: 1px solid transparent; border-radius: var(--bn-r-ctl);
+  font-family: var(--font-sans); font-size: var(--bn-fs-label); line-height: 1.4;
+  box-shadow: none;
+  transition: background-color var(--transition), border-color var(--transition);
+}
+.lat-modal .lat-sheet .input:hover { background-color: var(--bn-raised-hover); }
+.lat-modal .lat-sheet .input:focus, .lat-modal .lat-sheet .input:focus-visible {
+  outline: none; background-color: var(--bn-raised); border-color: var(--bn-on); box-shadow: none;
+  border-radius: var(--bn-r-ctl);
+}
+.lat-modal .lat-sheet .input::placeholder { color: var(--bn-ink-3); opacity: 1; }
+.lat-modal .lat-sheet .input:disabled { opacity: 0.5; cursor: default; }
+.lat-modal .lat-sheet .input[aria-invalid="true"] { border-color: var(--bn-err); }
+.lat-modal .lat-sheet select.input {
+  -webkit-appearance: none; appearance: none; cursor: pointer; text-overflow: ellipsis;
+  padding: 0 24px 0 9px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%23858A9F' stroke-width='1.1'%3E%3Cpath d='M3.5 4.6 6 2.4l2.5 2.2M3.5 7.4 6 9.6l2.5-2.2'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 6px center; background-size: auto;
+}
+.lat-sheet .bn-btn:disabled { opacity: 0.5; cursor: default; }
+
+/* The path row, the status line under it. */
+.lat-sheet .tx-source { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; margin: 0; }
+.lat-sheet .tx-source .input { flex: 1 1 auto; font-family: var(--font-mono); font-size: var(--bn-fs-data); }
+.lat-sheet .tx-source .bn-btn { flex: none; }
+.lat-sheet .tx-status {
+  margin: 8px 0 0; font-family: var(--font-sans); font-size: var(--bn-fs-small);
+  line-height: 1.45; color: var(--bn-ink-2); overflow-wrap: anywhere;
+}
+.lat-sheet .tx-status.err { color: var(--bn-err); }
+.lat-sheet .tx-status:empty { display: none; }
+
+/* One row per file (or per source of a file): its summary, then its fields. */
+.lat-sheet .tx-mapping { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--bn-line); }
+.lat-sheet .tx-summary {
+  margin: 0 0 12px; font-family: var(--font-mono); font-size: var(--bn-fs-data);
+  color: var(--bn-ink); overflow-wrap: anywhere;
+}
+.lat-sheet .tx-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; align-items: end; }
+.lat-sheet .tx-cols > label {
+  display: grid; grid-template-columns: max-content 1fr; align-items: center; column-gap: 6px; row-gap: 4px;
+  margin: 0; min-width: 0;
+  font-family: var(--font-mono); font-size: var(--bn-fs-cap); letter-spacing: 0; text-transform: none;
+  color: var(--bn-ink-3);
+}
+.lat-sheet .tx-cols > label > .input { grid-column: 1 / -1; height: 28px; font-family: var(--font-mono); font-size: var(--bn-fs-data); }
+.lat-sheet .tx-cols > label[hidden] { display: none; }
+.lat-sheet .tx-hints:empty { display: none; }
+.lat-sheet .tx-hints { margin-top: 10px; }
+.lat-sheet .tx-hints p { margin: 4px 0 0; font-family: var(--font-sans); font-size: var(--bn-fs-small); line-height: 1.45; color: var(--bn-ink-2); }
+.lat-sheet .tx-hints .tx-scale-hint {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  padding: 7px 10px; border-radius: var(--bn-r-ctl); background: var(--bn-warn-soft); color: var(--bn-ink);
+}
+.lat-sheet .tx-hints p.err { color: var(--bn-err); }
+.lat-sheet .tx-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.lat-sheet .tx-actions:empty { display: none; }
+
+/* Boundaries: several sources in one file, one added per job. The chosen one
+   shows its fields; the others only their summary line, with a radio. */
+.lat-sheet .lat-src-head { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 12px; cursor: pointer; }
+.lat-sheet .lat-src-head .tx-summary { margin: 0; flex: 1 1 auto; min-width: 0; }
+.lat-sheet .lat-src:not(.is-chosen) .lat-src-head { margin-bottom: 0; }
+.lat-sheet .lat-src:not(.is-chosen) .tx-summary { color: var(--bn-ink-2); }
+.lat-sheet .lat-src-radio { flex: none; margin: 2px 0 0; accent-color: var(--bn-on); cursor: pointer; }
+.lat-sheet div.lat-src-head { cursor: default; }
+.lat-sheet .lat-src-taken { flex: none; font-family: var(--font-mono); font-size: var(--bn-fs-cap); line-height: 1.6; color: var(--bn-ink-3); }
+
+/* The job: what it is doing, how far it is, what it warned about. */
+.lat-sheet .lat-run { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--bn-line); }
+.lat-sheet .lat-run[hidden] { display: none; }
+.lat-sheet .lat-run-head {
+  display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px;
+  font-family: var(--font-sans); font-size: var(--bn-fs-small); color: var(--bn-ink);
+}
+.lat-sheet .lat-run-msg { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.lat-sheet .lat-run-pct { flex: none; font-family: var(--font-mono); font-size: var(--bn-fs-data); color: var(--bn-ink-2); font-variant-numeric: tabular-nums; }
+.lat-sheet .lat-bar { position: relative; height: 4px; border-radius: 2px; background: var(--bn-raised); overflow: hidden; }
+.lat-sheet .lat-bar > i {
+  position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 2px; background: var(--bn-on);
+  transition: width var(--dur) var(--ease-out);
+}
+.lat-sheet .lat-run.is-error .lat-bar > i { background: var(--bn-err); }
+.lat-sheet .lat-run.is-error .lat-run-msg { color: var(--bn-err); }
+/* A cancel is no alarm: the line says so, the bar rests grey where it stopped. */
+.lat-sheet .lat-run.is-cancelled .lat-bar > i { background: var(--bn-line-strong); }
+/* Cancel sits left of the action while a job runs (.bn-btn sets display). */
+.lat-sheet .lat-cancel[hidden] { display: none; }
+.lat-sheet .lat-run-warn { margin: 10px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.lat-sheet .lat-run-warn:empty { display: none; }
+.lat-sheet .lat-run-warn li {
+  padding: 6px 10px; border-radius: var(--bn-r-ctl); background: var(--bn-warn-soft);
+  font-family: var(--font-sans); font-size: var(--bn-fs-small); line-height: 1.45; color: var(--bn-ink);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 760px) {
+  .lat-sheet .tx-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lat-sheet .lat-bar > i { transition: none; }
+}

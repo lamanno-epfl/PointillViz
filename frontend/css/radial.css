@@ -1,0 +1,21 @@
+.pv-radial-controls { display:flex; flex-wrap:wrap; gap:10px; padding:10px 0; align-items:start; font-size:11px; }
+.pv-radial-controls select { max-width:100%; font-size:11px; }
+.pv-radial-picker { min-width:90px; }
+.pv-radial-picker summary { cursor:pointer; padding:6px; border:1px solid var(--border, #405064); border-radius:4px; }
+.pv-radial-options { max-height:180px; overflow:auto; padding:6px; }
+.pv-radial-options label { display:flex; gap:6px; align-items:center; padding:3px; }
+.pv-radial-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr)); gap:10px; }
+.pv-radial-grid.pv-radial-overlay { grid-template-columns:1fr; }
+.pv-radial-svg { display:block; width:100%; height:auto; max-height:760px; }
+.pv-radial-svg :focus { outline:none; stroke:#fff; stroke-width:2; }
+.pv-radial-note { font-size:11px; line-height:1.6; color:var(--text-muted, #94a3b8); margin:8px 0; }
+.pv-radial-legend { display:flex; flex-wrap:wrap; gap:8px 16px; font-size:11px; margin:10px 0; }
+.pv-radial-export { display:flex; gap:8px; padding:8px 0; }
+.dp-radar, .ne-radar { width:100%; min-width:0; }
+.pv-profile-view { display:flex; gap:8px; align-items:center; padding:8px 0; font-size:11px; }
+/* Existing canvas/control rules set display explicitly; hidden views must win. */
+#marker-dotplot-panel [hidden], #niche-enrichment-panel [hidden] { display:none !important; }
+#niche-enrichment-panel.pv-panel-floating .ne-radar { flex:1 1 auto; min-height:0; overflow:auto; scrollbar-gutter:stable; }
+#marker-dotplot-panel.pv-radial-mode .dotplot-chips { max-height:54px; overflow:auto; }
+.pv-radial-controls > label { display:flex; flex-direction:column; gap:4px; }
+.pv-radial-controls { gap:6px; }

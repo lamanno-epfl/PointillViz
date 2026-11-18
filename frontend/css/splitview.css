@@ -1,0 +1,323 @@
+/* ==========================================================================
+   splitview.css: the Split View (#view-chooser), in the language of Home's top bar.
+
+   One ground, Home's, with no edges on it. A masthead on the line of Home's controls:
+   the dataset's title in the face of the showcase's label, and the field of points
+   (homefield.js) at the very place it has on Home. Below it Quality Control and Tissue
+   stand as two open columns with a hairline between them. A column answers the pointer
+   with light on the ground, never with a frame, and everything drawn in it is made of
+   points, as the tissue is. Theme tokens only. Overrides the .sv-* rules of style.css.
+   ========================================================================== */
+
+/* The light's place and colour ease from one to the next. */
+@property --sv-lx { syntax: "<length>"; inherits: true; initial-value: 0px; }
+@property --sv-ly { syntax: "<length>"; inherits: true; initial-value: 0px; }
+@property --sv-glow { syntax: "<color>"; inherits: true; initial-value: transparent; }
+
+#view-chooser {
+  /* Home's page, on a wide screen too: its content stops growing at 2400px. */
+  --sv-gutter: calc(max(0px, (100vw - 2400px) / 2) + var(--hb-gutter));
+  --sv-inner: clamp(28px, 3.1vw, 72px);
+  /* The line of Home's controls, so that nothing on it moves when Open is pressed. */
+  --sv-line: calc(var(--hb-top) + var(--hb-word) * 0.481);
+  --sv-title: clamp(26px, min(3.1vw, 5.6vh), 72px);
+  --sv-mast: calc(var(--sv-line) + var(--sv-title) * 0.72);
+  --sv-micro: clamp(10px, 0.72vw, 12px);
+  position: relative; isolation: isolate; overflow: hidden;
+  background: var(--ink-deep); color: var(--warm);
+}
+
+/* ---- the light -------------------------------------------------------------- */
+/* One lamp over the one ground: a pool in the colour of the column under it (QC's gold,
+   the Tissue's spatial-mode colour, as on Home's cards) and, close to the pointer, the
+   lattice of the field. It crosses the hairline as the pointer does, it has no edge, and
+   it lies under the data, whose colours it never touches. */
+#view-chooser { transition: --sv-lx 0.8s var(--ease-out), --sv-ly 0.8s var(--ease-out), --sv-glow 0.7s var(--ease-std); }
+#view-chooser::before,
+#view-chooser::after { content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+#view-chooser::before {
+  --sv-k: color-mix(in srgb, var(--sv-glow) 13%, transparent);
+  background: radial-gradient(circle min(46vw, 680px) at var(--sv-lx) var(--sv-ly),
+    var(--sv-k) 0%,
+    color-mix(in srgb, var(--sv-k) 72%, transparent) 26%,
+    color-mix(in srgb, var(--sv-k) 38%, transparent) 52%,
+    color-mix(in srgb, var(--sv-k) 12%, transparent) 76%,
+    transparent 100%);
+}
+body.theme-light #view-chooser::before { --sv-k: color-mix(in srgb, var(--sv-glow) 9%, transparent); }
+#view-chooser::after {
+  --sv-dot: radial-gradient(circle closest-side, #000 24%, transparent 32%);
+  background: linear-gradient(100deg, #E2B25A, #FF8A3D, #FF5FA2, #A77BFF, #43C7F0, #6FE0BD);
+  opacity: 0; transition: opacity var(--dur-slow) var(--ease-std);
+  -webkit-mask:
+    radial-gradient(circle min(20vw, 280px) at var(--sv-lx) var(--sv-ly), rgba(0,0,0,0.5), transparent),
+    var(--sv-dot) 0 0 / 9px 15.59px,
+    var(--sv-dot) 4.5px 7.79px / 9px 15.59px;
+  -webkit-mask-composite: source-in, source-over;
+  mask:
+    radial-gradient(circle min(20vw, 280px) at var(--sv-lx) var(--sv-ly), rgba(0,0,0,0.5), transparent),
+    var(--sv-dot) 0 0 / 9px 15.59px,
+    var(--sv-dot) 4.5px 7.79px / 9px 15.59px;
+  mask-composite: intersect, add;
+}
+#view-chooser:has(.sv-half:not(:disabled):hover)::after { opacity: 1; }
+#view-chooser:has(#chooser-qc:not(:disabled):focus-visible) { --sv-lx: 25vw; --sv-ly: 56vh; --sv-glow: color-mix(in srgb, var(--edition) 55%, transparent); }
+#view-chooser:has(#chooser-spatial:focus-visible) { --sv-lx: 75vw; --sv-ly: 56vh; --sv-glow: color-mix(in srgb, var(--indigo) 55%, transparent); }
+#view-chooser:has(#chooser-spatial[data-mode="3d"]:focus-visible) { --sv-glow: color-mix(in srgb, var(--phosphor) 55%, transparent); }
+#view-chooser:has(#chooser-spatial[data-mode="none"]:focus-visible) { --sv-glow: color-mix(in srgb, var(--edition) 55%, transparent); }
+#view-chooser:has(#chooser-qc:not(:disabled):hover) { --sv-lx: var(--sv-px); --sv-ly: var(--sv-py); --sv-glow: var(--edition); }
+#view-chooser:has(#chooser-spatial:hover) { --sv-lx: var(--sv-px); --sv-ly: var(--sv-py); --sv-glow: var(--indigo); }
+#view-chooser:has(#chooser-spatial[data-mode="3d"]:hover) { --sv-glow: var(--phosphor); }
+#view-chooser:has(#chooser-spatial[data-mode="none"]:hover) { --sv-glow: var(--edition); }
+
+/* ---- the masthead ---------------------------------------------------------- */
+/* As tall and as wide as Home's bar: its points thin out past the masthead's foot,
+   over the first line of the columns, instead of ending at an edge. */
+#view-chooser > .sv-field {
+  position: absolute; inset: 0 0 auto 0; z-index: 0; pointer-events: none;
+  height: calc(var(--hb-band) + var(--hb-fade));
+}
+#view-chooser > .app-header.sv-mast {
+  position: relative; z-index: 2; flex: none;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 32px;
+  height: var(--sv-mast);
+  padding: 0 var(--sv-gutter);
+  background: none; border: 0; box-shadow: none;
+}
+#view-chooser > .sv-mast > * { position: static; align-self: start; }
+/* The face of the showcase's label (#pl-title in home.css), larger. It ends before the
+   field's strongest points. */
+#view-chooser .sv-title {
+  min-width: 0; max-width: calc(66vw - var(--sv-gutter));
+  margin: var(--sv-line) 0 0; transform: translateY(-50%); padding-block: 0.1em; overflow: hidden;
+  font-family: var(--font-sans); font-weight: 500; font-size: var(--sv-title); line-height: 1.08;
+  letter-spacing: -0.016em; text-transform: none; white-space: nowrap;
+  color: var(--warm);
+}
+#view-chooser .sv-title > span {
+  display: block; overflow: hidden; text-overflow: ellipsis;
+  animation: svRise calc(var(--dur-slow) * 1.2) var(--ease-out) backwards;
+}
+/* Home's ghost button, standing on the field with a little of the ground. */
+#view-chooser .sv-home {
+  grid-column: 2; display: inline-flex; align-items: center; gap: 7px;
+  height: 38px; margin-top: calc(var(--sv-line) - 19px); padding: 0 15px 0 12px; border-radius: 10px;
+  border: 1px solid var(--rule); color: var(--warm);
+  background: color-mix(in srgb, var(--ink-deep) 74%, transparent);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  font: 500 13.5px/1 var(--font-sans); letter-spacing: 0;
+}
+#view-chooser .sv-home:hover { border-color: var(--warm); background: color-mix(in srgb, var(--ink-deep) 88%, transparent); }
+#view-chooser .sv-home .material-symbols-outlined { font-size: 17px !important; line-height: 1; }
+
+/* ---- two open columns ------------------------------------------------------ */
+/* --sv-step-back is style.css's, which also steps back for keyboard focus: not here. */
+#view-chooser .sv-split { position: relative; z-index: 1; --sv-step-back: 1; --sv-dim: 0.66; }
+body.theme-light #view-chooser .sv-split { --sv-step-back: 1; --sv-dim: 0.7; }
+/* The hairline between them, without ends. */
+#view-chooser .sv-split::after {
+  content: ""; position: absolute; left: 50%; top: 4px; bottom: 0; width: 1px; margin-left: -0.5px;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--rule) 9%, var(--rule) 91%, transparent);
+}
+#view-chooser .sv-half {
+  background: none; border: 0; color: var(--warm);
+  display: flex; flex-direction: column; gap: clamp(10px, 2vh, 28px);
+  padding-block: clamp(10px, 2.4vh, 36px) clamp(16px, 3.2vh, 48px);
+}
+#view-chooser .sv-half::before { content: none; }
+#view-chooser .sv-half-qc { padding-inline: var(--sv-gutter) var(--sv-inner); }
+#view-chooser .sv-half-tissue { padding-inline: var(--sv-inner) var(--sv-gutter); border: 0; }
+
+/* Keyboard focus is the same light, standing still, and the name underlined. */
+#view-chooser .sv-half:focus-visible { outline: none; box-shadow: none; border-radius: 0; }
+#view-chooser .sv-half:focus-visible .sv-label {
+  text-decoration: underline 2px var(--accent); text-underline-offset: 0.2em;
+}
+
+/* The column's name, its way in beside it. */
+#view-chooser .sv-corner { justify-content: flex-start; gap: 10px; animation: svFade var(--dur-slow) var(--ease-std) backwards 80ms; }
+#view-chooser .sv-label {
+  gap: 0; font-family: var(--font-sans); font-weight: 500;
+  font-size: clamp(19px, 1.85vw, 38px); line-height: 1.15;
+  letter-spacing: var(--tracking-display); text-transform: none; color: var(--warm);
+  outline-offset: 4px;
+}
+#view-chooser .sv-label::before { content: none; }
+#view-chooser .sv-go { font-size: clamp(19px, 1.7vw, 34px) !important; color: var(--warm-mute); }
+#view-chooser .sv-half:not(:disabled):is(:hover, :focus-visible) .sv-label { color: var(--warm); }
+#view-chooser .sv-half:not(:disabled):is(:hover, :focus-visible) .sv-go { color: var(--accent); transform: translate(3px, -3px); }
+
+/* The other column steps back, for the pointer only. */
+#view-chooser .sv-half:not(:disabled):hover .sv-visual { transform: scale(1.006); }
+#view-chooser .sv-half:not(:disabled):focus-visible:not(:hover) .sv-visual { transform: none; }
+#view-chooser .sv-split:has(.sv-half:not(:disabled):hover) .sv-half:not(:hover) :is(.sv-visual, .sv-stats, .sv-corner) { opacity: var(--sv-dim); }
+#view-chooser .sv-corner, #view-chooser .sv-stats { transition: opacity var(--dur) var(--ease-std); }
+
+/* ---- the figures: every mark a point ---------------------------------------- */
+#view-chooser .sv-qc { gap: clamp(24px, 3.2vw, 72px); max-width: none; }
+#view-chooser .sv-qc:not(.is-single) { grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr); }
+#view-chooser .sv-ridges { gap: clamp(14px, 3vh, 44px); justify-content: flex-start; }
+#view-chooser .sv-ridge { max-height: none; gap: clamp(6px, 1vh, 14px); }
+#view-chooser .sv-ridge-name,
+#view-chooser .sv-panel-name {
+  font: 400 var(--sv-micro)/1.2 var(--font-mono);
+  letter-spacing: var(--tracking-eye); text-transform: uppercase; color: var(--warm-mute);
+}
+#view-chooser .sv-panel-sub,
+#view-chooser .sv-ridge-val i,
+#view-chooser .sv-ridge-iqrv i {
+  font: 400 max(9.5px, calc(var(--sv-micro) - 1px))/1.2 var(--font-mono);
+  letter-spacing: var(--tracking-cap); text-transform: uppercase; color: var(--warm-faint);
+}
+#view-chooser .sv-ridge-val {
+  font: 500 clamp(15px, 1.25vw, 26px)/1 var(--font-sans);
+  letter-spacing: -0.01em; color: var(--warm); font-variant-numeric: tabular-nums;
+}
+#view-chooser .sv-ridge-iqrv { font: 400 max(10.5px, var(--sv-micro))/1.2 var(--font-mono); color: var(--warm-mute); }
+#view-chooser .sv-ridge-plot { border-bottom: 0; }
+
+/* The histogram: the published bins as columns of points (_dotsInto in splitview.js). */
+#view-chooser .sv-ridge-bars { animation: svWipeUp calc(var(--dur-slow) * 1.5) var(--ease-out) backwards; }
+#view-chooser .sv-ridge-bars path { fill: var(--qc-accent); }
+#view-chooser .sv-ridge-iqr {
+  background: linear-gradient(to top, color-mix(in srgb, var(--qc-accent) 14%, transparent), transparent); border-inline: 0;
+  animation: svFade var(--dur-slow) var(--ease-std) backwards 200ms;
+}
+#view-chooser .sv-ridge-med { border-left-color: var(--warm); animation: svFade var(--dur) var(--ease-std) backwards 420ms; }
+#view-chooser .sv-ridge-med::after { background: var(--warm); box-shadow: 0 0 0 2px var(--ink-deep); }
+/* Every cell type's median on the row's axis, a point in its map colour. */
+#view-chooser .sv-rug { height: 7px; margin-top: 0; }
+#view-chooser .sv-rug > i { top: 1px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; opacity: 1; animation: svFade var(--dur-slow) var(--ease-std) backwards; }
+/* A metric the dataset does not have: one quiet dotted line. */
+#view-chooser .sv-ridge.is-na .sv-ridge-plot {
+  height: 2px; border: 0;
+  background: radial-gradient(circle closest-side, var(--rule) 70%, transparent 80%) 0 0 / 7px 2px repeat-x;
+}
+#view-chooser .sv-ridge.is-na .sv-ridge-val {
+  font: 400 max(10.5px, var(--sv-micro))/1.2 var(--font-mono); color: var(--warm-faint);
+}
+
+/* The panels' names stand on the rows' first line: the same strut as the medians. */
+#view-chooser .sv-panel-head::before { content: "\200b"; width: 0; font: 500 clamp(15px, 1.25vw, 26px)/1 var(--font-sans); }
+#view-chooser .sv-panel-head { gap: 0; justify-content: flex-start; }
+#view-chooser .sv-panel-sub { margin-left: auto; }
+#view-chooser .sv-panel { gap: clamp(6px, 1vh, 14px); }
+#view-chooser .sv-side { gap: clamp(16px, 3vh, 44px); }
+#view-chooser .sv-cloud-plot { min-height: 96px; margin-bottom: 16px; border-color: var(--rule); }
+#view-chooser .sv-cloud-tick { font: 400 max(9.5px, calc(var(--sv-micro) - 1px))/1.2 var(--font-mono); color: var(--warm-faint); }
+#view-chooser .sv-cloud-plot canvas { opacity: 0; transition: opacity calc(var(--dur-slow) * 1.5) var(--ease-std); }
+#view-chooser .sv-cloud-plot canvas.is-drawn { opacity: 1; }
+
+/* Top genes: a leader of points to each share, in the column's colour. */
+#view-chooser .sv-gene-list { gap: clamp(3px, 0.7vh, 8px) 10px; }
+#view-chooser .sv-gene-rank { font: 400 max(9.5px, calc(var(--sv-micro) - 1px))/1.2 var(--font-mono); color: var(--warm-faint); }
+#view-chooser .sv-gene-name { font: 500 clamp(12px, 0.92vw, 18px)/1.2 var(--font-sans); color: var(--warm); }
+#view-chooser .sv-gene-pct { font: 400 max(10.5px, var(--sv-micro))/1.2 var(--font-mono); color: var(--warm-mute); }
+#view-chooser .sv-gene-bar {
+  --sv-p: clamp(6px, 0.42vw, 9px);
+  height: var(--sv-p); border-radius: 0; overflow: visible;
+  background: color-mix(in srgb, var(--warm) 13%, transparent);
+  -webkit-mask: radial-gradient(circle closest-side, #000 66%, transparent 82%) 0 50% / var(--sv-p) var(--sv-p) repeat-x;
+  mask: radial-gradient(circle closest-side, #000 66%, transparent 82%) 0 50% / var(--sv-p) var(--sv-p) repeat-x;
+}
+#view-chooser .sv-gene-bar > i {
+  width: var(--w); border-radius: 0; background: var(--sv-field);
+  animation: svWipeRight calc(var(--dur-slow) * 1.5) var(--ease-out) backwards;
+}
+
+/* ---- the numbers: big, on the ground ---------------------------------------- */
+#view-chooser .sv-stats {
+  min-height: 0; flex-wrap: nowrap; padding-right: 0; gap: 8px clamp(26px, 3.2vw, 72px);
+  animation: svFade var(--dur-slow) var(--ease-std) backwards 120ms;
+}
+/* They end where the Assistant's button (fixed at the corner) begins. */
+#view-chooser .sv-half-tissue .sv-stats { padding-right: max(0px, calc(148px - var(--sv-gutter))); }
+#view-chooser .sv-stat { gap: clamp(4px, 0.7vh, 8px); white-space: nowrap; }
+#view-chooser .sv-stat b {
+  font: 500 clamp(24px, 2.5vw, 52px)/1 var(--font-sans);
+  letter-spacing: -0.005em; color: var(--warm); font-variant-numeric: tabular-nums;
+}
+#view-chooser .sv-stat i {
+  font: 400 var(--sv-micro)/1.2 var(--font-mono);
+  letter-spacing: var(--tracking-eye); text-transform: uppercase; color: var(--warm-mute);
+}
+
+/* ---- the tissue, on the bare ground ------------------------------------------ */
+#view-chooser .sv-tissue-frame > img { animation: svFade calc(var(--dur-slow) * 1.4) var(--ease-std) backwards; }
+#view-chooser .sv-tissue-fallback { font-size: var(--sv-micro); color: var(--warm-faint); }
+
+/* ---- computing, failed, none --------------------------------------------------- */
+#view-chooser .sv-visual:has(> .sv-note) { justify-content: flex-start; }
+#view-chooser .sv-note { align-items: flex-start; text-align: left; max-width: 420px; }
+#view-chooser .sv-note-title { font: 500 clamp(15px, 1.25vw, 24px)/1.2 var(--font-sans); letter-spacing: -0.01em; text-transform: none; color: var(--warm); }
+#view-chooser .sv-note-msg { font: 400 max(10.5px, var(--sv-micro))/1.3 var(--font-mono); color: var(--warm-mute); }
+#view-chooser .sv-busy-bar {
+  height: 6px; border-radius: 0;
+  background: color-mix(in srgb, var(--warm) 13%, transparent);
+  -webkit-mask: radial-gradient(circle closest-side, #000 76%, transparent 86%) 0 50% / 6px 6px repeat-x;
+  mask: radial-gradient(circle closest-side, #000 76%, transparent 86%) 0 50% / 6px 6px repeat-x;
+}
+#view-chooser .sv-busy-bar > i { border-radius: 0; }
+#view-chooser .sv-half:disabled { cursor: not-allowed; }
+#view-chooser .sv-half:disabled :is(.sv-visual, .sv-corner, .sv-stats) { opacity: 0.55; }
+
+/* The Assistant, opened here, stands below the Home button, as on Home. */
+@media (min-width: 760px) {
+  :root:has(#view-chooser.active) { --analysis-panel-default-top: calc(var(--hb-top) + var(--hb-word) * 0.481 + 27px); }
+}
+
+/* ---- the page's entrance -------------------------------------------------------- */
+@keyframes svRise { from { transform: translateY(110%); } to { transform: none; } }
+@keyframes svFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes svWipeUp { from { clip-path: inset(100% -2px 0 -2px); } to { clip-path: inset(-8% -2px 0 -2px); } }
+@keyframes svWipeRight { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+
+/* Reduced motion: nothing moves, and the light still answers. */
+@media (prefers-reduced-motion: reduce) {
+  #view-chooser .sv-half:not(:disabled):hover .sv-visual { transform: none; }
+  #view-chooser .sv-half:not(:disabled):is(:hover, :focus-visible) .sv-go { transform: none; }
+}
+
+/* ---- whole pixels ------------------------------------------------------------------ */
+/* Where the browser can round: a whole number of pixels to a bin and to a leader's point,
+   from a whole pixel, so that every point on a line is drawn alike. */
+@supports (width: round(down, 100%, 40px)) {
+  #view-chooser { --sv-gutter: round(calc(max(0px, (100vw - 2400px) / 2) + var(--hb-gutter)), 1px); }
+  #view-chooser .sv-qc:not(.is-single) { grid-template-columns: round(down, 56.5%, 40px) minmax(0, 1fr); }
+  #view-chooser .sv-ridge { width: round(down, 100%, 40px); }
+  #view-chooser .sv-gene-bar { --sv-p: round(clamp(6px, 0.42vw, 9px), 1px); width: round(down, 100%, var(--sv-p)); }
+  #view-chooser .sv-gene-bar > i { width: round(var(--w), var(--sv-p)); }
+}
+
+/* ---- smaller screens ------------------------------------------------------------- */
+/* A narrow row keeps the metric's whole name: the median's number is plain enough. */
+@container (max-width: 250px) { #view-chooser .sv-ridge-val i { display: none; } }
+@media (max-width: 1100px) {
+  #view-chooser .sv-stats { gap: 6px 22px; }
+  #view-chooser .sv-stat b { font-size: 22px; }
+  #view-chooser .sv-panel-sub { display: none; }
+}
+@media (max-width: 900px) {
+  #view-chooser { --sv-gutter: 44px; --sv-inner: 22px; --sv-micro: 9.5px; }
+  #view-chooser .sv-qc:not(.is-single) { column-gap: 18px; }
+  #view-chooser .sv-stats { gap: 6px 14px; }
+  #view-chooser .sv-stat b { font-size: 18px; }
+  #view-chooser .sv-stat i { letter-spacing: var(--tracking-cap); }
+  #view-chooser .sv-ridge-name, #view-chooser .sv-panel-name { letter-spacing: var(--tracking-cap); }
+  #view-chooser .sv-gene-rank { display: none; }
+  #view-chooser .sv-gene-list { grid-template-columns: minmax(0, auto) minmax(18px, 1fr) auto; column-gap: 7px; }
+}
+@media (max-width: 760px) {
+  #view-chooser { --sv-inner: 18px; --sv-title: 24px; --sv-line: 34px; --sv-mast: 62px; }
+  #view-chooser > .sv-field { height: 92px; }
+  #view-chooser > .app-header.sv-mast { padding-inline: 44px 14px; column-gap: 10px; }
+  #view-chooser .sv-title { max-width: none; }
+  #view-chooser .sv-split::after { content: none; }
+  #view-chooser .sv-qc:not(.is-single) { grid-template-columns: minmax(0, 1fr); }
+  #view-chooser .sv-half-qc, #view-chooser .sv-half-tissue { padding: 10px 18px 14px; }
+  #view-chooser .sv-half-tissue { border-top: 1px solid var(--rule); }
+  #view-chooser .sv-label { font-size: 18px; }
+  #view-chooser .sv-stat b { font-size: 18px; }
+  #view-chooser .sv-half-tissue .sv-stats { padding-right: 112px; }
+}

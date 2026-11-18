@@ -1,0 +1,298 @@
+/* ==========================================================================
+   multiomics.css — the Multi-omics tab (frontend/js/multiomics.js).
+
+   Two sub-tabs, View (Feature and View sections) and Analysis (the four
+   analyses), and two dockable panels (Side by side, Result). Tokens only: the
+   few literal colours in this tab are DATA colours (modality identity,
+   colormaps, the bivariate palette) and are written inline by the module from
+   the same functions that paint the cells. Rows reuse .legend, chips reuse
+   .mg-slot, toggles reuse .btn-mini and .pv-seg, so press, focus and disabled
+   states come from system.css.
+   ========================================================================== */
+
+.mo-block { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.mo-block p { margin: 0; }
+/* The sub-tabs' panes (multiomics.js showMode). */
+.mo-pane { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.mo-pane[hidden] { display: none; }
+.mo-sec { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.mo-sec + .mo-sec { padding-top: 12px; border-top: 1px solid var(--border); }
+.mo-sec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mo-label {
+  font-family: var(--font-mono); font-size: var(--fs-11);
+  letter-spacing: var(--tracking-cap); text-transform: uppercase;
+  color: var(--text-muted);
+}
+.mo-status, .mo-note, .mo-list-note, .mo-cur-meta, .mo-tool-help, .mo-leg-line {
+  font-size: var(--fs-11); line-height: var(--lh-snug);
+}
+.mo-status[hidden], .mo-list-note:empty { display: none; }
+.mo-check {
+  display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+  font-size: var(--fs-11); color: var(--text-secondary);
+}
+.mo-check input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+
+/* ---- feature ------------------------------------------------------------ */
+.mo-current { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.mo-current[hidden] { display: none; }
+.mo-cur-name { font-family: var(--font-mono); font-size: var(--fs-14); font-weight: 600; color: var(--text-primary); }
+.mo-cur-alias { font-family: var(--font-mono); font-size: var(--fs-11); }
+.mo-cur-dots { margin-left: auto; }
+.mo-feature-list { max-height: 26vh; }
+.mo-alias { font-family: var(--font-mono); font-size: var(--fs-11); }
+/* Presence dots: one per modality, filled when the feature is measured there.
+   --mo-c is the modality's identity colour, set inline per dot. */
+.mo-dots { display: inline-flex; align-items: center; gap: 3px; flex: 0 0 auto; }
+.mo-dots i {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--mo-c);
+}
+.mo-dots i.off { background: transparent; box-shadow: inset 0 0 0 1px var(--border); }
+.mo-dot {
+  display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  flex: 0 0 8px; background: var(--mo-c, var(--border));
+}
+
+/* ---- view --------------------------------------------------------------- */
+/* home.css ships an UNSCOPED .pv-seg (an inline-flex pill) that loads after
+   style.css and would otherwise win; this restores style.css's grid. Four
+   views as 2 x 2 — "Side by side" does not fit a quarter of 340px. */
+.pv-seg.mo-seg {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 4px;
+  padding: 0; border-radius: 0; background: none; box-shadow: none;
+}
+.pv-seg.mo-seg .pv-seg-btn { min-width: 0; white-space: nowrap; }
+.mo-view-body { display: flex; flex-direction: column; gap: 8px; }
+.mo-view-body [hidden] { display: none !important; }
+
+.mo-chips { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.mg-slot.mo-chip { gap: 7px; padding: 5px 7px; min-width: 0; }
+.mo-chip-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.mo-chip-name {
+  font-family: var(--font-mono); font-size: var(--fs-12); font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.mo-chip-kind {
+  font-size: var(--fs-10); color: var(--text-muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.mo-chip.absent .mo-chip-name, .mo-chip.absent .mo-dot { opacity: 0.45; }
+.mo-key {
+  flex: 0 0 auto; font-family: var(--font-mono); font-size: var(--fs-10);
+  color: var(--text-muted); border: 1px solid var(--border);
+  border-radius: var(--radius-xs); padding: 0 4px; line-height: 1.5;
+}
+
+.mo-slot { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.mo-slot select { flex: 1; min-width: 0; }
+.mo-blend-ctl { display: flex; flex-direction: column; gap: 4px; }
+.mo-pair-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; align-items: center; }
+.mo-analyze-sec .mo-pair-row { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+.mo-side-tag {
+  flex: 0 0 auto; font-family: var(--font-mono); font-size: var(--fs-10);
+  letter-spacing: var(--tracking-cap); text-transform: uppercase; color: var(--text-muted);
+}
+.mo-rgb {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 16px; height: 16px; flex: 0 0 16px; border-radius: var(--radius-xs);
+  font-family: var(--font-mono); font-size: var(--fs-10); font-weight: 600;
+}
+.mo-rgb-mix { display: flex; flex-wrap: wrap; gap: 4px 12px; font-family: var(--font-mono); font-size: var(--fs-11); color: var(--text-secondary); }
+.mo-rgb-mix > span { display: inline-flex; align-items: center; gap: 5px; }
+.mo-rgb-mix .mo-rgb { width: 10px; height: 10px; flex-basis: 10px; }
+.mo-tune { display: flex; }
+
+.mo-legend { display: flex; flex-direction: column; gap: 6px; }
+/* A tool is painting the canvas: this view's legend is not what is shown. */
+.mo-legend.mo-dim { opacity: 0.45; }
+.mo-leg-title {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 6px;
+  font-size: var(--fs-11); color: var(--text-primary);
+}
+.mo-leg-title b { font-family: var(--font-mono); font-weight: 600; }
+/* The modality's own name for the column drawn (Protein · CD90.2). */
+.mo-chan { font-family: var(--font-mono); color: var(--text-secondary); }
+.mo-leg-title .mo-dot { align-self: center; }
+
+/* ---- analyze -------------------------------------------------------------- */
+.mo-tools { flex-wrap: wrap; gap: 4px; }
+.mo-swap { padding: 3px 7px; }
+
+/* ---- the two dockable panels ------------------------------------------------ */
+.mo-panel { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.mo-panel[hidden], .mo-side-host[hidden], .mo-result-host[hidden] { display: none !important; }
+/* Docked header in the same mono section language as .ridge-header. */
+.mo-panel-header {
+  font-family: var(--font-mono); font-size: var(--fs-10);
+  letter-spacing: var(--tracking-cap); text-transform: uppercase;
+  color: var(--text-primary); margin: 0;
+  display: flex; align-items: center; gap: 6px;
+}
+.mo-panel-title { margin: 0; font-size: inherit; font-weight: 500; min-width: 0; }
+.mo-panel-title > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mo-panel-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+#multiomics-panel.pv-panel-floating,
+#multiomics-result-panel.pv-panel-floating {
+  position: absolute;
+  z-index: var(--z-dropdown);
+  width: var(--analysis-panel-default-width);
+  max-width: calc(100vw - 24px);
+  max-height: var(--analysis-panel-max-height);
+  overflow: hidden;
+}
+.mo-panel.pv-panel-floating > .mo-panel-header { flex: 0 0 auto; }
+.mo-panel.pv-panel-floating > .mo-panel-header .pv-panel-title { margin: 0; flex: 1 1 auto; }
+.mo-panel.pv-panel-floating > .mo-panel-body { padding: 10px 12px 12px; }
+
+/* ---- side by side ---------------------------------------------------------- */
+.mo-side-feature { font-size: var(--fs-11); line-height: var(--lh-snug); margin: 0; }
+.mo-side-name { font-family: var(--font-mono); font-size: var(--fs-14); font-weight: 600; color: var(--text-primary); }
+.mo-hover-line {
+  font-size: var(--fs-11); line-height: var(--lh-snug);
+  min-height: calc(2em * 1.3);
+}
+.mo-hover-line b { font-family: var(--font-mono); font-weight: 600; color: var(--text-primary); }
+.mo-maps { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px 8px; }
+.mo-map { margin: 0; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.mo-map figcaption {
+  display: flex; align-items: baseline; gap: 5px; min-width: 0;
+  font-size: var(--fs-11);
+}
+.mo-map figcaption b { font-family: var(--font-mono); font-weight: 600; }
+.mo-map figcaption .mo-dot { align-self: center; }
+.mo-map-sub { font-size: var(--fs-10); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The map sits on the viewer's own ground, so each reads as a small copy of
+   the canvas. The active modality carries the accent ring. */
+.mo-map-box {
+  position: relative; cursor: crosshair;
+  background: var(--canvas-bg);
+  border: 1px solid var(--border); border-radius: var(--radius-xs);
+  overflow: hidden; line-height: 0;
+}
+.mo-map-over { position: absolute; left: 0; top: 0; pointer-events: none; }
+.mo-map.active .mo-map-box { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.mo-map.absent .mo-map-box { opacity: 0.55; }
+.mo-map-scale {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px; align-items: center;
+  font-family: var(--font-mono); font-size: var(--fs-10);
+}
+.mo-map-grad { height: 5px; border-radius: 2px; }
+
+.mo-corr-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.mo-corr-head .pv-seg.mo-seg { flex: 0 1 190px; }
+.mo-corr-note { font-size: var(--fs-11); line-height: var(--lh-snug); margin: 0; }
+
+/* The matrix of per-feature correlations. Diverging cells mix toward
+   --cmp-b (positive) or --cmp-a (negative) by |value|, capped at 60% so the
+   text stays readable on both grounds. */
+.mo-matrix-wrap { overflow-x: auto; }
+/* Fixed layout: the columns share the width equally and long mark names
+   ellipsize (the full name is in each cell's title), so five modalities fit
+   the 310px sidebar as well as the 380px panel. */
+.mo-matrix {
+  border-collapse: separate; border-spacing: 2px; width: 100%; table-layout: fixed;
+  font-family: var(--font-mono); font-size: var(--fs-11); color: var(--text-primary);
+}
+.mo-matrix thead th:first-child { width: 58px; }
+.mo-matrix th {
+  font-weight: 400; font-size: var(--fs-10); color: var(--text-muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  padding: 2px 2px;
+}
+.mo-matrix thead th { text-align: center; }
+.mo-matrix thead th .mo-dot { width: 6px; height: 6px; margin-right: 3px; vertical-align: middle; }
+.mo-matrix tbody th { text-align: right; }
+.mo-matrix td {
+  text-align: center; padding: 5px 1px; border-radius: var(--radius-xs);
+  background: var(--bg-hover); white-space: nowrap; overflow: hidden;
+}
+.mo-matrix td.pos { background: color-mix(in srgb, var(--cmp-b) calc(var(--v) * 60%), var(--bg-hover)); }
+.mo-matrix td.neg { background: color-mix(in srgb, var(--cmp-a) calc(var(--v) * 60%), var(--bg-hover)); }
+/* The diagonal is 1 by definition for r (and each map's own smoothness for
+   Lee's L): a lighter tint so it never outshouts the off-diagonal pairs. */
+.mo-matrix td.pos.mo-diag { background: color-mix(in srgb, var(--cmp-b) calc(var(--v) * 22%), var(--bg-hover)); }
+.mo-matrix td.mo-diag:not(.pos):not(.neg) { color: var(--text-muted); }
+.mo-matrix td.mo-na { color: var(--text-muted); background: transparent; }
+
+/* ---- result: coupling --------------------------------------------------------- */
+.mo-res-line { font-size: var(--fs-12); color: var(--text-secondary); line-height: var(--lh-snug); margin: 0; }
+.mo-res-help { font-size: var(--fs-11); line-height: var(--lh-snug); margin: 0; }
+.mo-busy { font-size: var(--fs-11); }
+.mo-hist { display: block; width: 100%; height: auto; }
+.mo-hist-bar { opacity: 0.85; }
+.mo-hist-bar.pos { fill: var(--cmp-b); }
+.mo-hist-bar.neg { fill: var(--cmp-a); }
+.mo-hist-zero { stroke: var(--border); stroke-width: 1; }
+.mo-hist-med { stroke: var(--text-secondary); stroke-width: 1; stroke-dasharray: 3 2; }
+.mo-hist-cur { stroke: var(--accent); stroke-width: 2; }
+.mo-axis { font-family: var(--font-mono); font-size: 9px; fill: var(--text-muted); }
+
+.mo-cp-head, ul.mo-cp-list li {
+  display: grid; grid-template-columns: 24px minmax(0, 1fr) 62px 36px 44px;
+  gap: 6px; align-items: center;
+}
+/* No spatial coordinates: no Lee's L column. */
+.mo-cp-head.mo-nolee, ul.mo-cp-list.mo-nolee li { grid-template-columns: 24px minmax(0, 1fr) 62px 44px; }
+.mo-cp-head {
+  padding: 0 8px; font-family: var(--font-mono); font-size: var(--fs-10);
+  letter-spacing: var(--tracking-cap); text-transform: uppercase; color: var(--text-muted);
+}
+.mo-cp-head > span:nth-child(n+3) { text-align: right; }
+.mo-cp-list { max-height: 36vh; }
+ul.mo-cp-list li { padding: 4px 8px; }
+ul.mo-cp-list li .count { text-align: right; font-size: var(--fs-11); }
+.mo-cp-rank { font-family: var(--font-mono); font-size: var(--fs-10); color: var(--text-muted); }
+.mo-cp-r {
+  display: flex; align-items: center; justify-content: flex-end; gap: 4px;
+  font-family: var(--font-mono); font-size: var(--fs-12); color: var(--text-primary);
+}
+.mo-cp-r i { display: inline-block; height: 4px; width: calc(var(--w) * 24px); border-radius: 2px; }
+.mo-cp-r.pos i { background: var(--cmp-b); }
+.mo-cp-r.neg i { background: var(--cmp-a); }
+
+/* ---- result: states ------------------------------------------------------------ */
+.mo-biv {
+  display: grid; grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas: "ya grid" ". xa"; gap: 4px 6px; align-items: center;
+}
+.mo-biv-ya {
+  grid-area: ya; writing-mode: vertical-rl; transform: rotate(180deg);
+  font-family: var(--font-mono); font-size: var(--fs-11); color: var(--text-secondary);
+}
+.mo-biv-xa { grid-area: xa; text-align: center; font-family: var(--font-mono); font-size: var(--fs-11); color: var(--text-secondary); }
+.mo-biv-grid { grid-area: grid; display: grid; grid-template-columns: auto repeat(3, minmax(0, 1fr)); gap: 2px; }
+.mo-biv-cell {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  min-height: 40px; border-radius: var(--radius-xs);
+  font-family: var(--font-mono); font-size: var(--fs-11); line-height: 1.25;
+}
+.mo-biv-cell b { font-size: var(--fs-10); letter-spacing: var(--tracking-cap); text-transform: uppercase; }
+.mo-biv-lv { font-family: var(--font-mono); font-size: var(--fs-10); color: var(--text-muted); padding-right: 4px; }
+.mo-biv-lvx { text-align: center; padding: 0; }
+.mo-caveat {
+  font-size: var(--fs-11); line-height: var(--lh-snug); color: var(--text-secondary);
+  border-left: 2px solid var(--warning); padding-left: 8px; margin: 0;
+}
+.mo-suggest, .mo-repaint { align-self: flex-start; }
+.mo-repaint[hidden] { display: none; }
+
+/* ---- result: lead–lag ------------------------------------------------------------ */
+.mo-ll-ends {
+  display: flex; justify-content: space-between; gap: 8px;
+  font-family: var(--font-mono); font-size: var(--fs-11); color: var(--text-secondary);
+}
+
+/* ---- split divider over the canvas ------------------------------------------------ */
+.mo-split-overlay {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  pointer-events: none; z-index: var(--z-overlay); overflow: visible;
+}
+.mo-split-overlay[hidden] { display: none; }
+.mo-split-line { stroke: var(--text-primary); stroke-width: 1.5; stroke-dasharray: 6 4; opacity: 0.9; }
+.mo-split-tag {
+  font-family: var(--font-mono); font-size: 11px; letter-spacing: var(--tracking-cap);
+  fill: var(--text-primary); paint-order: stroke; stroke: var(--bg-primary); stroke-width: 3px;
+}
+.mo-split-tag-a { text-anchor: end; }
+.mo-split-tag-b { text-anchor: start; }

@@ -1,0 +1,404 @@
+/* Import wizard: the wire engine's look, for the Wires view of the Map step and for Step 3.
+   Tokens and primitives only. The page frame, the header and the type scale are
+   wizardDesign.css's, and every colour here is one of its --bn-* tokens, so both views read
+   as one product. The one thing that is this sheet's own: on paper the wires are a printed
+   circuit.
+   The board itself is in wizardMapWires.css. */
+
+/* ==== 1. Tokens ============================================================ */
+#view-wizard {
+  --pb-ground: var(--bn-ground);
+  --pb-panel:  var(--bn-tile);
+  --pb-raised: var(--bn-raised);
+  --pb-lift:   var(--bn-float);
+  --pb-line:   var(--bn-line);
+  --pb-line-2: var(--bn-line-strong);
+
+  --pb-ink:   var(--bn-ink);
+  --pb-ink-2: var(--bn-ink-2);
+  --pb-ink-3: var(--bn-ink-3);
+
+  /* Meaning. Mint: mapped. Amber: worth a look. Red: required or failed. */
+  --pb-mint:       var(--bn-on);
+  --pb-mint-soft:  var(--bn-on-soft);
+  --pb-mint-line:  var(--bn-on-line);
+  --pb-mint-glow:  rgba(111, 224, 189, 0.38);
+  --pb-amber:      var(--bn-warn);
+  --pb-amber-soft: var(--bn-warn-soft);
+  --pb-red:        var(--bn-err);
+  --pb-red-soft:   var(--bn-err-soft);
+
+  /* Wires */
+  --wire-mint:   var(--bn-on);
+  --wire-amber:  var(--bn-warn);
+  --wire-hot:    var(--bn-err);
+  --wire-spark:  #F0FFFA;
+  --wire-w:      1.25px;
+  --wire-w-lit:  1.75px;
+  --wire-o-dim:  0.34;     /* a resting assignment */
+  --wire-o-amber: 0.82;
+  --wire-o-fade: 0.08;     /* the others, while one is lit */
+  --wire-o-clip: 0.6;      /* an end is off-screen */
+  --wire-halo-w: 7px;      /* dark: a soft glow, light: a paper casing */
+  --wire-halo-o: 0;
+  --wire-halo-o-lit: 0.17;
+  --wire-pulse-w: 2.75px;
+  --wire-pulse-dash: 1.1 98.9;   /* a short stretch of light: of every wire, so they all arrive together */
+
+  /* Ports */
+  --port:      12px;
+  --port-ring: 1.25px;
+  --port-fill: var(--bn-tile);
+
+  /* Step 3's own short stretch of path, under the disc */
+  --path-w:    1.5px;
+
+  /* Type. font: var(--pb-f-*). Mono only for data and for tiny captions. */
+  --pb-f-name:    500 13px/18px var(--font-sans);
+  --pb-f-label:   400 var(--bn-fs-small)/16px var(--font-sans);
+  --pb-f-data:    400 12px/16px var(--font-mono);
+  --pb-f-small:   400 11px/14px var(--font-mono);
+
+  /* Shape */
+  --pb-r1: 3px;                  /* swatches, bars */
+  --pb-r2: var(--bn-r-small);    /* rows, buttons */
+
+  /* Board */
+  --pb-row-src: 30px;
+  --pb-row-dst: 34px;
+  --pb-row-dst-empty: 26px;
+
+  /* Motion. Hover answers at once; things that move take a beat. */
+  --pb-t-hover: 120ms;
+  --pb-t-move:  240ms;
+  --pb-t-draw:  520ms;
+  --pb-t-pulse: 2600ms;
+}
+
+/* Paper. In this theme the board is a printed circuit: wires become traces at 45 degrees and
+   ports become vias. No glow anywhere; the halo is a paper-coloured casing, so a trace that
+   crosses another leaves a small gap. */
+body.theme-light #view-wizard {
+  --pb-mint-glow:  rgba(23, 113, 90, 0);
+  --wire-spark:  #0A3C2F;
+  --wire-w:      1.25px;
+  --wire-w-lit:  2px;
+  --wire-o-dim:  0.62;
+  --wire-o-amber: 1;
+  --wire-o-fade: 0.16;
+  --wire-o-clip: 0.7;
+  --wire-halo-c: var(--bn-ground);
+  --wire-halo-w: 5px;
+  --wire-halo-o: 1;
+  --wire-halo-o-lit: 1;
+  --wire-pulse-w: 3.5px;
+  --port-ring: 1.5px;
+  --path-w: 2px;
+}
+
+/* ==== 2. The wizard's header stepper: how the last step came out (PB.markStation) ==== */
+.wstep-chip.is-done .wstep-mark { background: var(--bn-on); }
+.wstep-chip.is-done .wstep-mark::before {
+  left: 5.75px; top: 3px; width: 4.5px; height: 8px; border-radius: 0; background: none; box-shadow: none;
+  border: solid var(--bn-on-ink); border-width: 0 1.5px 1.5px 0; transform: rotate(42deg);
+}
+.wstep-chip.is-failed .wstep-mark { background: var(--bn-err-soft); }
+.wstep-chip.is-failed .wstep-mark::before { background: var(--bn-err); border-radius: 1.5px; box-shadow: none; }
+
+/* ==== 3. Primitives ======================================================== */
+
+/* ---- Port: where a wire plugs in ------------------------------------------
+   A real <button> when it can be patched, a <span> when it only shows.
+   The wire engine sets data-wire (dim|live|amber|hot), the strongest state of
+   the wires on it. .is-lit comes from the engine too; .is-armed, .is-target,
+   .is-off are for patching. The target is 24 px, the ring 12. */
+.pb-port {
+  --pc: var(--pb-ink-3);
+  position: relative; z-index: 4; flex: none; box-sizing: border-box;
+  display: inline-block; width: var(--port); height: var(--port);
+  margin: 0; padding: 0; appearance: none;
+  border: var(--port-ring) solid var(--pc); border-radius: 50%;
+  background: var(--port-fill);
+  cursor: pointer;
+  transition: border-color var(--pb-t-hover), background-color var(--pb-t-hover), box-shadow var(--pb-t-hover), transform var(--pb-t-hover), opacity var(--pb-t-hover);
+}
+span.pb-port { cursor: default; }
+.pb-port::before { content: ""; position: absolute; inset: -7px; border-radius: 50%; }
+.pb-port::after {
+  content: ""; position: absolute; inset: 0; margin: auto; width: 4px; height: 4px;
+  border-radius: 50%; background: transparent; transition: background-color var(--pb-t-hover);
+}
+.pb-port:hover { --pc: var(--pb-mint); box-shadow: 0 0 0 3px var(--pb-mint-soft); }
+.pb-port:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: 50%; }
+.pb-port[data-wire] { --pc: color-mix(in srgb, var(--wire-mint) 62%, var(--pb-panel)); }
+.pb-port[data-wire]::after { background: var(--pc); }
+.pb-port[data-wire="live"] { --pc: var(--wire-mint); }
+.pb-port[data-wire="amber"] { --pc: var(--wire-amber); }
+.pb-port[data-wire="hot"] { --pc: var(--wire-hot); }
+.pb-port.is-lit { --pc: var(--wire-mint); box-shadow: 0 0 0 3px var(--pb-mint-soft), 0 0 9px var(--pb-mint-glow); }
+.pb-port.is-lit[data-wire="amber"] { --pc: var(--wire-amber); box-shadow: 0 0 0 3px var(--pb-amber-soft); }
+.pb-port.is-lit[data-wire="hot"] { --pc: var(--wire-hot); box-shadow: 0 0 0 3px var(--pb-red-soft); }
+.pb-port.is-armed { --pc: var(--wire-mint); box-shadow: 0 0 0 5px var(--pb-mint-soft), 0 0 12px var(--pb-mint-glow); transform: scale(1.15); }
+.pb-port.is-armed::after { background: var(--wire-mint); }
+.pb-port.is-target { --pc: var(--wire-mint); transform: scale(1.25); box-shadow: 0 0 0 3px var(--pb-mint-soft); }
+.pb-port.is-off { opacity: 0.22; pointer-events: none; }
+/* Paper: a wired port is a via, filled copper with a drilled hole. */
+body.theme-light .pb-port[data-wire] { --pc: color-mix(in srgb, var(--wire-mint) 70%, var(--pb-panel)); background: var(--pc); }
+body.theme-light .pb-port[data-wire]::after { background: var(--pb-panel); }
+body.theme-light .pb-port[data-wire="live"], body.theme-light .pb-port.is-lit { --pc: var(--wire-mint); background: var(--pc); }
+body.theme-light .pb-port[data-wire="amber"] { --pc: var(--wire-amber); background: var(--pc); }
+body.theme-light .pb-port[data-wire="hot"] { --pc: var(--wire-hot); background: var(--pc); }
+body.theme-light .pb-port.is-lit[data-wire="amber"] { --pc: var(--wire-amber); }
+body.theme-light .pb-port.is-lit[data-wire="hot"] { --pc: var(--wire-hot); }
+
+/* ---- Wires (drawn by PB.board) -------------------------------------------- */
+.pb-wires {
+  position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden;
+  pointer-events: none; z-index: 3;
+}
+.pb-wire { --wc: var(--wire-mint); --wo: var(--wire-o-dim); }
+.pb-wire[data-state="live"]  { --wo: 1; }
+.pb-wire[data-state="amber"] { --wc: var(--wire-amber); --wo: var(--wire-o-amber); }
+.pb-wire[data-state="hot"]   { --wc: var(--wire-hot);   --wo: 1; }
+.pb-wire path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.pb-wire-core {
+  stroke: var(--wc); stroke-width: var(--wire-w); opacity: var(--wo);
+  transition: opacity var(--pb-t-hover), stroke-width var(--pb-t-hover), stroke var(--pb-t-move);
+}
+.pb-wire-halo {
+  stroke: var(--wire-halo-c, var(--wc)); stroke-width: var(--wire-halo-w); opacity: var(--wire-halo-o);
+  transition: opacity var(--pb-t-hover);
+}
+.pb-wire[data-state="live"] .pb-wire-halo { opacity: var(--wire-halo-o-lit); }
+.pb-wire-hit { stroke: transparent; stroke-width: 12px; pointer-events: stroke; cursor: pointer; }
+.pb-wire.is-clipped:not([data-state="dim"]) { --wo: var(--wire-o-clip); }
+.pb-wire[data-state="dim"]:not(.is-lit) .pb-wire-core {
+  /* Opaque, so a bundle stays dim: see-through wires add up to what looks like a lit one
+     where they meet at a port, or share a path to their marker. */
+  stroke: color-mix(in srgb, var(--wc) calc(var(--wire-o-dim) * 100%), var(--pb-ground)); opacity: 1;
+}
+.is-wire-focus .pb-wire[data-state="dim"]:not(.is-lit) .pb-wire-core { opacity: var(--wire-o-fade); }
+.pb-wire.is-fixed .pb-wire-hit { cursor: default; }
+/* One lit, the rest step back. */
+.is-wire-focus .pb-wire:not(.is-lit) { --wo: var(--wire-o-fade); }
+.is-wire-focus .pb-wire:not(.is-lit) .pb-wire-halo { opacity: var(--wire-halo-o); }
+.pb-wire.is-lit { --wo: 1; }
+.pb-wire.is-lit .pb-wire-core { stroke-width: var(--wire-w-lit); }
+.pb-wire.is-lit .pb-wire-halo { opacity: var(--wire-halo-o-lit); }
+.pb-wire.is-ghost .pb-wire-core { stroke-dasharray: 1.2 1.2; stroke-width: var(--wire-w-lit); }
+/* Draws itself in from the source. */
+.pb-wire.is-drawing .pb-wire-core {
+  stroke-dasharray: 100 100; stroke-dashoffset: 100;
+  animation: pbWireDraw var(--pb-t-draw) var(--ease-out) var(--wire-delay, 0ms) forwards;
+}
+@keyframes pbWireDraw { to { stroke-dashoffset: 0; } }
+/* The pulse: a spark from file to tab, in a calm loop. pathLength is 100 on every
+   wire, so all sparks leave and arrive together whatever the wire's length. */
+.pb-wire-pulse, .pb-wire-spark {
+  stroke: var(--wire-spark); stroke-width: var(--wire-pulse-w);
+  stroke-dasharray: var(--wire-pulse-dash); stroke-dashoffset: 100;
+}
+.pb-wire-pulse { animation: pbWirePulse var(--pb-t-pulse) cubic-bezier(0.45, 0.05, 0.55, 0.95) var(--wire-delay, 0ms) infinite; }
+@keyframes pbWirePulse {
+  0%   { stroke-dashoffset: 100; opacity: 0; }
+  8%   { opacity: 1; }
+  88%  { opacity: 1; }
+  100% { stroke-dashoffset: 0; opacity: 0; }
+}
+/* An end off-screen: a small arrow on the column's edge. */
+.pb-wire-mark { pointer-events: auto; cursor: pointer; --wc: var(--wire-mint); }
+.pb-wire-mark[data-state="amber"] { --wc: var(--wire-amber); }
+.pb-wire-mark[data-state="hot"] { --wc: var(--wire-hot); }
+.pb-wire-mark-plate { fill: var(--pb-ground); stroke: var(--pb-line-2); stroke-width: 1px; transition: stroke var(--pb-t-hover); }
+.pb-wire-mark:hover .pb-wire-mark-plate { stroke: var(--wc); }
+.pb-wire-mark-tri { fill: var(--wc); }
+.pb-wire-mark-n { font: 500 10px var(--font-mono); fill: var(--pb-ink-2); }
+
+@media (prefers-reduced-motion: reduce) {
+  .pb-wire-pulse, .pb-wire-spark { display: none; }
+  .pb-wire.is-drawing .pb-wire-core { animation: none; stroke-dasharray: none; stroke-dashoffset: 0; }
+}
+
+/* ---- Board: two columns and the gutter between them ----------------------- */
+.pb-board {
+  position: relative; flex: 1 1 auto; min-height: 0; height: 100%;
+  display: grid; grid-template-columns: minmax(0, 1fr) clamp(88px, 30%, 560px) minmax(0, 1.05fr);
+  width: 100%; max-width: 1760px; margin-inline: auto;
+}
+.pb-col { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--pb-panel); }
+.pb-col--src { border-right: 1px solid var(--pb-line); }
+.pb-col--dst { border-left: 1px solid var(--pb-line); grid-column: 3; }
+.pb-col-head {
+  flex: none; display: flex; align-items: center; gap: var(--sp-2);
+  height: 34px; padding: 0 var(--sp-3);
+  font: var(--pb-f-small); letter-spacing: var(--tracking-cap); text-transform: uppercase;
+  color: var(--pb-ink-2); border-bottom: 1px solid var(--pb-line);
+}
+.pb-col-head small { font: var(--pb-f-small); letter-spacing: 0; text-transform: none; color: var(--pb-ink-3); }
+.pb-gutter { position: relative; min-width: 0; }
+/* The gutter's own head, level with the columns': how a wire is changed, as a picture. */
+.pb-gutter-head {
+  display: flex; align-items: center; justify-content: center; gap: 6px; height: 34px;
+  font: var(--pb-f-small); color: var(--pb-ink-3);
+}
+.pb-gutter-head > * { background: var(--pb-ground); box-shadow: 0 0 0 3px var(--pb-ground); }
+.pb-gutter-head .pv-help { margin: 0; }
+.pb-patch-hint { display: inline-flex; align-items: center; }
+.pb-patch-hint i { flex: none; box-sizing: border-box; width: 9px; height: 9px; border: 1.25px solid var(--pb-ink-3); border-radius: 50%; }
+.pb-patch-hint i:last-child { border-color: var(--pb-mint); }
+.pb-patch-hint b {
+  position: relative; flex: none; width: 26px; height: 0; margin: 0 2px;
+  border-top: 1.25px dashed var(--pb-ink-3);
+}
+/* A file on the board for the first time: one spark, twice, to show which way it goes. */
+.pb-patch-hint b::after {
+  content: ""; position: absolute; left: 0; top: -2.6px; width: 4px; height: 4px; border-radius: 50%;
+  background: var(--pb-mint); opacity: 0;
+  animation: pbHintSpark 1500ms ease-in-out 1400ms 2;
+}
+@keyframes pbHintSpark { 0% { left: 0; opacity: 0; } 15% { opacity: 1; } 80% { opacity: 1; } 100% { left: 22px; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .pb-patch-hint b::after { animation: none; } }
+/* No room for the picture in a narrow gutter: its "?" stays. */
+@media (max-width: 1099px) { .pb-patch-hint, .pb-patch-word { display: none; } }
+/* A port on a board is a thing to pull on. */
+.pb-board button.pb-port { cursor: grab; }
+.pb-board button.pb-port:active { cursor: grabbing; }
+.is-patching button.pb-port, .pb-board.is-patching button.pb-port { cursor: pointer; }
+.pb-col-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding-bottom: var(--sp-2); }
+
+.pb-group + .pb-group { border-top: 1px solid var(--pb-line); }
+.pb-group-head {
+  position: sticky; top: 0; z-index: 5;
+  display: flex; align-items: center; gap: var(--sp-2);
+  height: 26px; padding: 0 var(--sp-3);
+  background: var(--pb-panel);
+  font: var(--pb-f-small); color: var(--pb-ink-3);
+}
+.pb-group-head b { font-weight: 500; color: var(--pb-ink-2); }
+.pb-group-n { margin-left: auto; font-variant-numeric: tabular-nums; }
+.pb-group-n[hidden] { display: none; }
+/* The dim entries of a group, folded. */
+.pb-more {
+  display: flex; align-items: center; width: 100%; height: 24px; padding: 0 var(--sp-3) 0 34px;
+  appearance: none; background: none; border: 0; cursor: pointer; text-align: left;
+  font: var(--pb-f-small); color: var(--pb-ink-3);
+  transition: color var(--pb-t-hover), background-color var(--pb-t-hover);
+}
+.pb-more:hover { color: var(--pb-ink); background: var(--pb-raised); }
+
+/* ---- Source row: one entry of the user's file ----------------------------- */
+.pb-src {
+  position: relative;
+  display: grid; grid-template-columns: 16px minmax(0, 1fr) auto auto var(--port);
+  align-items: center; column-gap: var(--sp-2);
+  height: var(--pb-row-src); padding: 0 var(--sp-2) 0 var(--sp-3);
+  color: var(--pb-ink-3);
+  transition: background-color var(--pb-t-hover), color var(--pb-t-hover), opacity var(--pb-t-hover);
+}
+.pb-src-glyph { font-size: 15px !important; line-height: 1; color: inherit; font-variation-settings: 'wght' 300; }
+.pb-src-name {
+  min-width: 0; padding: 0; margin: 0; appearance: none; background: none; border: 0; text-align: left;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: var(--pb-f-data); color: inherit;
+}
+button.pb-src-name { cursor: pointer; }
+button.pb-src-name:hover { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--pb-ink-3); }
+.pb-src-pic { display: flex; align-items: center; justify-content: flex-end; min-width: 0; }
+.pb-src-num {
+  min-width: 42px; text-align: right;
+  font: var(--pb-f-small); font-variant-numeric: tabular-nums; color: var(--pb-ink-3);
+}
+.pb-src:hover { background: var(--pb-raised); }
+.pb-src.is-used { color: var(--pb-ink-2); }
+.pb-src.is-used .pb-src-name { color: var(--pb-ink); }
+.pb-src:not(.is-used) .pb-port { opacity: 0.6; }
+.pb-src:not(.is-used):hover .pb-port { opacity: 1; }
+.pb-src.is-lit { background: var(--pb-mint-soft); color: var(--pb-ink); }
+.pb-port { touch-action: none; }
+
+/* ---- Destination row: one thing the viewer can show ----------------------- */
+.pb-dst {
+  position: relative;
+  display: grid; grid-template-columns: var(--port) minmax(0, 1fr) auto;
+  align-items: center; column-gap: var(--sp-2);
+  height: var(--pb-row-dst); padding: 0 var(--sp-3) 0 var(--sp-2);
+  color: var(--pb-ink);
+  transition: background-color var(--pb-t-hover), opacity var(--pb-t-hover);
+}
+/* The row's body is one real button: Enter opens the field's settings. */
+.pb-dst-main {
+  display: grid; grid-template-columns: 18px auto minmax(0, 1fr);
+  align-items: center; column-gap: var(--sp-2); min-width: 0; height: 100%; margin: 0; padding: 0;
+  appearance: none; background: none; border: 0; border-radius: var(--pb-r2);
+  color: inherit; text-align: left; cursor: pointer;
+}
+.pb-dst-main:focus-visible { outline: 2px solid var(--pb-mint); outline-offset: -2px; box-shadow: none; }
+.pb-dst-icon { font-size: 17px !important; line-height: 1; color: var(--pb-ink-2); font-variation-settings: 'wght' 300; }
+.pb-dst-name { font: var(--pb-f-name); white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+.pb-dst-value {
+  min-width: 0; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: var(--pb-f-small); color: var(--pb-ink-3);
+}
+.pb-dst-end { display: inline-flex; align-items: center; gap: 6px; }
+.pb-dst:hover { background: var(--pb-raised); }
+.pb-dst.is-lit { background: var(--pb-mint-soft); }
+.pb-dst.is-lit .pb-dst-icon { color: var(--pb-mint); }
+.pb-dst.is-open { background: var(--pb-raised); }
+.pb-dst.is-open .pb-dst-icon { color: var(--pb-mint); }
+.pb-dst.is-empty { height: var(--pb-row-dst-empty); color: var(--pb-ink-3); }
+.pb-dst.is-empty .pb-dst-icon { color: var(--pb-ink-3); font-size: 15px !important; }
+.pb-dst.is-empty .pb-dst-name { font: var(--pb-f-label); }
+.pb-dst.is-empty .pb-port { opacity: 0.6; }
+/* While patching: what can connect lights up, the rest goes dark, what is already
+   connected offers to come out. One set of states for every board in the wizard. */
+.pb-src.is-target, .pb-dst.is-target { background: var(--pb-mint-soft); color: var(--pb-ink); cursor: pointer; }
+.pb-src.is-target .pb-src-name, .pb-dst.is-target .pb-dst-name { color: var(--pb-ink); }
+.pb-dst.is-target .pb-dst-icon { color: var(--pb-mint); }
+.pb-src.is-off, .pb-dst.is-off { opacity: 0.22; }
+.pb-src.is-off .pb-src-name, .pb-dst.is-off .pb-dst-main { pointer-events: none; }
+.pb-src.is-unplug, .pb-dst.is-unplug { background: var(--pb-raised); cursor: pointer; }
+.pb-port.is-unplug { --pc: var(--pb-ink-2); }
+.pb-port.is-unplug::after {
+  width: 8px; height: 8px; border-radius: 0; background: var(--pb-ink-2);
+  clip-path: polygon(14% 0, 50% 36%, 86% 0, 100% 14%, 64% 50%, 100% 86%, 86% 100%, 50% 64%, 14% 100%, 0 86%, 36% 50%, 0 14%);
+}
+body.theme-light .pb-port.is-unplug { background: var(--pb-panel); }
+body.theme-light .pb-port.is-unplug::after { background: var(--pb-ink-2); }
+.pb-src.is-hover-target, .pb-dst.is-hover-target { background: color-mix(in srgb, var(--pb-mint) 18%, transparent); }
+.pb-src.is-unplug.is-hover-target, .pb-dst.is-unplug.is-hover-target { background: color-mix(in srgb, var(--pb-ink) 12%, transparent); }
+/* On a board the "?" of a tab shows on its row, when asked. */
+.pb-board .pb-dst-end > .pv-help { margin: 0; opacity: 0; transition: opacity var(--pb-t-hover), color var(--pb-t-hover), border-color var(--pb-t-hover); }
+.pb-board .pb-dst:hover .pb-dst-end > .pv-help,
+.pb-board .pb-dst.is-open .pb-dst-end > .pv-help,
+.pb-board .pb-dst-end > .pv-help:focus-visible,
+.pb-board .pb-dst-end > .pv-help[aria-expanded="true"] { opacity: 1; }
+/* The small "+" of a field not yet in use. */
+.pb-dst-add {
+  display: inline-grid; place-items: center; width: 18px; height: 18px; padding: 0; appearance: none;
+  border: 1px solid transparent; border-radius: var(--pb-r1); background: none; cursor: pointer;
+  font: 500 13px/1 var(--font-mono); color: var(--pb-ink-3);
+  transition: color var(--pb-t-hover), border-color var(--pb-t-hover);
+}
+.pb-dst-add:hover { color: var(--pb-mint); border-color: var(--pb-mint-line); }
+
+/* ---- Status glyph: colour plus shape, never colour alone ------------------ */
+.pb-glyph {
+  flex: none; display: inline-block; font-size: 15px !important; line-height: 1; vertical-align: middle;
+  font-variation-settings: 'FILL' 1, 'wght' 400;
+}
+.pb-glyph--ok   { color: var(--pb-mint); }
+.pb-glyph--look { color: var(--pb-amber); }
+.pb-glyph--req  { color: var(--pb-red); }
+.pb-glyph--off  { color: var(--pb-ink-3); font-variation-settings: 'FILL' 0, 'wght' 300; }
+.pb-glyph--lock { color: var(--pb-ink-3); font-variation-settings: 'FILL' 0, 'wght' 300; font-size: 13px !important; }
+
+/* ==== 4. Small pictures (PB.dots, PB.hist, PB.swatches) ==================== */
+.pb-mini { display: block; flex: none; color: var(--pb-ink-3); transition: color var(--pb-t-hover), transform var(--pb-t-move) var(--ease-out), opacity var(--pb-t-hover); }
+.pb-src:not(.is-used) .pb-mini { opacity: 0.55; }
+.pb-src.is-used .pb-mini { color: var(--pb-ink-2); }
+.pb-src.is-lit .pb-mini { color: var(--pb-mint); opacity: 1; }
+.pb-src:hover .pb-mini { opacity: 1; transform: scale(1.3); transform-origin: right center; }
+.pb-mini--strip { display: flex; gap: 1px; border-radius: var(--pb-r1); overflow: hidden; }
+.pb-mini--strip i { display: block; flex: 1 1 0; min-width: 1px; height: 100%; }
+.pb-mini--strip i.is-rest { background: var(--pb-line-2); }
+

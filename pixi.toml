@@ -1,0 +1,42 @@
+# PointillViz's own environment: `pixi install`, then `pixi run serve`.
+#
+# Community tools that bring a pixi.toml of their own are installed either in
+# their own environment (inside plugins/<id>/) or, when the person installing
+# chooses it, into this one: each such tool's requirements become a feature
+# `tool-<id>` here, added and removed by the server through pixi (PLUGINS.md).
+#
+# Lower bounds are the versions the app was developed and tested with. Upper
+# bounds are where a major version changes the API the app uses (pandas,
+# zarr), or where the headless OpenCV wheel stops fitting (below).
+[workspace]
+name = "pointillviz"
+channels = ["conda-forge"]
+platforms = ["linux-64", "osx-arm64", "osx-64", "win-64"]
+
+[dependencies]
+python = "3.11.*"
+numpy = ">=2.2,<2.3"
+scipy = ">=1.16"
+pandas = ">=2.3,<3"
+anndata = ">=0.11"
+h5py = ">=3.13"
+pyarrow = ">=20"
+scikit-learn = ">=1.8"
+threadpoolctl = ">=3.6"
+tifffile = ">=2025.6"
+imagecodecs = ">=2026.3"
+zarr = ">=2.18,<3"
+shapely = ">=2.1"
+# matplotlib-base: the figures are written to files, so no GUI toolkit.
+matplotlib-base = ">=3.10"
+
+# The headless wheel: the server reads and writes images and opens no windows,
+# and conda-forge's opencv brings Qt and ffmpeg (half the environment) for
+# that. 4.12 is the last release with a wheel for Intel Macs on macOS 13, and
+# it needs numpy below 2.3, hence numpy's bound above.
+[pypi-dependencies]
+opencv-python-headless = ">=4.12,<4.13"
+
+[tasks]
+# The viewer on http://localhost:8090; `pixi run serve 8095` for another port.
+serve = { cmd = "python -m backend.serve {{ port }}", args = [{ arg = "port", default = "8090" }] }

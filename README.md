@@ -79,7 +79,7 @@ Windows, `wget` instead of `curl`, the AI assistant and running without pixi: se
 
 When using PointillViz, please cite:
 
-> **PointillViz: bridging spatial omics exploration, community tools, and AI agents.**<br>
+> **PointillViz: an extensible workbench for dynamic exploration and AI-enhanced analysis of spatial omics data**<br>
 > Gargoori Motlagh A. *et al.*, bioRxiv. Preprint coming soon.
 
 <sub>Ligand–receptor pairs come from [LIANA+](https://github.com/scverse/liana) and OmniPath, the bivariate statistic follows [SpatialDM](https://doi.org/10.1038/s41467-023-39608-w), and the viewer draws with [deck.gl](https://deck.gl).</sub>

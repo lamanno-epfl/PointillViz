@@ -43,7 +43,7 @@ const ATLAS_IMPORT = {
     const block = document.getElementById("atlas-import-block");
     // Populate the directory browser the first time the section is opened.
     block?.addEventListener("toggle", () => {
-      if (block.open && !this._browsed) { this._browsed = true; this.browse("/mnt"); }
+      if (block.open && !this._browsed) { this._browsed = true; this.browse("~"); }
     });
     document.getElementById("atlas-browse")?.addEventListener("keydown", (e) => this._listKeys(e));
     if (typeof ResizeObserver === "function") {
@@ -92,7 +92,6 @@ const ATLAS_IMPORT = {
     this._status("");
     this._here = data.path;
     this._hereN = data.n_h5ad;
-    this._roots = data.roots || [];
     this._picked = null;
     const input = document.getElementById("atlas-dir");
     input.value = data.path;
@@ -167,16 +166,11 @@ const ATLAS_IMPORT = {
     else if (e.key === "ArrowRight" && at >= 0) { e.preventDefault(); rows[at].click(); }
     else if ((e.key === "ArrowLeft" || e.key === "Backspace") && this._here) {
       e.preventDefault();
-      const up = this._here.replace(/\/[^/]*$/, "") || "/";
-      if (this._allowed(up)) this.browse(up);
+      this.browse(this._here.replace(/\/[^/]*$/, "") || "/");
     }
   },
 
-  _allowed(p) {
-    return !this._roots || !this._roots.length || this._roots.some(r => p === r || p.startsWith(r + "/"));
-  },
-
-  // The path as a breadcrumb. It starts at the allowed root, since nothing above it opens.
+  // The path as a breadcrumb, from the top of the disk.
   _paintCrumbs(path) {
     const host = document.getElementById("bn1-crumbs");
     if (!host) return;
@@ -185,7 +179,6 @@ const ATLAS_IMPORT = {
     let acc = "";
     parts.forEach((p, i) => {
       acc += "/" + p;
-      if (!this._allowed(acc)) return;
       const label = crumbs.length ? p : acc;
       crumbs.push({ label, path: acc, last: i === parts.length - 1 });
     });

@@ -129,16 +129,6 @@ _ADATA_STATS_LOCK = threading.Lock()
 # Entries are {status, pct, msg, log[], result, error} keyed by job id.
 _ATLAS_JOBS: dict[str, dict] = {}
 _ATLAS_JOBS_LOCK = threading.Lock()
-# Directories the server is willing to ingest from. Atlas import takes a
-# server-side path rather than a browser upload (an atlas is a directory of
-# many, often large, files), so the path must be constrained: a request may
-# only name a directory inside one of these roots.
-_ATLAS_SOURCE_ROOTS = [
-    os.path.abspath(p) for p in
-    (os.environ.get("POINTILLVIZ_ATLAS_ROOTS") or "/mnt:/data:/home").split(":")
-    if p
-]
-
 # QC backfill jobs. A dataset can arrive without a qc.json, and "no file" is
 # not the same statement as "this data has no quality metrics" — so the viewer
 # asks for one to be computed the first time such a dataset is opened. The
@@ -2367,25 +2357,15 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
 
     @staticmethod
     def _resolve_atlas_dir(raw: str) -> str:
-        """Absolute, existing directory inside an allowed root, or raise.
-
-        Atlas import names a server-side directory instead of uploading, so
-        this is the only thing standing between the endpoint and the whole
-        filesystem. Symlinks are resolved BEFORE the prefix test so a link
-        inside an allowed root cannot point out of it.
-        """
+        """The absolute, existing directory `raw` names (`~` expanded,
+        symlinks resolved), or raise. Any folder this computer's user can
+        read: the server answers only its owner."""
         if not raw or not isinstance(raw, str):
             raise ValueError("source_dir is required")
         real = os.path.realpath(os.path.expanduser(raw))
         if not os.path.isdir(real):
             raise FileNotFoundError(f"Not a directory: {raw}")
-        for root in _ATLAS_SOURCE_ROOTS:
-            if real == root or real.startswith(root + os.sep):
-                return real
-        raise PermissionError(
-            f"{raw} is outside the allowed import roots "
-            f"({', '.join(_ATLAS_SOURCE_ROOTS)}). Set POINTILLVIZ_ATLAS_ROOTS "
-            f"to widen them.")
+        return real
 
     @staticmethod
     def _atlas_sources_in(d: str) -> int:
@@ -2412,7 +2392,7 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
         from backend import spatialstore
 
         q = parse_qs(urlparse(self.path).query)
-        raw = (q.get("path") or ["/mnt"])[0]
+        raw = (q.get("path") or ["~"])[0]
         try:
             d = self._resolve_atlas_dir(raw)
         except Exception as exc:
@@ -2435,8 +2415,7 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
         except OSError as exc:
             return self._json({"error": str(exc)}, 400)
         return self._json({"path": d, "parent": os.path.dirname(d),
-                           "n_h5ad": len(files), "dirs": entries, "files": files,
-                           "roots": _ATLAS_SOURCE_ROOTS})
+                           "n_h5ad": len(files), "dirs": entries, "files": files})
 
     def _resolve_atlas_source(self, raw: str) -> str:
         """One .h5ad file or SpatialData store inside an allowed root, or raise

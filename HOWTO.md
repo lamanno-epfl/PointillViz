@@ -78,7 +78,7 @@ SpatialData store, which is a folder on disk: see [A SpatialData store](#a-spati
 The dialog opens on the computer that runs PointillViz, so Browse is off when PointillViz
 runs on another computer; the tray then opens on **Path**. The switch above the tray has
 two more ways: **Path** takes files already on disk by their paths, one per line, and also
-a SpatialData `.zarr` store; **Folder** imports a whole directory as an atlas. Several
+a SpatialData `.zarr` store; **Multiple sections (Atlas view)** imports a whole directory, or one file that holds several sections, as an atlas. Several
 files open a grouping view, where a dataset can take several sections; **Continue** goes
 on to the mapping.
 
@@ -143,7 +143,7 @@ files or not), or the cells of ONE file that holds several sections, told apart
 by an `.obs` column. The files stay on the server; nothing is uploaded through
 the browser.
 
-1. **Add dataset → Folder**.
+1. **Add dataset → Multiple sections (Atlas view)**.
 2. Browse to the directory (or paste its absolute path) and press **Scan**.
    To import one file that holds several sections, choose its row in the list
    (a store is chosen the same way) before pressing **Scan**.
@@ -193,9 +193,6 @@ python -m backend.atlas scan /path/to/cohort.h5ad --split section --out report.j
 # author a schema (see the wizard's output)
 python -m backend.atlas build --schema schema.json --workers 13
 ```
-
-Import is restricted to directories under `POINTILLVIZ_ATLAS_ROOTS`
-(default `/mnt:/data:/home`); set that env var to widen it.
 
 ### Browsing an atlas
 

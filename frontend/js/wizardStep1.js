@@ -2,7 +2,7 @@
 // Shared pictures and shells are in wizardDesign.js (window.BENCH).
 //
 // The step has three views, on #wstep-upload[data-view]:
-//   tray   one tile with three ways in (Browse, Path, Folder), the same size in all
+//   tray   one tile with three ways in (Browse, Path, Multiple sections), the same size in all
 //   multi  several files: one tile per dataset, holding its sections
 //   atlas  a scanned folder: the report built by atlasImport.js
 //
@@ -30,9 +30,9 @@
       + "With several files you group them into datasets next: one tissue is one dataset, and a tissue can have several sections."],
     path: ["server paths",
       "Absolute paths on this machine, one per line: .h5ad files, or one SpatialData .zarr store on its own."],
-    folder: ["importing a folder as an atlas",
-      "For cohorts of many files.\n"
-      + "The folder is read on the server; every .h5ad in it becomes one section of a single atlas dataset you can browse and combine in the viewer.\n"
+    folder: ["importing several sections as an atlas",
+      "One atlas dataset that the viewer shows one section at a time, or several together.\n"
+      + "Open a folder: every .h5ad in it becomes one section. Or choose one file whose cells belong to several sections, told apart by an .obs column.\n"
       + "Click the path to type one."],
   };
 

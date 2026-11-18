@@ -353,9 +353,8 @@ outside the sections read), the order `agent_kit.dataset(name)` and
 | POST | `/api/atlas/build` | `{schema, workers?}` → `{job_id}` |
 | GET  | `/api/atlas/job?id=` | `{status, pct, msg, log, result, error}` |
 
-Import reads a **server-side path**, never a browser upload. Paths are
-constrained to `POINTILLVIZ_ATLAS_ROOTS` (default `/mnt:/data:/home`), resolved
-through `os.path.realpath` before the prefix test so a symlink cannot escape.
+Import reads a **server-side path**, never a browser upload: any folder the
+user can read, resolved through `os.path.realpath`.
 
 CLI equivalents:
 

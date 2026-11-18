@@ -183,6 +183,8 @@ the browser.
    exactly as in the wizard; the nesting is checked across *every* section, so
    one file that breaks it is named in the verdict, and a category under more
    than one parent is split by parent or has its cells dropped, as chosen there.
+   **Tiles | Wires**, above the report, shows the same choices as a board, as in the
+   single-file wizard and with the same remembered choice; in Wires the import runs on the board.
 4. **Open atlas →**, or find it on the home grid.
 
 CLI equivalent:

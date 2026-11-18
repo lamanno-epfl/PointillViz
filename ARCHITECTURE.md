@@ -332,7 +332,9 @@ outside the sections read), the order `agent_kit.dataset(name)` and
   review what harmonized, then run the import as a
   background job with progress. The picker lists a folder's `.h5ad` files and
   stores beside its subfolders; one chosen is scanned on its own and split into
-  sections (**Sections from**).
+  sections (**Sections from**). The report has the Map step's Tiles | Wires switch and
+  remembered choice: `atlasWires.js` draws the report's own controls as a board, with
+  wires from `buildSchema()` and patching through `PB.patchbay`, and shows the job on it.
 * **Sources** — `scan_directory` reads every `.h5ad` file and every SpatialData
   store of a folder as one section; a store's table is read through the `.h5ad`
   copy the regular import uses (`spatialstore.materialize`), in one table and

@@ -800,6 +800,7 @@
   // A value chip standing in for a native <select>, which stays the source of truth:
   // the chip reads from it, and writes to it with a real change event.
   // describe(value) -> {name, n, preview?, total?}
+  // chip.openPicker(anchor) opens the same picker beside another element (a Wires row).
   function bindSelectChip(chip, select, describe, label) {
     const paint = () => {
       const d = describe(select.value);
@@ -811,11 +812,14 @@
     };
     chip.addEventListener("click", () => {
       if (BENCH.pop.isOpen() && BENCH.pop.current() && chip.getAttribute("aria-expanded") === "true") { BENCH.pop.close("toggle"); return; }
+      pick(chip);
+    });
+    const pick = (anchor) => {
       const items = Array.from(select.options).map((op) => {
         const d = describe(op.value);
         return { value: op.value, name: d.name, n: d.n, preview: d.preview, total: d.total, none: !op.value };
       });
-      openPicker(chip, {
+      openPicker(anchor, {
         label, items, value: select.value,
         placeholder: "Search",
         onPick(v) {
@@ -825,7 +829,8 @@
           select.dispatchEvent(new Event("change", { bubbles: true }));
         },
       });
-    });
+    };
+    chip.openPicker = pick;
     select.addEventListener("change", paint);
     paint();
     return paint;

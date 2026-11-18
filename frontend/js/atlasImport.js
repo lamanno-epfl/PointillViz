@@ -11,7 +11,8 @@
 // Layout: the folder browser is the Folder face of the tray (index.html); the
 // report is its own view, a small bench of tiles with an action bar
 // (wizardStep1.css, .bn1-at-*). Every id buildSchema() reads exists in this
-// layout.
+// layout. Its Wires view (atlasWires.js) shows the same form as a board, and
+// reads and writes these same controls.
 
 const ATLAS_IMPORT = {
   report: null,
@@ -267,7 +268,7 @@ const ATLAS_IMPORT = {
     this._renderReport();
     if (!again) BENCH_TRAY.setView("atlas");
     // Scan has gone: Tab goes on from the top of the report.
-    document.querySelector(".bn1-at-grid")?.focus({ preventScroll: true });
+    (this._wires()?.focusTarget() || document.querySelector(".bn1-at-grid"))?.focus({ preventScroll: true });
   },
 
   // A problem with the section column, table or coordinate system, beside them.
@@ -715,6 +716,13 @@ const ATLAS_IMPORT = {
       log.hidden = !log.hidden;
       logBtn.setAttribute("aria-expanded", String(!log.hidden));
     };
+    // The same form as a board, when the Wires view is chosen.
+    this._wires()?.mount();
+  },
+
+  // The Wires view (atlasWires.js), where the page has it.
+  _wires() {
+    return typeof ATLAS_WIRES !== "undefined" ? ATLAS_WIRES : null;
   },
 
   // ---- cell-type hierarchy (optional; backend/hierarchy.py) ---------------
@@ -893,6 +901,7 @@ const ATLAS_IMPORT = {
       <span class="bn-msg-text">Import failed</span>${PARAM_HELP.html("this problem", text)}`;
     document.getElementById("atlas-build-go").disabled = false;
     document.getElementById("atlas-back").disabled = false;
+    this._wires()?.onImport("failed", { message: text });
   },
 
   async build() {
@@ -915,6 +924,7 @@ const ATLAS_IMPORT = {
       label.title = msg;
     };
     setProg(0, "Starting");
+    this._wires()?.onImport("start", { schema });
 
     let res;
     try {
@@ -935,6 +945,7 @@ const ATLAS_IMPORT = {
       log.textContent = (job.log || []).slice(-14).join("\n");
       log.scrollTop = log.scrollHeight;
       this._tickSections(job.log);
+      this._wires()?.onImport("progress", { job });
       if (job.status === "done") {
         clearInterval(this._poll);
         btn.disabled = false;
@@ -966,6 +977,7 @@ const ATLAS_IMPORT = {
           if (typeof openViewChooser === "function") openViewChooser(name);
         };
         openBtn.focus({ preventScroll: true });
+        this._wires()?.onImport("done", { job });
       } else if (job.status === "error") {
         clearInterval(this._poll);
         this._buildFail(job.error || "Import failed");

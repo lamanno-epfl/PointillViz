@@ -143,7 +143,8 @@ const ATLAS_IMPORT = {
     this._syncScan();
   },
 
-  // The number beside Scan: the folder's sections, or the one source chosen.
+  // The number beside Scan: the folder's files (a store counts as one), or the
+  // one chosen. A file can hold several sections; Scan reports them.
   _showCount() {
     const n = document.getElementById("bn1-folder-n");
     const unit = document.getElementById("bn1-folder-unit");
@@ -152,7 +153,7 @@ const ATLAS_IMPORT = {
       unit.textContent = this._picked.kind === "store" ? "Store" : "File";
     } else {
       n.textContent = String(this._hereN || 0);
-      unit.textContent = this._hereN === 1 ? "Section" : "Sections";
+      unit.textContent = this._hereN === 1 ? "File" : "Files";
     }
   },
 
@@ -359,8 +360,16 @@ const ATLAS_IMPORT = {
     const covs = Object.entries(r.section_covariates)
       .filter(([k, v]) => v.n_levels > 1 && k !== r.split?.obs);
     const nums = r.numeric_obs;
-    const emb = Object.entries(r.obsm).filter(([k, v]) => v.n_dims === 2 && k !== "spatial");
-    const spatialKeys = Object.keys(r.obsm).filter(k => r.obsm[k].n_dims >= 2);
+    const emb = Object.entries(r.obsm).filter(([k, v]) => v.n_dims === 2 && !/spatial/i.test(k));
+    // Space: positions in 2 or 3 dimensions, an entry named like spatial first
+    // (spatial, X_spatial, …); wider entries are channel matrices, below.
+    let spatialKeys = Object.keys(r.obsm).filter(k => r.obsm[k].n_dims === 2 || r.obsm[k].n_dims === 3);
+    if (!spatialKeys.length) spatialKeys = Object.keys(r.obsm).filter(k => r.obsm[k].n_dims >= 2);
+    const spatialGuess = spatialKeys.find(k => k === "spatial")
+      || spatialKeys.find(k => /spatial/i.test(k))
+      || spatialKeys.find(k => /coord|centroid|^xy/i.test(k))
+      || spatialKeys.find(k => !/umap|tsne|pca|scvi|phate|diffmap|draw_graph/i.test(k))
+      || spatialKeys[0];
     // Channel matrices: dense .obsm entries of 3 or more columns (a stain panel,
     // a latent space), the same width in every section; 2-D ones are embeddings.
     const mats = Object.entries(r.obsm).filter(([k, v]) => v.consistent !== false
@@ -493,7 +502,7 @@ const ATLAS_IMPORT = {
               ${icon("unfold_more", "bn-chip-caret")}
             </button>
             <select id="atlas-spatial" class="bn-sr" tabindex="-1" aria-hidden="true">${
-              spatialKeys.map(k => opt(k, `${k} (${r.obsm[k].n_dims}D)`, k === "spatial")).join("")}</select>
+              spatialKeys.map(k => opt(k, `${k} (${r.obsm[k].n_dims}D)`, k === spatialGuess)).join("")}</select>
             <input type="text" id="atlas-units" class="bn-input bn-input--mono" aria-label="Units" value="µm">
           </div>
         </section>

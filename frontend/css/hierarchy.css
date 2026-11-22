@@ -69,6 +69,38 @@
 /* A group with only some members shown reads as partial, not as hidden. */
 .pv-tree-row.is-partial > .swatch { opacity: 0.55; }
 
+/* ---- preview (HIERARCHY.renderPreview / renderGhost) ---------------------
+   The import wizard's tree, drawn in pixels with names: a gutter naming each
+   row, group names inside their bands, slanted leaf names. Its tokens are the
+   wizard's, with the app's as the fallback. */
+.hp { position: relative; width: 100%; }
+.hp-svg { position: absolute; left: 0; top: 0; display: block; overflow: visible; }
+.hp-svg [hidden] { display: none; }
+.hp-lvl {
+  position: absolute; left: 0; display: flex; align-items: center; gap: 8px; min-width: 0;
+  font-family: var(--font-mono); font-size: 11px; color: var(--bn-ink-2, var(--text-secondary));
+}
+.hp-lvl-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hp-lvl-n { flex: none; font-size: 10.5px; color: var(--bn-ink-3, var(--text-muted)); font-variant-numeric: tabular-nums; }
+.hp-tree { stroke: var(--bn-ink-3, var(--text-muted)); stroke-width: 1; fill: none; stroke-linecap: square; }
+.hp-tree.hp-root { stroke-width: 1.25; }
+.hp-band, .hp-leaf { stroke: none; }
+.hp-band-text {
+  font-family: var(--font-mono); font-size: 10.5px; dominant-baseline: central; pointer-events: none;
+}
+.hp-leaf-text {
+  font-family: var(--font-mono); font-size: 10px; text-anchor: end; dominant-baseline: central;
+  fill: var(--bn-ink-2, var(--text-secondary)); pointer-events: none;
+}
+.hp-hit { fill: transparent; cursor: crosshair; }
+.hp-hl { fill: none; stroke: var(--bn-ink, var(--text-primary)); stroke-width: 1.5; rx: 3px; pointer-events: none; }
+.hp-veil { fill: var(--bn-float, var(--bg-card)); opacity: 0.72; pointer-events: none; }
+.hp-ghost { display: block; width: 100%; height: 100%; }
+.hp-ghost path, .hp-ghost rect {
+  fill: none; stroke: var(--bn-line-control, var(--border)); stroke-width: 1; stroke-dasharray: 2 3;
+  vector-effect: non-scaling-stroke;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pv-tree-caret, .hd-leaf, .hd-band { transition: none; }
 }

@@ -786,37 +786,67 @@ const WIZ_BENCH = (function () {
 
   // ---- Hierarchies -------------------------------------------------------------------------------------------
 
+  // The tile is a small picture of the tree the viewer will draw: the dendrogram of
+  // the server's verdict (dotted before there is one, and while it is being checked),
+  // the levels coarse → fine with their sizes under it, and what is wrong, if anything.
+  // Everything comes from hierarchyView (wizard.js), which the sheet reads too.
   function renderHier(kind) {
     const name = kind === "ct" ? "cthier" : "nichehier";
-    const listId = kind === "ct" ? "map-ct-hier-list" : "map-niche-hier-list";
-    const reportId = kind === "ct" ? "map-ct-hier-report" : "map-niche-hier-report";
     const host = face(name), tile = tileOf(name);
-    const report = $id(reportId);
-    const ticks = checkboxValues(listId);
-    const leaf = kind === "ct" ? $id("map-celltype").value : "";
-    const card = (n) => { const c = B().obs(n); return c ? c.cardinality : 0; };
-    const chain = [...ticks].sort((a, b) => card(a) - card(b));
-    if (leaf) chain.push(leaf);
-    // A cell-type category under more than one parent is repaired as chosen
-    // in the sheet (wizard.js): the hierarchy is kept, with a note.
-    const shared = report.hidden ? null : report.querySelector(".hier-shared");
-    const bad = !report.hidden && !shared && !!report.querySelector(".err, .status.err");
-    const hint = !report.hidden && !bad && !shared;
-    const on = ticks.length > 0 && (report.hidden || !!shared);
-    tile.classList.toggle("is-on", on);
-    tile.classList.toggle("is-warn", bad || hint);
-    tile.classList.toggle("bn-tile--empty", !ticks.length);
-    const text = report.hidden ? "" : shared ? shared.dataset.summary || ""
-      : report.textContent.replace(/\s+/g, " ").trim();
-    const note = shared ? shared.dataset.chip || "" : bad ? "Does not nest" : "Add a level";
-    paint(host, `${chain.join("\u0001")}|${text}|${note}`, () => {
-      if (!ticks.length) { host.innerHTML = `<div class="bn2-emptychip"><span class="bn-chip is-empty">Choose levels</span></div>`; return; }
-      const nodes = chain.map((n, k) => `${k ? `<span class="material-symbols-outlined bn2-chain-sep" aria-hidden="true">chevron_right</span>` : ""}`
-        + `<span class="bn2-chain-node" title="${esc(n)}"><span class="bn2-chain-name">${esc(n)}</span><span class="bn-row-n">${esc(fmt(card(n)))}</span></span>`).join("");
-      host.innerHTML = `<div class="bn2-chain">${nodes}</div>`;
-      if (text) {
-        host.insertAdjacentHTML("beforeend", `<div class="bn-msg bn-msg--warn bn2-msg-inline">${icon("warning")}<span class="bn-msg-text">${esc(note)}</span>${PARAM_HELP.html(kind === "ct" ? "Cell Type Hierarchy" : "Niche levels", text)}</div>`);
+    if (!host || typeof hierarchyView !== "function") return;
+    const v = hierarchyView(kind), st = v.status;
+    tile.classList.toggle("is-on", st === "ok" || st === "shared");
+    tile.classList.toggle("is-warn", st === "bad" || st === "noleaf" || st === "partial" || st === "error");
+    tile.classList.toggle("bn-tile--empty", st === "empty");
+    // A cell-type category under more than one parent is repaired as chosen in the
+    // sheet: the hierarchy is kept, and the tile says how.
+    const note = st === "shared" ? hierarchySharedChip(v.res, v.policy)
+      : { bad: "Does not nest", noleaf: "Choose cell types", partial: "Add a level", error: "Not checked" }[st] || "";
+    const why = st === "shared" ? `${hierarchySharedHead(v.res)} ${hierarchySharedDetail(v.res, v.policy)}`
+      : st === "bad" ? ["Not a hierarchy, so it is left out of the import.", ...(v.res.errors || [])].join("\n")
+      : st === "noleaf" ? "The cell-type column is the finest level of the hierarchy: choose one in Cell types."
+      : st === "partial" ? "A hierarchy has at least two levels."
+      : st === "error" ? v.error || "The hierarchy could not be checked." : "";
+    const W = host.clientWidth || 160, H = host.clientHeight || 90;
+    const key = `${st}|${v.chain.map((c) => `${c.name}:${c.n}`).join("\u0001")}|${v.seq}|${v.policy}|${note}|${why}|${W}|${H}`;
+    paint(host, key, () => {
+      const dendro = typeof HIERARCHY !== "undefined" ? HIERARCHY : null;
+      if (st === "empty") {
+        host.innerHTML = `<div class="bn2-hier is-empty"><div class="bn2-hier-pic is-ghost"></div>`
+          + `<div class="bn2-emptychip"><span class="bn-chip is-empty">Choose levels</span></div></div>`;
+        const pic = host.querySelector(".bn2-hier-pic");
+        if (dendro && H - 36 >= 20) { pic.style.height = `${Math.min(56, H - 36)}px`; dendro.renderGhost(pic, 2); } else pic.remove();
+        return;
       }
+      const glyph = st !== "shared" ? "warning" : v.policy === "drop" ? "remove_circle" : "call_split";
+      const msg = note ? `<div class="bn-msg bn-msg--warn bn2-msg-inline">${icon(glyph)}<span class="bn-msg-text">${esc(note)}</span>`
+        + `${PARAM_HELP.html(kind === "ct" ? "Cell Type Hierarchy" : "Niche levels", why)}</div>` : "";
+      // One level: its name and size. As a step (k given), indented and with its dot.
+      const node = (c, k) => `<span class="bn2-chain-node${k == null ? "" : " bn2-hier-step"}${c.leaf ? " is-leaf" : ""}"`
+        + `${k == null ? "" : ` style="--d:${k}"`} title="${esc(c.name)}${c.n != null ? ` · ${esc(fmt(c.n))}` : ""}">`
+        + `${k == null ? "" : `<i class="bn2-hier-dot" aria-hidden="true"></i>`}`
+        + `<span class="bn2-chain-name">${esc(c.name)}</span><span class="bn-row-n">${esc(c.n != null ? fmt(c.n) : "")}</span></span>`;
+      // A wide tile: the tree (and what is wrong) on the left, its levels as a small
+      // staircase on the right.
+      if (W >= 420 && v.chain.length * 18 <= H && H - (note ? 38 : 0) >= 24) {
+        host.innerHTML = `<div class="bn2-hier is-wide"><div class="bn2-hier-main">`
+          + `<div class="bn2-hier-pic" style="height:${Math.min(72, H - (note ? 38 : 0))}px"></div>${msg}</div>`
+          + `<div class="bn2-hier-steps">${v.chain.map((c, k) => node(c, k)).join("")}</div></div>`;
+      } else {
+        const room = H - 22 - (note ? 38 : 0);
+        host.innerHTML = `<div class="bn2-hier">${room >= 20 ? `<div class="bn2-hier-pic" style="height:${Math.min(64, room)}px"></div>` : ""}`
+          + `<div class="bn2-chain">${v.chain.map((c, k) => `${k ? `<span class="material-symbols-outlined bn2-chain-sep" aria-hidden="true">chevron_right</span>` : ""}${node(c)}`).join("")}</div>`
+          + msg + `</div>`;
+      }
+      const pic = host.querySelector(".bn2-hier-pic");
+      const drawn = typeof hierarchyDrawn === "function" ? hierarchyDrawn(kind, v) : null;
+      if (pic && dendro) {
+        if (drawn) dendro.renderDendrogram(pic, drawn.tree, drawn.model);
+        else { pic.classList.add("is-ghost"); dendro.renderGhost(pic, Math.max(1, v.chain.length - 1)); }
+      }
+      // Names while they fit on one line; the sizes alone when they do not.
+      const ch = host.querySelector(".bn2-chain");
+      if (ch && ch.scrollWidth > ch.clientWidth + 1) ch.classList.add("is-compact");
     });
   }
 

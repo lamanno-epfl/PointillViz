@@ -1260,16 +1260,8 @@ function fillCheckboxList(containerId, items, opts = {}) {
     row.className = "cb-row" + (it.checked ? " checked" : "");
     row.dataset.value = it.value;
     row.dataset.idx = String(idx);
-    // Optional per-row color-column picker: the colors of THIS categorical
-    // annotation, not a new annotation of its own (see COLOR_COLUMNS below).
-    const colorSel = opts.colorOptions
-      ? `<span class="bn2-sel bn2-colorsel"><select class="input cb-color" title="Color column for ${escapeAttr(it.label)}"
-                 data-color-for="${escapeAttr(it.value)}">
-           ${opts.colorOptions(it.value).map(o =>
-             `<option value="${escapeAttr(o.value)}"${o.selected ? " selected" : ""}>${escapeHtml(o.label)}</option>`
-           ).join("")}
-         </select><span class="bn-chip" aria-hidden="true"></span></span>`
-      : "";
+    // Optional per-row color-column picker (cbColorSelectHTML).
+    const colorSel = opts.colorOptions ? cbColorSelectHTML(it, opts.colorOptions(it.value)) : "";
     row.innerHTML = `
       <input type="checkbox" value="${escapeAttr(it.value)}"${it.checked ? " checked" : ""}>
       <span class="cb-name">${escapeHtml(it.label)}</span>
@@ -1277,27 +1269,42 @@ function fillCheckboxList(containerId, items, opts = {}) {
       ${colorSel}`;
     const cb = row.querySelector("input");
     cb.addEventListener("change", () => row.classList.toggle("checked", cb.checked));
-    // The picker is a control, not part of the row's label-activates-checkbox
-    // behaviour — without this, opening it would toggle the row.
-    const sel = row.querySelector(".cb-color");
-    if (sel) {
-      sel.addEventListener("click", (e) => e.preventDefault());
-      sel.addEventListener("change", (e) => {
-        e.stopPropagation();
-        if (opts.onColorChange) opts.onColorChange(it.value, sel.value);
-      });
-    }
+    wireCbColorSelect(row, it, opts);
     host.querySelector(it.checked ? ".cb-group--selected .cb-group-rows" : ".cb-group--available .cb-group-rows").appendChild(row);
   });
   syncCheckboxGroups(host);
 }
 
+// A row's color-column picker: the colors of THIS categorical annotation, not
+// a new annotation of its own (see COLOR_COLUMNS below).
+function cbColorSelectHTML(it, options) {
+  return `<span class="bn2-sel bn2-colorsel"><select class="input cb-color" title="Color column for ${escapeAttr(it.label)}"
+                 data-color-for="${escapeAttr(it.value)}">
+           ${options.map(o =>
+             `<option value="${escapeAttr(o.value)}"${o.selected ? " selected" : ""}>${escapeHtml(o.label)}</option>`
+           ).join("")}
+         </select><span class="bn-chip" aria-hidden="true"></span></span>`;
+}
+
+// The picker is a control, not part of the row's label-activates-checkbox
+// behaviour — without this, opening it would toggle the row.
+function wireCbColorSelect(row, it, opts) {
+  const sel = row.querySelector(".cb-color");
+  if (!sel) return;
+  sel.addEventListener("click", (e) => e.preventDefault());
+  sel.addEventListener("change", (e) => {
+    e.stopPropagation();
+    if (opts.onColorChange) opts.onColorChange(it.value, sel.value);
+  });
+}
+
 // Put every row of a checkbox list into the group its tick says, in item
 // order; refresh the head's count and the "Nothing selected" line. Called
 // after every tick (delegated change listener above) and after code ticks a
-// box itself.
+// box itself. A hierarchy's list is laid out as its chain and chips instead.
 function syncCheckboxGroups(host) {
   if (!host) return;
+  if (host.classList && host.classList.contains("hier-editor")) { syncHierarchyEditor(host); return; }
   const sel = host.querySelector(".cb-group--selected .cb-group-rows");
   const avail = host.querySelector(".cb-group--available .cb-group-rows");
   const rows = Array.from(host.querySelectorAll(".cb-row")).sort((a, b) => (+a.dataset.idx || 0) - (+b.dataset.idx || 0));
@@ -1513,28 +1520,41 @@ async function refreshColorValidation() {
 // ---------------------------------------------------------------------------
 // Hierarchies (optional): cell types and niches
 // ---------------------------------------------------------------------------
-// Two checkbox lists of candidate .obs columns. Order does not matter: the
-// server sorts the ticked columns coarse -> fine by their number of categories
-// and checks that every category sits in exactly one category of the level
-// above (backend/hierarchy.py via /api/validate_hierarchy, obs only). Its
-// verdict shows under each list; convert() runs the same check again and drops
-// a failing hierarchy with a WARN, so a bad one never blocks the import.
-// A cell-type category under more than one parent is the exception: the
-// verdict offers to split it by parent (the default) or to drop its cells,
-// and the choice is sent as celltype_hierarchy_shared.
+// Each hierarchy is edited in its sheet as a chain of levels, coarse → fine:
+// the chosen columns and, for cell types, the cell-type column, always the
+// finest. Under the chain, every other candidate column is a chip that adds
+// it; under those, the tree the chain makes. Each candidate is a .cb-row with
+// its own checkbox, as in any list of the wizard: a tick moves the row from
+// the chips into the chain (syncHierarchyEditor), and everything else (the
+// schema, the Wires view, the field details) reads the checkboxes.
+//
+// The server orders the ticked columns coarse -> fine by their number of
+// categories and checks that every category sits in exactly one category of
+// the level above (backend/hierarchy.py via /api/validate_hierarchy, obs
+// only). Its verdict marks the chain, fills the report under the sheet when
+// something is wrong and carries the tree the preview draws; convert() runs
+// the same check again and drops a failing hierarchy with a WARN, so a bad
+// one never blocks the import. A cell-type category under more than one
+// parent is the exception: the verdict offers to split it by parent (the
+// default) or to drop its cells, and the choice is sent as
+// celltype_hierarchy_shared.
 const HIER_MAX_LEVELS = 5;
 const HIER_KINDS = {
   // Coarser levels above the cell-type column, which is always the finest.
-  ct: { list: "map-ct-hier-list", report: "map-ct-hier-report",
+  ct: { list: "map-ct-hier-list", report: "map-ct-hier-report", tree: "map-ct-hier-tree",
         maxTicks: HIER_MAX_LEVELS - 1, minTicks: 1, leaf: () => $("#map-celltype").value || null },
   // Niche columns; the finest ticked one is the leaf.
-  niche: { list: "map-niche-hier-list", report: "map-niche-hier-report",
+  niche: { list: "map-niche-hier-list", report: "map-niche-hier-report", tree: "map-niche-hier-tree",
            maxTicks: HIER_MAX_LEVELS, minTicks: 2, leaf: () => null },
 };
 let HIER_CATS = [];                          // introspected categoricals, per fillMapUI
 // The cell-type choice for categories under more than one parent, and whether
 // the last verdict offered it (only then is it sent).
 const HIER_SHARED = { policy: "split", offered: false };
+// The last verdict of each kind and the ticks it answers (hierarchyKey):
+// {key, res, seq} once it is in, {key, error} when it could not be had.
+const HIER_VERDICT = { ct: null, niche: null };
+let _hierSeq = 0;
 const _hierTokens = { ct: 0, niche: 0 };
 const _hierTimers = { ct: null, niche: null };
 
@@ -1542,6 +1562,7 @@ function fillHierarchyLists(cats) {
   HIER_CATS = cats || [];
   HIER_SHARED.policy = "split";
   HIER_SHARED.offered = false;
+  HIER_VERDICT.ct = HIER_VERDICT.niche = null;
   fillCtHierarchyList(false);
   fillNicheHierarchyList(false);
   // Both lists leave the cell-type column out (it is the cell-type leaf, and
@@ -1568,7 +1589,7 @@ function fillNicheHierarchyList(keepTicks) {
   const cands = HIER_CATS
     .filter(c => !isColor.has(c.name) && c.name !== ct)
     .sort((a, b) => (nicheLike(b.name) - nicheLike(a.name)) || (a.cardinality - b.cardinality));
-  fillCheckboxList(K.list, cands.map(c => ({
+  fillHierarchyEditor("niche", cands.map(c => ({
     value: c.name, label: c.name, meta: String(c.cardinality), checked: was.has(c.name) })));
   wireHierarchyList("niche");
   onHierarchyChange("niche");
@@ -1587,11 +1608,52 @@ function fillCtHierarchyList(keepTicks) {
   const cands = HIER_CATS
     .filter(c => c.name !== ct && !isColor.has(c.name) && (leafCard == null || c.cardinality <= leafCard))
     .sort((a, b) => a.cardinality - b.cardinality);
-  fillCheckboxList(K.list,
+  fillHierarchyEditor("ct",
     cands.map(c => ({ value: c.name, label: c.name, meta: String(c.cardinality), checked: was.has(c.name) })),
     { colorOptions: (name) => colorOptionsFor(name), onColorChange: refreshColorValidation });
   wireHierarchyList("ct");
   onHierarchyChange("ct");
+}
+
+// The editor's frame and one .cb-row per candidate (a label: its name, its
+// number of categories, a cell-type level's colour column, its checkbox).
+// syncHierarchyEditor puts each row in the chain or among the chips. No
+// candidate, no frame: the list's own data-empty line says so.
+function fillHierarchyEditor(kind, items, opts = {}) {
+  const host = document.getElementById(HIER_KINDS[kind].list);
+  if (!host) return;
+  host.classList.add("hier-editor");
+  host.dataset.kind = kind;
+  host._hierOn = null;
+  host._hierLeaf = null;
+  host._hierGhosts = null;
+  host.innerHTML = items.length ? `
+    <section class="hier-sec hier-sec--levels">
+      <div class="hier-sec-head"><span class="hier-sec-title">Levels</span><span class="hier-sec-aside">coarse → fine</span></div>
+      <div class="hier-ladder" role="group" aria-label="Levels, coarse to fine"></div>
+    </section>
+    <section class="hier-sec hier-sec--add">
+      <div class="hier-sec-head"><span class="hier-sec-title">Add a level</span><span class="hier-sec-aside" data-hier-full hidden>${HIER_MAX_LEVELS} levels at most</span></div>
+      <div class="hier-cands" role="group" aria-label="Columns to add as a level"></div>
+    </section>` : "";
+  items.forEach((it, idx) => {
+    const row = document.createElement("label");
+    row.className = "cb-row hier-row" + (it.checked ? " checked" : "");
+    row.dataset.value = it.value;
+    row.dataset.idx = String(idx);
+    // The label names its checkbox by id: the colour column's <select> comes
+    // first in the row, and a label's implicit control would be that.
+    const id = `${HIER_KINDS[kind].list}-cb-${idx}`;
+    row.htmlFor = id;
+    row.innerHTML = `<span class="hier-node" aria-hidden="true"></span>`
+      + `<span class="cb-name" title="${escapeAttr(it.label)}">${escapeHtml(it.label)}</span>`
+      + `<span class="cb-meta">${escapeHtml(it.meta)}</span>`
+      + (opts.colorOptions ? cbColorSelectHTML(it, opts.colorOptions(it.value)) : "")
+      + `<input type="checkbox" id="${id}" value="${escapeAttr(it.value)}"${it.checked ? " checked" : ""}>`;
+    wireCbColorSelect(row, it, opts);
+    host.appendChild(row);
+  });
+  syncHierarchyEditor(host);
 }
 
 function wireHierarchyList(kind) {
@@ -1610,24 +1672,32 @@ function wireHierarchyList(kind) {
     onHierarchyChange(kind);
     if (kind === "ct") refreshColorValidation();
   });
+  // A level in the chain is taken out by its own button only: a press
+  // anywhere else on it is not a click on its label.
+  host.addEventListener("click", (e) => {
+    const row = e.target.closest && e.target.closest(".cb-row.checked");
+    if (row && !e.target.closest('input[type="checkbox"], select, .bn2-colorsel')) e.preventDefault();
+  });
 }
 
-// At most `maxTicks` columns: past it the unticked rows are disabled rather
-// than silently ignored. Then re-check, debounced — each check reads .obs.
+// A tick changed (or the list was refilled): the chain follows at once, and
+// the server is asked again, debounced: each check reads .obs.
 function onHierarchyChange(kind) {
-  const K = HIER_KINDS[kind];
-  const host = document.getElementById(K.list);
+  const host = document.getElementById(HIER_KINDS[kind].list);
   if (!host) return;
-  const full = checkboxValues(K.list).length >= K.maxTicks;
-  host.querySelectorAll(".cb-row").forEach(row => {
-    const cb = row.querySelector('input[type="checkbox"]');
-    const off = full && !cb.checked;
-    cb.disabled = off;
-    row.classList.toggle("is-disabled", off);
-    row.title = off ? `At most ${HIER_MAX_LEVELS} levels in a hierarchy` : "";
-  });
+  hierarchyChanged(kind);
   clearTimeout(_hierTimers[kind]);
   _hierTimers[kind] = setTimeout(() => refreshHierarchyValidation(kind), 250);
+}
+
+// After any change to a hierarchy (a tick, a verdict, a choice): its chain
+// and its preview follow; with `bench`, its tile too (a verdict comes in
+// with no change event behind it to redraw the bench).
+function hierarchyChanged(kind, bench) {
+  const host = document.getElementById(HIER_KINDS[kind].list);
+  if (host) syncHierarchyEditor(host);
+  renderHierarchyPreview(kind);
+  if (bench && typeof WIZ_BENCH !== "undefined" && WIZ_BENCH.render) WIZ_BENCH.render();
 }
 
 async function refreshHierarchyValidation(kind) {
@@ -1637,14 +1707,18 @@ async function refreshHierarchyValidation(kind) {
   const token = ++_hierTokens[kind];
   const columns = checkboxValues(K.list);
   const leaf = K.leaf();
+  const key = hierarchyKey(kind);
   const show = (html) => { host.hidden = false; host.innerHTML = html; };
+  const done = () => hierarchyChanged(kind, true);
   if (kind === "ct" && (!columns.length || !leaf)) HIER_SHARED.offered = false;
-  if (!columns.length) { host.hidden = true; host.innerHTML = ""; return; }
+  if (!columns.length) { host.hidden = true; host.innerHTML = ""; return done(); }
   if (kind === "ct" && !leaf) {
-    return show(`<p class="status err">Pick a cell-type column first — it is the finest level.</p>`);
+    show(hierarchyNoteHTML("warn", "Choose a cell-type column first: it is the finest level."));
+    return done();
   }
   if (columns.length < K.minTicks) {
-    return show(`<p class="muted">Tick at least ${K.minTicks} columns.</p>`);
+    show(hierarchyNoteHTML("hint", `Add one more level: a hierarchy has at least ${K.minTicks}.`));
+    return done();
   }
   // Same source as the convert call: every section of a multi-file import
   // (the check unions their labels), otherwise the one file.
@@ -1652,39 +1726,346 @@ async function refreshHierarchyValidation(kind) {
   const secPaths = (WIZARD.sections || []).map(s => s.path).filter(Boolean);
   if (secPaths.length > 1) src.h5ad_paths = secPaths;
   else src.h5ad_path = WIZARD.upload?.path || WIZARD.sections?.[0]?.path;
-  if (!src.h5ad_paths && !src.h5ad_path) { host.hidden = true; return; }
+  if (!src.h5ad_paths && !src.h5ad_path) {
+    host.hidden = true;
+    HIER_VERDICT[kind] = { key, error: "" };
+    return done();
+  }
   let res;
   try {
     res = await apiJSON("/api/validate_hierarchy", { ...src, leaf, columns });
   } catch (e) {
     if (token !== _hierTokens[kind]) return;
-    return show(`<p class="status err">Could not check the hierarchy: ${escapeHtml(e.message)}</p>`);
+    HIER_VERDICT[kind] = { key, error: String(e && e.message || e) };
+    show(hierarchyNoteHTML("warn", `Could not check the hierarchy: ${e.message}`));
+    return done();
   }
   if (token !== _hierTokens[kind]) return;          // superseded by a later change
-  // Text only when something is wrong: a nesting chain is silent, a failed
-  // check is reported.
+  HIER_VERDICT[kind] = { key, res, seq: ++_hierSeq };
+  // Text only when something is wrong: a nesting chain is silent here, and
+  // drawn in the preview instead.
   const shared = kind === "ct" && hierarchySharedFixable(res);
   if (kind === "ct") HIER_SHARED.offered = shared;
-  if (res.ok) { host.hidden = true; host.innerHTML = ""; return; }
+  if (res.ok) { host.hidden = true; host.innerHTML = ""; return done(); }
   if (shared) {
     if (HIER_SHARED.policy === "drop" && !res.fix.drop.possible) HIER_SHARED.policy = "split";
     show(hierarchySharedHTML(res, HIER_SHARED.policy, "map-ct-hier-shared"));
-    wireHierarchyShared(host, res, (policy) => { HIER_SHARED.policy = policy; });
-    return;
+    wireHierarchyShared(host, res, (policy) => { HIER_SHARED.policy = policy; hierarchyChanged(kind); });
+    return done();
   }
   show(hierarchyVerdictHTML(res));
+  done();
 }
 
-// The server's verdict as markup — shared with the atlas import form.
+// One short line in the report, with its glyph: "warn" for what keeps the
+// hierarchy out of the import, "hint" for what it still needs.
+function hierarchyNoteHTML(tone, text) {
+  return `<div class="bn-msg ${tone === "hint" ? "hier-hint" : "bn-msg--warn"}">`
+    + `<span class="material-symbols-outlined" aria-hidden="true">${tone === "hint" ? "add_circle" : "warning"}</span>`
+    + `<span class="bn-msg-text">${escapeHtml(text)}</span></div>`;
+}
+
+// The server's verdict as markup.
 function hierarchyVerdictHTML(res) {
   if (res.ok) {
     const chain = res.chain.map((c, i) =>
       `<b>${escapeHtml(c)}</b> <span class="muted">(${res.n_categories[i]})</span>`).join(" › ");
     return `<p class="status ok hier-chain">✓ ${chain}</p>`;
   }
-  return `<div class="status err"><b>Not a hierarchy — it will be ignored on import.</b>
-            <ul class="hier-errors">${(res.errors || []).map(e => `<li>${escapeHtml(e)}</li>`).join("")}</ul>
+  return `<div class="bn-msg bn-msg--warn hier-bad">
+            <span class="material-symbols-outlined" aria-hidden="true">link_off</span>
+            <div class="bn-msg-text"><b>Does not nest</b><span class="hier-bad-then"> · left out of the import</span>
+              <ul class="hier-errors">${(res.errors || []).map(e => `<li>${escapeHtml(e)}</li>`).join("")}</ul></div>
           </div>`;
+}
+
+// ---- The chain, the chips and the preview --------------------------------
+
+// The ticks the last verdict must answer for it to stand: the leaf and the
+// set of columns (the server orders them itself).
+function hierarchyKey(kind) {
+  const K = HIER_KINDS[kind];
+  return JSON.stringify([K.leaf() || "", [...checkboxValues(K.list)].sort()]);
+}
+
+// `names` coarse -> fine: as the verdict ordered them when it answers these
+// ticks, else by number of categories (the server's own rule), ties in the
+// list's order.
+function hierarchyOrder(kind, names) {
+  const v = HIER_VERDICT[kind];
+  const chain = v && v.res && v.key === hierarchyKey(kind) && Array.isArray(v.res.chain) ? v.res.chain : null;
+  if (chain && names.every(n => chain.includes(n))) return [...names].sort((a, b) => chain.indexOf(a) - chain.indexOf(b));
+  const card = (n) => { const c = HIER_CATS.find(x => x.name === n); return c ? c.cardinality : Infinity; };
+  return names.map((n, i) => [n, i]).sort((a, b) => (card(a[0]) - card(b[0])) || (a[1] - b[1])).map(p => p[0]);
+}
+
+// What a hierarchy is right now, for its sheet and its tile:
+//   status  "empty"     nothing chosen
+//           "noleaf"    cell-type levels without a cell-type column
+//           "partial"   fewer levels than a hierarchy needs
+//           "checking"  waiting for the server
+//           "ok"        it nests
+//           "shared"    it nests once a category under several parents is
+//                       split or dropped, as chosen
+//           "bad"       it does not nest, and is left out of the import
+//           "error"     the server could not be asked
+//   chain   [{name, n, leaf}] coarse → fine, the cell-type column last; n is
+//           the number of categories the import will have at that level
+//   res     the verdict, when it answers these ticks
+//   tree    what the preview draws (the verdict's, or the chosen repair's)
+//   seq     the verdict's number, a key for anything drawn from it
+function hierarchyView(kind) {
+  const K = HIER_KINDS[kind];
+  const ticks = checkboxValues(K.list);
+  const leaf = K.leaf();
+  const v = HIER_VERDICT[kind];
+  const fresh = v && v.key === hierarchyKey(kind) ? v : null;
+  const res = fresh && fresh.res ? fresh.res : null;
+  let status;
+  if (!ticks.length) status = "empty";
+  else if (kind === "ct" && !leaf) status = "noleaf";
+  else if (ticks.length < K.minTicks) status = "partial";
+  else if (!fresh) status = "checking";
+  else if (!res) status = "error";
+  else if (res.ok) status = "ok";
+  else if (kind === "ct" && hierarchySharedFixable(res)) status = "shared";
+  else status = "bad";
+  const policy = HIER_SHARED.policy === "drop" ? "drop" : "split";
+  const counts = status === "shared" ? res.fix[policy].n_categories : res ? res.n_categories : null;
+  const nOf = (name) => {
+    const k = res ? res.chain.indexOf(name) : -1;
+    if (k >= 0 && counts && counts[k] != null) return counts[k];
+    const c = HIER_CATS.find(x => x.name === name);
+    return c ? c.cardinality : null;
+  };
+  const chain = hierarchyOrder(kind, ticks).map(name => ({ name, n: nOf(name), leaf: false }));
+  if (kind === "ct" && leaf) chain.push({ name: leaf, n: nOf(leaf), leaf: true });
+  else if (kind === "niche" && chain.length) chain[chain.length - 1].leaf = true;
+  const tree = status === "ok" ? res.tree || null
+    : status === "shared" ? (res.fix[policy] || {}).tree || null : null;
+  return { kind, status, chain, res, tree, policy, seq: fresh ? fresh.seq || 0 : 0,
+           error: fresh && !res ? fresh.error : "" };
+}
+
+// A container's children become exactly `els`, in order, moving only what
+// is out of place (an element in the right place keeps its focus and hover).
+function _hierPlace(box, els) {
+  els.forEach((el, i) => { if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null); });
+  while (box.children.length > els.length) box.removeChild(box.lastElementChild);
+}
+
+// A dotted place in the chain for a level still to come.
+function _hierGhost(host, i, text) {
+  host._hierGhosts = host._hierGhosts || [];
+  let g = host._hierGhosts[i];
+  if (!g) {
+    g = document.createElement("div");
+    g.className = "hier-ghost";
+    g.setAttribute("aria-hidden", "true");
+    host._hierGhosts[i] = g;
+  }
+  if (g._text !== text) {
+    g._text = text;
+    g.innerHTML = `<span class="hier-node"></span><span class="hier-ghost-text">${escapeHtml(text)}</span>`;
+  }
+  return g;
+}
+
+// The cell-type column at the foot of the chain. It is the finest level, and
+// it is chosen in the Cell types tile, so here it has a lock, not a remove.
+function _hierLeafCard(host, name) {
+  let card = host._hierLeaf;
+  if (!card) {
+    card = document.createElement("div");
+    card.className = "hier-leaf";
+    host._hierLeaf = card;
+    card.addEventListener("click", (e) => {
+      if (e.target.closest(".hier-leaf-pick") && typeof WIZ_BENCH !== "undefined") WIZ_BENCH.openField("map-celltype");
+    });
+  }
+  if (card._name === (name || "")) return card;
+  card._name = name || "";
+  card.dataset.leaf = name || "";
+  card.classList.toggle("is-empty", !name);
+  const c = name ? HIER_CATS.find(x => x.name === name) : null;
+  card.innerHTML = name
+    ? `<span class="hier-node" aria-hidden="true"></span>`
+      + `<span class="hier-leaf-name"><span class="hier-name" title="${escapeAttr(name)}">${escapeHtml(name)}</span>`
+      + `<span class="hier-tag">Cell types</span></span>`
+      + `<span class="bn2-rowpic"></span>`
+      + `<span class="cb-meta">${c ? escapeHtml(String(c.cardinality)) : ""}</span>`
+      + `<span class="material-symbols-outlined hier-lock" title="The finest level: the cell-type column" aria-hidden="true">lock</span>`
+    : `<span class="hier-node" aria-hidden="true"></span>`
+      + `<span class="hier-leaf-name"><span class="hier-leaf-what">No cell-type column</span></span>`
+      + `<button type="button" class="bn-btn bn-btn--sm hier-leaf-pick">Choose</button>`;
+  const pic = card.querySelector(".bn2-rowpic");
+  const B = typeof window !== "undefined" ? window.BENCH : null;
+  if (pic && c && c.preview && c.preview.kind === "categories" && B && B.strip) {
+    B.strip(pic, c.preview, { total: WIZARD.introspection ? WIZARD.introspection.n_cells : 0, max: 10 });
+  }
+  return card;
+}
+
+// Puts every row where its tick says (the chain, coarse → fine, or the
+// chips, in the list's order), marks each step of the chain with the
+// verdict, and keeps the limit: past it the chips are disabled rather than
+// silently ignored.
+function syncHierarchyEditor(host) {
+  const kind = host && host.dataset ? host.dataset.kind : null;
+  const K = HIER_KINDS[kind];
+  const chainEl = K && host.querySelector(".hier-ladder"), candsEl = K && host.querySelector(".hier-cands");
+  if (!chainEl || !candsEl) return;
+  const focused = host.contains(document.activeElement) ? document.activeElement : null;
+  const box = (r) => r.querySelector('input[type="checkbox"]');
+  const rows = Array.from(host.querySelectorAll(".cb-row")).sort((a, b) => (+a.dataset.idx || 0) - (+b.dataset.idx || 0));
+  const usable = (r) => r.style.display !== "none";        // not in use as a colour column
+  const ticked = rows.filter(r => box(r).checked);
+  const order = hierarchyOrder(kind, ticked.map(r => r.dataset.value));
+  ticked.sort((a, b) => order.indexOf(a.dataset.value) - order.indexOf(b.dataset.value));
+  const chips = rows.filter(r => !box(r).checked);
+  const leaf = K.leaf();
+  const full = ticked.length >= K.maxTicks;
+  const ghosts = kind === "ct" ? (ticked.length ? [] : ["Coarser level"])
+    : !ticked.length ? ["Coarse level", "Fine level"] : ticked.length < K.minTicks ? ["One more level"] : [];
+  const steps = kind === "ct"
+    ? [...ghosts.map((t, i) => _hierGhost(host, i, t)), ...ticked, _hierLeafCard(host, leaf)]
+    : [...ticked, ...ghosts.map((t, i) => _hierGhost(host, i, t))];
+  _hierPlace(chainEl, steps);
+  _hierPlace(candsEl, chips);
+
+  const v = hierarchyView(kind);
+  host.dataset.state = v.status;
+  const links = v.res && Array.isArray(v.res.links) ? v.res.links : [];
+  const tooFine = new Set((v.res && v.res.too_fine) || []);
+  const nameOf = (el) => (el.classList.contains("cb-row") ? el.dataset.value : el.classList.contains("hier-leaf") ? el.dataset.leaf : "");
+  steps.forEach((el, d) => {
+    el.style.setProperty("--d", String(d));
+    const name = nameOf(el), up = d ? nameOf(steps[d - 1]) : "";
+    const link = d && name && up ? links.find(l => l.parent === up && l.child === name) : null;
+    if (link && link.status !== "ok") el.dataset.link = link.status; else delete el.dataset.link;
+    el.classList.toggle("is-bad", !!name && tooFine.has(name));
+  });
+  const first = !host._hierOn;
+  for (const r of rows) {
+    const cb = box(r), on = cb.checked, blocked = full && !on;
+    r.classList.toggle("checked", on);
+    cb.disabled = blocked;
+    r.classList.toggle("is-disabled", blocked);
+    r.title = blocked ? `At most ${HIER_MAX_LEVELS} levels in a hierarchy` : "";
+    cb.setAttribute("aria-label", `${on ? "Remove" : "Add"} ${r.dataset.value}`);
+    if (!on) { r.style.removeProperty("--d"); delete r.dataset.link; r.classList.remove("is-bad"); }
+    // A level that has just joined the chain arrives with a small motion.
+    if (on && !first && !host._hierOn.has(r)) {
+      r.classList.remove("is-new");
+      void r.offsetWidth;
+      r.classList.add("is-new");
+      setTimeout(() => r.classList.remove("is-new"), 600);
+    }
+  }
+  host._hierOn = new Set(ticked);
+  const addSec = candsEl.closest(".hier-sec");
+  if (addSec) addSec.hidden = !chips.some(usable);
+  const note = host.querySelector("[data-hier-full]");
+  if (note) note.hidden = !full;
+  // The sheet's head: how many of the five levels are in use.
+  const sheet = host.closest(".bn-sheet");
+  const head = sheet && sheet.querySelector(".cb-block-head");
+  if (head) {
+    let count = head.querySelector(".cb-count");
+    if (!count) { count = document.createElement("span"); count.className = "cb-count"; head.appendChild(count); }
+    const n = ticked.length + (kind === "ct" && leaf ? 1 : 0);
+    count.textContent = rows.length ? `${n} of ${HIER_MAX_LEVELS} levels` : "";
+    count.dataset.short = rows.length ? `${n}/${HIER_MAX_LEVELS}` : "";
+  }
+  // A row that moved took the focus out with it: it gets it back, without a
+  // ring unless the keyboard is in use.
+  if (focused && focused.isConnected && document.activeElement !== focused) {
+    const B = typeof window !== "undefined" ? window.BENCH : null;
+    if (B && B.quietFocus) B.quietFocus(focused);
+    else { try { focused.focus({ preventScroll: true }); } catch (_) { /* not focusable any more */ } }
+  }
+}
+
+// The model and tree a verdict's tree makes, built once per verdict and choice.
+function hierarchyDrawn(kind, view) {
+  const H = typeof HIERARCHY !== "undefined" ? HIERARCHY : null;
+  const v = HIER_VERDICT[kind];
+  if (!H || !view.tree || !v) return null;
+  v._drawn = v._drawn || {};
+  const k = view.status === "shared" ? view.policy : "as-is";
+  if (!(k in v._drawn)) {
+    const model = H.fromTree(view.tree);
+    v._drawn[k] = model ? { model, tree: H.buildTree(model, view.tree.leaf_counts) } : null;
+  }
+  return v._drawn[k];
+}
+
+// The tree under the chain: drawn from the verdict once it is in, and as the
+// dotted shape of one before that or when the levels do not nest. It is drawn
+// at the sheet's own width, again whenever that changes (a closed sheet has
+// none: it is drawn when it opens).
+function renderHierarchyPreview(kind) {
+  const K = HIER_KINDS[kind];
+  const host = document.getElementById(K.tree);
+  if (!host) return;
+  const list = document.getElementById(K.list);
+  host.hidden = !(list && list.querySelector(".cb-row"));
+  if (host.hidden) return;
+  if (!host._hierBuilt) {
+    host._hierBuilt = true;
+    host.innerHTML = `<div class="hier-sec-head"><span class="hier-sec-title">Preview</span><span class="hier-sec-aside" data-hier-aside></span></div>`
+      + `<div class="hier-tree" data-hier-tree></div>`
+      + `<div class="hier-readout" data-hier-readout aria-hidden="true"></div>`;
+    if (typeof ResizeObserver === "function") {
+      let w = 0;
+      new ResizeObserver(() => {
+        const nw = host.clientWidth;
+        if (nw === w) return;
+        w = nw;
+        if (nw) renderHierarchyPreview(kind);
+      }).observe(host);
+    }
+  }
+  const v = hierarchyView(kind);
+  host.dataset.state = v.status;
+  const pic = host.querySelector("[data-hier-tree]");
+  const aside = host.querySelector("[data-hier-aside]");
+  const readout = host.querySelector("[data-hier-readout]");
+  const t = v.tree;
+  const asideHTML = v.status === "checking"
+    ? `<span class="bn-working" role="status" aria-label="Checking"><i></i><i></i><i></i><i></i><i></i></span>`
+    : v.status === "bad" ? "Does not nest"
+    : v.status === "error" ? "Not checked"
+    : v.status === "empty" ? "No levels yet"
+    : v.status === "partial" ? "One more level"
+    : v.status === "noleaf" ? "No cell-type column"
+    : t ? (v.status === "shared" ? `After the ${v.policy} · ` : "")
+      + (t.truncated ? `${fmtNum(t.leaf_labels.length)} of ${fmtNum(t.n_leaves)} shown · ` : "")
+      + `${fmtNum(t.n_cells)} cells`
+    : "";
+  if (aside.innerHTML !== asideHTML) aside.innerHTML = asideHTML;
+  const H = typeof HIERARCHY !== "undefined" ? HIERARCHY : null;
+  const width = pic.clientWidth;
+  const drawn = hierarchyDrawn(kind, v);
+  const key = drawn ? `tree|${v.seq}|${v.policy}|${width}` : `ghost|${v.status}|${Math.max(1, v.chain.length - 1)}`;
+  if (!width) pic._hierKey = null;           // drawn when it has a width again
+  if (!H || !width || pic._hierKey === key) return;
+  pic._hierKey = key;
+  readout.innerHTML = "";
+  pic.classList.toggle("is-ghost", !drawn);
+  if (!drawn) { H.renderGhost(pic, Math.max(1, v.chain.length - 1)); return; }
+  const byName = new Map(v.chain.map(c => [c.name, c.n]));
+  const names = t.chain.map((c) => ({ name: c, n: byName.get(c) == null ? "" : fmtNum(byName.get(c)) }));
+  const leafName = t.chain[t.chain.length - 1];
+  H.renderPreview(pic, drawn.tree, drawn.model, {
+    width, names,
+    onHover(h) {
+      if (!h) { readout.innerHTML = ""; return; }
+      readout.innerHTML = `<span class="hier-path">${h.path.map((p, i) =>
+        `<span class="${i === h.path.length - 1 ? "hier-path-last" : ""}">${escapeHtml(p)}</span>`).join('<span class="hier-path-sep">›</span>')}</span>`
+        + `<span class="hier-readout-n">${h.level < t.levels.length ? `${fmtNum(h.leaves)} ${escapeHtml(leafName)} · ` : ""}${fmtNum(h.cells)} cells</span>`;
+    },
+  });
 }
 
 // ---- A cell-type category under more than one parent ----------------------
@@ -1981,8 +2362,14 @@ function checkedDescriptors(hostSel, dataKey) {
 function checkboxValues(containerId) {
   const host = document.getElementById(containerId);
   if (!host) return [];
-  return Array.from(host.querySelectorAll('input[type="checkbox"]:checked'))
-              .map(cb => cb.value);
+  const boxes = Array.from(host.querySelectorAll('input[type="checkbox"]:checked'));
+  // A hierarchy's rows move between its ladder and its chips; its values keep
+  // the list's own order, as every other list's do.
+  if (host.classList && host.classList.contains("hier-editor")) {
+    const idx = (cb) => { const r = cb.closest(".cb-row"); return r ? +r.dataset.idx || 0 : 0; };
+    boxes.sort((a, b) => idx(a) - idx(b));
+  }
+  return boxes.map(cb => cb.value);
 }
 
 // ---- modalities (multi-omics) ----------------------------------------------

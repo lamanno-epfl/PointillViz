@@ -374,6 +374,39 @@
 .bn2-chain-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 140px; }
 .bn2-chain-sep { font-size: 14px; color: var(--bn-ink-3); }
 .bn2-chain .bn-row-n { white-space: nowrap; }
+/* A hierarchy's tile: its tree, then its levels on one line (the sizes alone when the
+   names do not fit), then what is wrong. */
+.bn2-hier { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.bn2-hier-pic { flex: none; position: relative; min-height: 0; }
+.bn2-hier-pic .hd-svg, .bn2-hier-pic .hp-ghost { position: absolute; inset: 0; width: 100%; height: 100%; }
+.bn2-hier-pic .hd-band { stroke: var(--bn-tile); stroke-width: 0.6; }
+.bn2-hier-pic .hd-tree { stroke: var(--bn-ink-3); stroke-width: 0.9; vector-effect: non-scaling-stroke; }
+.bn2-hier .bn2-chain { flex-wrap: nowrap; overflow: hidden; }
+.bn2-hier .bn2-chain-node { flex: none; }
+.bn2-hier .bn2-chain-node.is-leaf .bn2-chain-name { color: var(--bn-ink-2); }
+.bn2-hier .bn2-chain.is-compact .bn2-chain-name { display: none; }
+.bn2-hier .bn2-chain.is-compact .bn-row-n { color: var(--bn-ink); font-size: var(--bn-fs-data); }
+.bn2-hier .bn2-msg-inline { margin-top: 0; }
+.bn2-hier.is-empty { height: 100%; justify-content: flex-end; }
+.bn2-hier.is-empty .bn2-emptychip { height: auto; }
+.bn2-hier.is-wide {
+  display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(170px, 1fr); column-gap: 28px; align-items: center; height: 100%;
+}
+.bn2-hier-main { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.bn2-hier-steps { display: flex; flex-direction: column; min-width: 0; }
+.bn2-hier-step {
+  --hs: 13px; position: relative; display: flex; align-items: center; gap: 7px; height: 18px; min-width: 0;
+  padding-left: calc(var(--d, 0) * var(--hs));
+}
+.bn2-hier-step .bn2-chain-name { flex: 0 1 auto; max-width: none; }
+.bn2-hier-step .bn-row-n { margin-left: auto; padding-left: 8px; }
+.bn2-hier-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--bn-ink-3); }
+.bn2-hier-step + .bn2-hier-step::before {
+  content: ""; position: absolute; top: -5px; height: 14px; left: calc((var(--d, 1) - 1) * var(--hs) + 2.5px);
+  width: calc(var(--hs) - 4px); border: solid var(--bn-line-control); border-width: 0 0 1px 1px; border-bottom-left-radius: 4px;
+}
+.bn-tile.is-on .bn2-hier-dot { background: var(--bn-on); box-shadow: none; }
+.bn-tile.is-on .bn2-hier-step + .bn2-hier-step::before { border-color: var(--bn-on-line); }
 .bn2-msg-inline { width: fit-content; max-width: 100%; margin-top: 8px; padding: 4px 8px; align-items: center; pointer-events: auto; position: relative; z-index: 1; }
 
 /* ---- Overlays ----------------------------------------------------------------------------- */
@@ -492,12 +525,172 @@
 /* Colour columns: rows get a second line only when ticked. */
 #wiz-main .cb-list:empty::before { padding: 18px 8px; font-family: var(--font-sans); font-size: var(--bn-fs-small); font-style: normal; color: var(--bn-ink-3); }
 
-/* The verdict at the foot of a hierarchy's sheet. */
+/* ---- Hierarchies: the sheet (wizard.js fillHierarchyEditor / syncHierarchyEditor) -------------------------
+   Levels: a ladder of cards, coarse → fine, each one step further in, joined by elbows
+   from dot to dot; the cell-type column closes it with a lock. A level still to come is
+   a dotted place. Add a level: every other column as a dotted chip with a "+". The
+   checkbox of a row is its "+" as a chip and its "×" as a card. Preview: the tree. */
+
+#wiz-main .hier-sheet { --hier-step: 22px; --hier-gap: 6px; --hier-h: 40px; }
+#wiz-main .hier-sheet-body { padding: 14px var(--bn-tile-pad) 18px; }
+#wiz-main .hier-editor.cb-list { border: 0; border-radius: 0; background: none; padding: 0; }
+#wiz-main .hier-sec + .hier-sec { margin-top: 18px; }
+#wiz-main .hier-sec[hidden] { display: none; }
+#wiz-main .hier-sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 2px 8px; min-height: 16px; }
+#wiz-main .hier-sec-title, #wiz-main .hier-sec-aside { font-family: var(--font-mono); font-size: var(--bn-fs-cap); color: var(--bn-ink-3); white-space: nowrap; }
+#wiz-main .hier-sec-title { color: var(--bn-ink-2); }
+#wiz-main .hier-sec-aside { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+#wiz-main .hier-sec-aside[hidden] { display: none; }
+
+/* The ladder. Columns after the name keep one place on every card, so the pictures and
+   counts line up however far in the name starts. */
+#wiz-main .hier-ladder { display: flex; flex-direction: column; gap: var(--hier-gap); }
+#wiz-main .hier-editor[data-kind="ct"] .hier-ladder { --hier-cols: minmax(0, 1fr) 128px 44px 184px 28px; }
+#wiz-main .hier-editor[data-kind="niche"] .hier-ladder { --hier-cols: minmax(0, 1fr) 128px 44px 28px; }
+#wiz-main .hier-ladder > .cb-row, #wiz-main .hier-ladder > .hier-leaf, #wiz-main .hier-ladder > .hier-ghost {
+  position: relative; display: grid; align-items: center; column-gap: 12px;
+  grid-template-columns: calc(var(--d, 0) * var(--hier-step) + 20px) var(--hier-cols);
+  min-height: var(--hier-h); margin: 0; padding: 4px 6px 4px 8px;
+  background: var(--bn-raised); border: 1px solid transparent; border-radius: var(--bn-r-ctl);
+  font-family: var(--font-mono); font-size: var(--bn-fs-data); color: var(--bn-ink); cursor: default;
+  transition: background-color var(--transition), border-color var(--transition);
+}
+#wiz-main .hier-ladder > .cb-row:hover { background: var(--bn-raised); border-color: var(--bn-line-strong); }
+/* One line, whatever the order of the children (the checkbox comes first, drawn last). */
+#wiz-main .hier-ladder > * > * { grid-row: 1; }
+#wiz-main .hier-ladder > .cb-row > .cb-name, #wiz-main .hier-ladder > .hier-leaf > .hier-leaf-name { grid-column: 2; }
+#wiz-main .hier-ladder > .cb-row > .bn2-rowpic, #wiz-main .hier-ladder > .hier-leaf > .bn2-rowpic { grid-column: 3; height: 18px; }
+#wiz-main .hier-ladder > .cb-row > .cb-meta, #wiz-main .hier-ladder > .hier-leaf > .cb-meta {
+  grid-column: 4; font-family: var(--font-mono); font-size: var(--bn-fs-cap); color: var(--bn-ink-2); text-align: right; font-variant-numeric: tabular-nums;
+}
+#wiz-main .hier-ladder > .cb-row > .bn2-colorsel { grid-column: 5; justify-self: stretch; max-width: none; min-width: 0; }
+#wiz-main .hier-ladder > .cb-row > .bn2-colorsel .bn-chip { width: 100%; justify-content: space-between; }
+#wiz-main .hier-ladder > .cb-row > input[type="checkbox"], #wiz-main .hier-ladder > .hier-leaf > .hier-lock { grid-column: -2; justify-self: end; }
+#wiz-main .hier-ladder .cb-name, #wiz-main .hier-ladder .hier-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
+#wiz-main .hier-leaf-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+#wiz-main .hier-tag {
+  flex: none; display: inline-flex; align-items: center; height: 18px; padding: 0 6px;
+  border: 1px solid var(--bn-line-strong); border-radius: 5px;
+  font-family: var(--font-sans); font-size: var(--bn-fs-cap); color: var(--bn-ink-2); white-space: nowrap;
+}
+#wiz-main .hier-lock { width: 24px; text-align: center; font-size: 15px !important; color: var(--bn-ink-3); font-variation-settings: "wght" 300, "opsz" 20; }
+#wiz-main .hier-leaf.is-empty { background: transparent; border: 1px dotted var(--bn-line-control); }
+#wiz-main .hier-leaf.is-empty .hier-leaf-pick { grid-column: -3 / -1; justify-self: end; }
+#wiz-main .hier-leaf-what { font-family: var(--font-sans); font-size: var(--bn-fs-small); color: var(--bn-ink-2); }
+#wiz-main .hier-ladder > .hier-ghost { background: transparent; border: 1px dotted var(--bn-line-control); }
+#wiz-main .hier-ghost-text { grid-column: 2 / -1; font-family: var(--font-sans); font-size: var(--bn-fs-small); color: var(--bn-ink-3); }
+/* A level's colours: from a column of the file, or the automatic palette. */
+#wiz-main .hier-ladder > .cb-row > .bn2-colorsel { display: flex; align-items: center; gap: 6px; }
+#wiz-main .hier-ladder > .cb-row > .bn2-colorsel::before {
+  content: "palette"; flex: none; font-family: "Material Symbols Outlined"; font-size: 15px; line-height: 1;
+  color: var(--bn-ink-3); font-variation-settings: "wght" 300, "opsz" 20; letter-spacing: normal; text-transform: none;
+}
+#wiz-main .hier-ladder > .cb-row > .bn2-colorsel .bn-chip { flex: 1 1 auto; min-width: 0; height: 26px; }
+#wiz-main .hier-ladder > .cb-row > .bn2-colorsel .bn-chip:not(.is-empty) { background: transparent; border-color: var(--bn-line-strong); }
+#wiz-main .hier-ladder > .cb-row > .bn2-colorsel:hover .bn-chip:not(.is-empty) { background: var(--bn-raised-hover); }
+
+/* A dot per level, and an elbow from the dot of the level above. Ring = not checked
+   yet, mint = it nests, diamond = this step is where it breaks. */
+#wiz-main .hier-node { position: relative; grid-column: 1; align-self: stretch; }
+#wiz-main .hier-node::after {
+  content: ""; position: absolute; top: 50%; left: calc(var(--d, 0) * var(--hier-step) + 6px);
+  width: 9px; height: 9px; margin-top: -4.5px; border-radius: 50%;
+  box-shadow: inset 0 0 0 1.25px var(--bn-ink-3); transition: background-color var(--dur-fast) var(--ease-std), box-shadow var(--dur-fast) var(--ease-std);
+}
+#wiz-main .hier-ladder > :not(:first-child) > .hier-node::before {
+  content: ""; position: absolute; left: calc((var(--d, 1) - 1) * var(--hier-step) + 10px);
+  top: calc(50% - var(--hier-h) - var(--hier-gap) + 6px); height: calc(var(--hier-h) + var(--hier-gap) - 6px);
+  width: calc(var(--hier-step) - 5px); border: solid var(--bn-line-control); border-width: 0 0 1.25px 1.25px; border-bottom-left-radius: 7px;
+  transition: border-color var(--dur-fast) var(--ease-std);
+}
+#wiz-main .hier-ghost > .hier-node::after { box-shadow: none; border: 1px dotted var(--bn-line-control); width: 9px; height: 9px; box-sizing: border-box; }
+#wiz-main .hier-editor:is([data-state="ok"], [data-state="shared"]) .hier-ladder > :not(.hier-ghost) > .hier-node::after { background: var(--bn-on); box-shadow: none; }
+#wiz-main .hier-editor:is([data-state="ok"], [data-state="shared"]) .hier-ladder > :not(.hier-ghost) > .hier-node::before { border-color: var(--bn-on-line); }
+#wiz-main .hier-ladder > :is([data-link], .is-bad) > .hier-node::after { background: var(--bn-warn); box-shadow: none; border-radius: 1.5px; transform: rotate(45deg) scale(0.9); }
+#wiz-main .hier-ladder > [data-link] > .hier-node::before { border-color: var(--bn-warn); border-style: dashed; }
+#wiz-main .hier-ladder > .is-bad { border-color: var(--bn-warn); }
+
+/* The remove button of a level: its checkbox, drawn as a cross. */
+#wiz-main .hier-editor .cb-row > input[type="checkbox"] {
+  width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent; color: var(--bn-ink-3);
+  transition: background-color var(--transition), color var(--transition);
+}
+#wiz-main .hier-editor .cb-row > input[type="checkbox"]::before {
+  width: 10px; height: 10px; clip-path: none; transform: none; background:
+    linear-gradient(45deg, transparent calc(50% - 0.75px), currentColor calc(50% - 0.75px) calc(50% + 0.75px), transparent calc(50% + 0.75px)),
+    linear-gradient(-45deg, transparent calc(50% - 0.75px), currentColor calc(50% - 0.75px) calc(50% + 0.75px), transparent calc(50% + 0.75px));
+}
+#wiz-main .hier-editor .cb-row > input[type="checkbox"]:hover { background: var(--bn-raised-hover); color: var(--bn-ink); }
+#wiz-main .hier-editor .cb-row > input[type="checkbox"]:focus:not(:focus-visible) { box-shadow: none; }
+#wiz-main .hier-editor .cb-row > input[type="checkbox"]:focus-visible { border-radius: 6px; }
+
+/* A level that has just joined slides in from where the chips are. */
+#wiz-main .hier-ladder > .cb-row.is-new { animation: hierJoin var(--dur) var(--ease-out); }
+@keyframes hierJoin { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+/* The chips: name and size, dotted until pointed at, a "+" in front. */
+#wiz-main .hier-cands { display: flex; flex-wrap: wrap; gap: 6px; }
+#wiz-main .hier-cands > .cb-row {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 0; height: 30px; max-width: 100%; padding: 0 10px 0 3px;
+  background: transparent; border: 1px dotted var(--bn-line-control); border-radius: var(--bn-r-ctl);
+  font-family: var(--font-mono); font-size: var(--bn-fs-data); color: var(--bn-ink-2); cursor: pointer;
+  transition: background-color var(--transition), border-color var(--transition), color var(--transition);
+}
+#wiz-main .hier-cands > .cb-row:hover { background: var(--bn-raised); border-style: solid; color: var(--bn-ink); }
+#wiz-main .hier-cands > .cb-row:has(input:focus-visible) { box-shadow: var(--focus-ring); }
+#wiz-main .hier-cands > .cb-row > :is(.hier-node, .bn2-rowpic, .bn2-colorsel) { display: none; }
+#wiz-main .hier-cands > .cb-row > .cb-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#wiz-main .hier-cands > .cb-row > .cb-meta { font-size: var(--bn-fs-cap); color: var(--bn-ink-3); }
+#wiz-main .hier-cands > .cb-row > input[type="checkbox"] { order: -1; width: 22px; height: 22px; color: var(--bn-ink-3); }
+#wiz-main .hier-cands > .cb-row > input[type="checkbox"]:focus-visible { box-shadow: none; }
+#wiz-main .hier-cands > .cb-row > input[type="checkbox"]::before {
+  background:
+    linear-gradient(currentColor, currentColor) center / 10px 1.5px no-repeat,
+    linear-gradient(currentColor, currentColor) center / 1.5px 10px no-repeat;
+}
+#wiz-main .hier-cands > .cb-row:hover > input[type="checkbox"] { background: transparent; color: var(--bn-on); }
+#wiz-main .hier-cands > .cb-row.is-disabled { opacity: 0.45; cursor: not-allowed; }
+#wiz-main .hier-cands > .cb-row.is-disabled:hover { background: transparent; border-style: dotted; color: var(--bn-ink-2); }
+#wiz-main .hier-cands > .cb-row.is-disabled:hover > input[type="checkbox"] { color: var(--bn-ink-3); }
+
+/* The preview: the tree, and a line that names what is pointed at. */
+#wiz-main .hier-preview { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--bn-line); }
+#wiz-main .hier-preview[hidden] { display: none; }
+#wiz-main .hier-preview .bn-working { vertical-align: middle; }
+#wiz-main .hier-preview[data-state="bad"] .hier-sec-aside { color: var(--bn-warn); }
+#wiz-main .hier-tree { position: relative; min-height: 40px; }
+#wiz-main .hier-tree.is-ghost { height: 92px; }
+#wiz-main .hier-preview[data-state="bad"] .hier-tree.is-ghost { opacity: 0.7; }
+#wiz-main .hier-readout {
+  display: flex; align-items: baseline; gap: 10px; min-height: 20px; margin-top: 6px; min-width: 0;
+  font-family: var(--font-mono); font-size: var(--bn-fs-data); color: var(--bn-ink-2);
+}
+#wiz-main .hier-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#wiz-main .hier-path-last { color: var(--bn-ink); }
+#wiz-main .hier-path-sep { margin: 0 6px; color: var(--bn-ink-3); }
+#wiz-main .hier-readout-n { flex: none; font-size: var(--bn-fs-cap); color: var(--bn-ink-3); font-variant-numeric: tabular-nums; }
+
+/* The verdict at the foot of a hierarchy's sheet: only what is wrong, or still missing. */
 #wiz-main .hier-report.bn-sheet-foot { display: block; }
 #wiz-main .hier-report[hidden] { display: none; }
+#wiz-main .hier-report .bn-msg { margin: 0; }
+#wiz-main .hier-report .hier-hint { background: var(--bn-raised); color: var(--bn-ink-2); }
+#wiz-main .hier-report .hier-hint > .material-symbols-outlined { color: var(--bn-ink-3); }
+#wiz-main .hier-report .hier-bad-then { color: var(--bn-ink-2); }
+#wiz-main .hier-report .hier-errors { margin: 6px 0 0 16px; padding: 0; font-size: 12px; color: var(--bn-ink-2); }
 #wiz-main .hier-report .status { margin: 0; font-family: var(--font-sans); font-size: var(--bn-fs-small); }
-#wiz-main .hier-report .hier-errors { margin: 4px 0 0 16px; font-size: 12px; color: var(--bn-ink-2); }
 #wiz-main .hier-report .muted { margin: 0; font-size: var(--bn-fs-small); color: var(--bn-ink-3); }
+
+@media (max-width: 760px) {
+  #wiz-main .hier-editor[data-kind="ct"] .hier-ladder { --hier-cols: minmax(0, 1fr) 40px 132px 28px; }
+  #wiz-main .hier-editor[data-kind="niche"] .hier-ladder { --hier-cols: minmax(0, 1fr) 40px 28px; }
+  #wiz-main .hier-ladder > * > .bn2-rowpic { display: none; }
+  #wiz-main .hier-ladder > .cb-row > .cb-meta, #wiz-main .hier-ladder > .hier-leaf > .cb-meta { grid-column: 3; }
+  #wiz-main .hier-ladder > .cb-row > .bn2-colorsel { grid-column: 4; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #wiz-main .hier-ladder > .cb-row.is-new { animation: none; }
+}
 
 /* Embeddings and matrices in their sheets. */
 [data-tile="embed"] .bn2-sheet.bn2-sheet { width: min(620px, calc(100vw - 24px)); margin-left: calc(min(620px, 100vw - 24px) / -2); }

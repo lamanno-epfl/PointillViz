@@ -681,8 +681,9 @@
                   </section>
 
                   <section class="bn-tile bn2-extra" data-tile="cthier" data-wiz-band="cells">
-                    <!-- wizard.js fills the list and shows the server's nesting check
-                         (/api/validate_hierarchy) in the report. -->
+                    <!-- wizard.js lays out the list as a chain of levels and chips to
+                         add one, draws the tree under it and shows the server's nesting
+                         check (/api/validate_hierarchy) in the report. -->
                     <div class="cb-block hier-block wiz-field wiz-field--list" data-wiz-field="map-ct-hier-list">
                       <div class="bn-tile-head">
                         <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">account_tree</span>
@@ -691,13 +692,16 @@
                       </div>
                       <div class="bn-tile-body" data-face="cthier"></div>
                       <button type="button" class="bn2-open" aria-label="Open Cell Type Hierarchy"></button>
-                      <div class="bn-sheet bn-sheet--focus bn2-sheet" aria-label="Cell Type Hierarchy">
+                      <div class="bn-sheet bn-sheet--focus bn2-sheet hier-sheet" aria-label="Cell Type Hierarchy">
                         <div class="bn-sheet-head cb-block-head">
                           <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">account_tree</span>
                           <span class="bn-sheet-title">Cell Type Hierarchy</span>
                           <span class="bn-tile-end"><button type="button" class="bn2-info" data-info-for="map-ct-hier-list" aria-label="About the Cell Type Hierarchy">?</button><button type="button" class="bn-iconbtn" data-bn2-close aria-label="Close"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span>
                         </div>
-                        <div class="cb-list bn-sheet-body" id="map-ct-hier-list" data-empty="No other categorical columns."></div>
+                        <div class="bn-sheet-body hier-sheet-body">
+                          <div class="cb-list hier-editor" id="map-ct-hier-list" data-kind="ct" data-empty="No other categorical columns."></div>
+                          <section class="hier-preview" id="map-ct-hier-tree" aria-label="Preview of the Cell Type Hierarchy" hidden></section>
+                        </div>
                         <div id="map-ct-hier-report" class="hier-report bn-sheet-foot" role="status" aria-live="polite" hidden></div>
                       </div>
                     </div>
@@ -712,13 +716,16 @@
                       </div>
                       <div class="bn-tile-body" data-face="nichehier"></div>
                       <button type="button" class="bn2-open" aria-label="Open Niche levels"></button>
-                      <div class="bn-sheet bn-sheet--focus bn2-sheet" aria-label="Niche levels">
+                      <div class="bn-sheet bn-sheet--focus bn2-sheet hier-sheet" aria-label="Niche levels">
                         <div class="bn-sheet-head cb-block-head">
                           <span class="material-symbols-outlined bn-tile-icon" aria-hidden="true">account_tree</span>
                           <span class="bn-sheet-title">Niche levels</span>
                           <span class="bn-tile-end"><button type="button" class="bn2-info" data-info-for="map-niche-hier-list" aria-label="About Niche levels">?</button><button type="button" class="bn-iconbtn" data-bn2-close aria-label="Close"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span>
                         </div>
-                        <div class="cb-list bn-sheet-body" id="map-niche-hier-list" data-empty="No categorical columns."></div>
+                        <div class="bn-sheet-body hier-sheet-body">
+                          <div class="cb-list hier-editor" id="map-niche-hier-list" data-kind="niche" data-empty="No categorical columns."></div>
+                          <section class="hier-preview" id="map-niche-hier-tree" aria-label="Preview of the Niche levels" hidden></section>
+                        </div>
                         <div id="map-niche-hier-report" class="hier-report bn-sheet-foot" role="status" aria-live="polite" hidden></div>
                       </div>
                     </div>

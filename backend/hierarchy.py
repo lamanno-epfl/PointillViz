@@ -69,6 +69,11 @@ SPLIT_SEPARATOR = " - "
 #: Shared categories, and the categories a split makes of each, listed in a
 #: verdict; the counts are always complete.
 _LISTED = 100
+#: Finest categories a verdict's tree lists at most (`tree_preview`), the
+#: most common ones; its `n_leaves` counts them all.
+TREE_MAX_LEAVES = 2000
+#: Characters a label keeps in a verdict's tree.
+_TREE_LABEL_CHARS = 120
 
 
 def _label(v):
@@ -146,14 +151,17 @@ def _shared(sub, parent: str, child: str) -> list:
 def _check_chain(sub, chain):
     """
     How `chain` (coarse -> fine) nests over the label combinations `sub`, the
-    ones with a finest label: (errors, shared, parent_maps).
+    ones with a finest label: (errors, shared, parent_maps, links).
 
     `errors` are the breaks no policy repairs (cells with no label at the level
     above); `shared` lists, per level, the categories under more than one
     category of the level above. `parent_maps[k]` maps chain[k+1] -> chain[k]
-    and is complete only when both are empty.
+    and is complete only when both are empty. `links[k]` says how chain[k+1]
+    sits under chain[k]: {"parent", "child", "status"}, the status "ok",
+    "shared" (a category under more than one parent) or "orphans" (cells with
+    no parent label), the latter first when both hold.
     """
-    errors, shared, maps = [], [], []
+    errors, shared, maps, links = [], [], [], []
     for k in range(len(chain) - 1):
         parent, child = chain[k], chain[k + 1]
         pairs = sub[[child, parent]].drop_duplicates()
@@ -169,7 +177,9 @@ def _check_chain(sub, chain):
             shared.append({"parent": parent, "child": child, "labels": multi})
         known = pairs[pairs[parent].notna()]
         maps.append(dict(zip(known[child], known[parent])))
-    return errors, shared, maps
+        links.append({"parent": parent, "child": child,
+                      "status": "orphans" if orphans else "shared" if multi else "ok"})
+    return errors, shared, maps, links
 
 
 def _shared_error(entry, sub) -> str:
@@ -258,11 +268,67 @@ def _leaf_counts(fixed, leaf) -> dict:
     return {str(k): int(v) for k, v in g.items()}
 
 
-def _fix_preview(sub, chain, n_cells: int) -> dict:
-    """What each policy would do, for the import screens."""
+def _cut(label) -> str:
+    s = str(label)
+    return s if len(s) <= _TREE_LABEL_CHARS else s[:_TREE_LABEL_CHARS - 1] + "…"
+
+
+def tree_preview(sub, chain, parent_maps, max_leaves: int = TREE_MAX_LEAVES) -> "dict | None":
+    """
+    The tree a hierarchy that nests makes over the label combinations `sub`
+    (its finest label set), in meta.hierarchies' shape, for an import screen
+    to draw before anything is converted:
+
+        {"chain": [...],                                   # coarse -> fine
+         "levels": [{"source_obs", "labels"}, ...],        # the coarser levels
+         "parents": [[...], ...],                          # parents[k][leaf] -> levels[k]
+         "leaf_labels": [...], "leaf_counts": [...],       # the finest level
+         "n_leaves": int, "n_cells": int, "truncated": bool}
+
+    Every list is ordered as the importer orders it: by cells, most first.
+    At most `max_leaves` finest categories are listed, the most common;
+    `n_leaves` and `n_cells` count them all, and the coarser levels list the
+    categories those leaves reach. Labels are cut to a bounded length. None
+    when the maps do not cover the finest categories.
+    """
+    leaf = chain[-1]
+    g = sub[sub[leaf].notna()].groupby(leaf, sort=False)["_n"].sum()
+    items = sorted(((str(k), int(v)) for k, v in g.items()), key=lambda t: (-t[1], t[0]))
+    kept = items[:max(1, int(max_leaves))]
+    labels, counts = [l for l, _ in kept], [n for _, n in kept]
+    try:
+        h = build_hierarchy_meta(chain=chain, parent_maps=parent_maps,
+                                 leaf_levels=labels, leaf_counts=counts)
+    except ValueError:
+        return None
+    return {
+        "chain": list(chain),
+        "levels": [{"source_obs": l["source_obs"], "labels": [_cut(x) for x in l["labels"]]}
+                   for l in h["levels"]],
+        "parents": h["parents"],
+        "leaf_labels": [_cut(l) for l in labels],
+        "leaf_counts": counts,
+        "n_leaves": len(items),
+        "n_cells": int(sum(n for _, n in items)),
+        "truncated": len(items) > len(kept),
+    }
+
+
+def _tree_after(fixed, chain) -> "dict | None":
+    """tree_preview over the combinations a repair left, or None when they
+    still do not nest (or none is left)."""
+    if fixed.empty:
+        return None
+    errors, rest, maps, _ = _check_chain(fixed, chain)
+    return None if errors or rest else tree_preview(fixed, chain, maps)
+
+
+def _fix_preview(sub, chain, n_cells: int, tree: bool = False) -> dict:
+    """What each policy would do, for the import screens; with `tree`, each
+    also carries the tree it would make (tree_preview)."""
     split_sub, split = _split(sub, chain)
     drop_sub, drop = _drop(sub, chain)
-    return {
+    out = {
         "split": {
             "n_new": split["n_new"],
             "n_categories": [int(split_sub[c].nunique(dropna=True)) for c in chain],
@@ -285,6 +351,10 @@ def _fix_preview(sub, chain, n_cells: int) -> dict:
                         for gone in [_emptied(sub, drop_sub, c)] if gone],
         },
     }
+    if tree:
+        out["split"]["tree"] = _tree_after(split_sub, chain)
+        out["drop"]["tree"] = _tree_after(drop_sub, chain)
+    return out
 
 
 def _emptied(before, after, column) -> list:
@@ -297,7 +367,7 @@ def _emptied(before, after, column) -> list:
 
 
 def resolve_hierarchy(obs, columns, leaf=None, max_levels: int = MAX_LEVELS, *,
-                      count_col=None, shared=None) -> dict:
+                      count_col=None, shared=None, tree: bool = False) -> dict:
     """
     Order `columns` coarse -> fine and check that every level nests in the one
     above it.
@@ -315,6 +385,10 @@ def resolve_hierarchy(obs, columns, leaf=None, max_levels: int = MAX_LEVELS, *,
     (SHARED_POLICIES) repairs them, `ok` is True and `applied` says what
     changed.
 
+    With `tree`, a hierarchy that nests (as it is, or once repaired) also
+    carries the tree it makes (`tree_preview`), and so does each repair in
+    `fix`: what an import screen draws before anything is converted.
+
     Returns::
 
         {"ok": bool,
@@ -323,10 +397,15 @@ def resolve_hierarchy(obs, columns, leaf=None, max_levels: int = MAX_LEVELS, *,
                                            # (after a repair, when one was made)
          "n_cells": int,                   # every cell read, labelled or not
          "errors": [str, ...],             # plain words: the breaks no policy repairs
+         "links": [{"parent", "child", "status"}, ...],   # per step of the chain,
+                                           # as the cells read have it (_check_chain)
+         "too_fine": [col, ...],           # coarser columns with more categories
+                                           # than the leaf (then no links)
          "shared": [{"parent", "child", "n_labels",
                      "labels": [{"label", "n_parents", "n_cells"}, ...]}, ...],
          "fix": {"split": {...}, "drop": {...}},   # shared="ask", and a repair would do
          "applied": {"policy", ...},       # a policy given and needed
+         "tree": {...},                    # with `tree`, when ok
          "parent_maps": [{child: parent}, ...]}   # chain[k+1] -> chain[k], when ok
 
     `applied` holds what the importer needs to repair the cells — `leaf_map`
@@ -337,7 +416,7 @@ def resolve_hierarchy(obs, columns, leaf=None, max_levels: int = MAX_LEVELS, *,
     distinct label combinations, never on the cells.
     """
     out = {"ok": False, "chain": [], "n_categories": [], "n_cells": 0, "errors": [],
-           "shared": [], "parent_maps": []}
+           "links": [], "shared": [], "parent_maps": []}
 
     def fail(msg):
         out["errors"].append(msg)
@@ -378,18 +457,22 @@ def resolve_hierarchy(obs, columns, leaf=None, max_levels: int = MAX_LEVELS, *,
                     f"'{c}' has more categories ({n_all[c]}) than '{leaf}' "
                     f"({n_all[leaf]}), so it cannot be a coarser level")
             out["n_categories"] = [n_all[c] for c in chain]
+            out["too_fine"] = too_fine
             return out
 
     finest = chain[-1]
     sub = combos[combos[finest].notna()]
     out["n_categories"] = [int(sub[c].nunique(dropna=True)) for c in chain]
 
-    errors, levels, maps = _check_chain(sub, chain)
+    errors, levels, maps, links = _check_chain(sub, chain)
+    out["links"] = links
     if errors or (levels and shared is None):
         out["errors"] = errors + [_shared_error(e, sub) for e in levels]
         return out
     if not levels:
         out.update(ok=True, parent_maps=maps)
+        if tree:
+            out["tree"] = tree_preview(sub, chain, maps)
         return out
 
     out["shared"] = [{"parent": e["parent"], "child": e["child"], "n_labels": len(e["labels"]),
@@ -397,20 +480,22 @@ def resolve_hierarchy(obs, columns, leaf=None, max_levels: int = MAX_LEVELS, *,
                                  for lab, p, n in e["labels"][:_LISTED]]}
                      for e in levels]
     if shared == "ask":
-        out["fix"] = _fix_preview(sub, chain, out["n_cells"])
+        out["fix"] = _fix_preview(sub, chain, out["n_cells"], tree=tree)
         return out
 
     fixed, applied = (_split if shared == "split" else _drop)(sub, chain)
     if fixed.empty:
         return fail(f"no cell with a '{finest}' label is left once the categories under "
                     "more than one parent are dropped")
-    errors, rest, maps = _check_chain(fixed, chain)
+    errors, rest, maps, _ = _check_chain(fixed, chain)
     if errors or rest:            # the policies repair exactly these breaks
         out["errors"] = errors + [_shared_error(e, fixed) for e in rest]
         return out
     out.update(ok=True, parent_maps=maps,
                n_categories=[int(fixed[c].nunique(dropna=True)) for c in chain],
                applied={"policy": shared, **applied, "leaf_counts": _leaf_counts(fixed, finest)})
+    if tree:
+        out["tree"] = tree_preview(fixed, chain, maps)
     return out
 
 
@@ -531,7 +616,7 @@ def distinct_label_combos(path: str, columns) -> "tuple[object, list[str]]":
 
 
 def resolve_hierarchy_files(paths, columns, leaf=None, max_levels: int = MAX_LEVELS, *,
-                            shared=None) -> dict:
+                            shared=None, tree: bool = False) -> dict:
     """resolve_hierarchy() over several .h5ad files at once — the sections of
     one import. Only each file's distinct label combinations are read and
     unioned, so the verdict covers every cell of every file. A column missing
@@ -551,13 +636,13 @@ def resolve_hierarchy_files(paths, columns, leaf=None, max_levels: int = MAX_LEV
     partly = {c: fs for c, fs in missing_in.items() if len(fs) < len(paths)}
     if partly:
         return {"ok": False, "chain": [], "n_categories": [], "n_cells": 0, "parent_maps": [],
-                "shared": [],
+                "links": [], "shared": [],
                 "errors": [f"'{c}' is missing from {len(fs)} of {len(paths)} files "
                            f"(e.g. {_quote(fs[:_MAX_EXAMPLES])})" for c, fs in partly.items()]}
     union = pd.concat(frames, ignore_index=True).reindex(columns=wanted + ["_n"])
     union["_n"] = union["_n"].fillna(0)
     return resolve_hierarchy(union, columns, leaf=leaf, max_levels=max_levels,
-                             count_col="_n", shared=shared)
+                             count_col="_n", shared=shared, tree=tree)
 
 
 def ancestors_of(leaf_labels, parent_maps) -> list[list]:

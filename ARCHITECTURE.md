@@ -767,7 +767,7 @@ their own space, and without the key every layer stays in the file's coordinates
 | GET    | `/api/pathways/aliases`          | `?dataset=…&species=…` — the symbols that should find each of the dataset's genes: renamed genes' current symbols and unambiguous aliases (NCBI Gene). |
 | POST   | `/api/expression/norm`           | Body: `{dataset, atlas_composition?}` — the one analysis scale (backend/expression.py): each cell's CP10K scale for the cells the browser holds (base64 f32, in its composition's order), each gene's mean log1p(CP10K) over every cell of the sections shown (`atlas.statistics_meta`, whatever Detail draws; base64 f64), `means_n_cells`, and the value record. 400 `scaled_values`; 400 `bad_composition` for a section the atlas lacks. |
 | POST   | `/api/niche_counts`              | Body: `{dataset, field, atlas_composition?}` — the joint (niche × cell type) counts of the niche column `field`, one table per section, over every cell of the sections shown (`atlas.statistics_meta`; every section without a composition; a flat dataset per section of its `section_idx`, else one table): `{status, field, niches, cell_types, n_cells, n_counted, composition_key, sections: [{section_id, n_cells, n_counted, counts (niche-major, n_niches × n_types)}]}` (backend/nicheenrichment.py, cached per composition key). 400 `unknown_field`, `no_cell_types`, `bad_composition`. |
-| POST   | `/api/validate_hierarchy`        | Body: `{h5ad_path \| h5ad_paths: [...], leaf?, columns}` — orders the columns coarse → fine and checks that they nest; `{ok, chain, n_categories, n_cells, errors, shared, fix?}` (`shared`/`fix`: a cell-type category under more than one parent, and what splitting it or dropping its cells would do). Reads `.obs` only (codes only, with h5py, across many files). |
+| POST   | `/api/validate_hierarchy`        | Body: `{h5ad_path \| h5ad_paths: [...], leaf?, columns}` — orders the columns coarse → fine and checks that they nest; `{ok, chain, n_categories, n_cells, errors, links, too_fine?, shared, fix?, tree?}` (`links`: how each level sits under the one above, `ok` / `shared` / `orphans`; `shared`/`fix`: a cell-type category under more than one parent, and what splitting it or dropping its cells would do; `tree`: the tree a hierarchy that nests makes, in the `meta.hierarchies` shape plus the finest labels and their cells, at most `TREE_MAX_LEAVES` leaves — each repair in `fix` carries its own). Reads `.obs` only (codes only, with h5py, across many files). |
 
 `/api/region_summary` and `/api/region_compare` need every cell of the regions,
 so they run on the server; the region panel and the Region comparison window
@@ -1427,14 +1427,21 @@ it safe on a disk that fills up:
 `frontend/js/hierarchy.js` (`HIERARCHY`: model, tree, dendrogram) + the
 `hierarchy` option of `makeCategoricalTab` in `tabs.js`.
 
-**Import.** The wizard offers two optional checkbox lists: up to 4 coarser
+**Import.** The wizard offers two optional hierarchy editors: up to 4 coarser
 columns above the cell-type column (`celltype_hierarchy_obs`) and 2–5 niche
-columns (`niche_hierarchy_obs`); the atlas form offers the first. Order does not
-matter: `resolve_hierarchy()` sorts them coarse → fine by category count and
-accepts them only if every category maps to exactly one category of the level
-above, over the cells that carry a finest-level label. That single rule is the
-whole gate, and the refusal names the categories that break it. The wizard
-shows the verdict as columns are ticked (`/api/validate_hierarchy`); the
+columns (`niche_hierarchy_obs`); the atlas form offers the first as a list of
+toggles. Order does not matter: `resolve_hierarchy()` sorts them coarse → fine
+by category count and accepts them only if every category maps to exactly one
+category of the level above, over the cells that carry a finest-level label.
+That single rule is the whole gate, and the refusal names the categories that
+break it. The wizard asks as levels are added (`/api/validate_hierarchy`) and
+shows the answer in each editor's sheet (wizard.js `syncHierarchyEditor`,
+`renderHierarchyPreview`): the chosen columns as a ladder, coarse → fine, closed
+by the cell-type column, each step marked with how it nests (`links`); every
+other candidate as a chip that adds it; and the tree the levels make, drawn from
+the reply's `tree` by `HIERARCHY.fromTree` / `renderPreview` (a labelled variant
+of the viewer's dendrogram that condenses hundreds of leaves into the sheet's
+width). The bench tile shows the same tree, small, with the levels. The
 converter runs the same check again and drops a failing hierarchy with a WARN —
 it never blocks an import.
 

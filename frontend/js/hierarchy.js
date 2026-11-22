@@ -13,6 +13,11 @@
 // The dendrogram: a leaf colour bar, one band per coarser level above it and a
 // bracket tree on top; click a band or a leaf to isolate it, click empty space
 // to show everything again. It draws any number of levels.
+//
+// The import wizard draws the same tree before anything is converted, from
+// the tree /api/validate_hierarchy describes: fromTree makes the model,
+// renderPreview a labelled variant of the dendrogram for its sheet, and
+// renderGhost the dotted shape of one while there is none yet.
 
 const HIERARCHY = {
   MAX_LEVELS: 5,
@@ -264,9 +269,20 @@ const HIERARCHY = {
       }
       s += `</g>`;
     });
-    // Brackets, finest tier first: each group joins its children's centres
-    // one row down and sends a stem up to its own row; the root joins tier 0.
     s += `<g class="hd-brackets">`;
+    for (const g of HIERARCHY._brackets(tree, cx, yRow)) {
+      s += line(g.x1, g.y1, g.x2, g.y2, g.root ? "hd-tree hd-root" : "hd-tree");
+    }
+    s += `</g></svg>`;
+    host.innerHTML = s;
+  },
+
+  // The bracket tree as segments {t, x1, y1, x2, y2, root?}, finest tier
+  // first: each group joins its children's centres one row down and sends a
+  // stem up to its own row; the root joins tier 0. `cx(i)` is the centre of
+  // the i-th leaf in leafOrder, `yRow(k)` the height of row k (0 = the root).
+  _brackets(tree, cx, yRow) {
+    const T = tree.tiers.length, segs = [];
     let below = null;
     for (let t = T - 1; t >= 0; t--) {
       const yb = yRow(t + 1), yt = yRow(t);
@@ -280,16 +296,247 @@ const HIERARCHY = {
           xa = Math.min(...inner); xb = Math.max(...inner);
         }
         const xc = 0.5 * (xa + xb);
-        s += line(xa, yb, xb, yb) + line(xc, yb, xc, yt);
+        segs.push({ t, x1: xa, y1: yb, x2: xb, y2: yb }, { t, x1: xc, y1: yb, x2: xc, y2: yt });
         here.push({ xc, lo: node.lo, hi: node.hi });
       }
       below = here;
     }
     if (below && below.length) {
       const xs = below.map(c => c.xc);
-      s += line(Math.min(...xs), yTreeTop, Math.max(...xs), yTreeTop, "hd-tree hd-root");
+      segs.push({ t: -1, root: true, x1: Math.min(...xs), y1: yRow(0), x2: Math.max(...xs), y2: yRow(0) });
     }
-    s += `</g></svg>`;
+    return segs;
+  },
+
+  // ---- preview ---------------------------------------------------------------
+  // A tree described before any import (/api/validate_hierarchy's `tree`:
+  // levels, parents, the finest labels and their cells) as the model above,
+  // so buildTree and both renderers take it. Each level is coloured as an
+  // import colours one without a colour column: the automatic palette over
+  // its labels, most cells first. Null when the arrays do not make a tree.
+  fromTree(t) {
+    if (!t || !Array.isArray(t.leaf_labels) || !t.leaf_labels.length || !Array.isArray(t.levels)
+        || !t.levels.length || !Array.isArray(t.parents) || t.parents.length !== t.levels.length) return null;
+    const n = t.leaf_labels.length;
+    const chain = Array.isArray(t.chain) ? t.chain : [];
+    const paint = (labels) => {
+      const pal = typeof paletteForN === "function" ? paletteForN(labels.length) : [];
+      const out = {};
+      labels.forEach((l, i) => { if (!(l in out)) out[l] = pal[i] || "#888888"; });
+      return out;
+    };
+    const levels = [];
+    for (let k = 0; k < t.levels.length; k++) {
+      const lvl = t.levels[k] || {};
+      const labels = lvl.labels, raw = t.parents[k];
+      if (!Array.isArray(labels) || !labels.length || !Array.isArray(raw) || raw.length !== n) return null;
+      const parents = new Int32Array(n);
+      for (let i = 0; i < n; i++) {
+        const p = raw[i];
+        if (!(Number.isInteger(p) && p >= 0 && p < labels.length)) return null;
+        parents[i] = p;
+      }
+      levels.push({ k, field: null, sourceObs: lvl.source_obs || chain[k] || `level ${k + 1}`,
+                    labels, colors: paint(labels), parents });
+    }
+    for (let k = 1; k < levels.length; k++) {
+      const up = new Int32Array(levels[k].labels.length).fill(-1);
+      for (let i = 0; i < n; i++) {
+        const g = levels[k].parents[i], p = levels[k - 1].parents[i];
+        if (up[g] === -1) up[g] = p;
+        else if (up[g] !== p) return null;
+      }
+    }
+    return {
+      kind: "preview", n, depth: levels.length, levels,
+      leaf: { field: null, sourceObs: chain[chain.length - 1] || "leaf",
+              labels: t.leaf_labels, colors: paint(t.leaf_labels) },
+    };
+  },
+
+  // The dendrogram at the host's own width, in pixels, so it can carry
+  // names: each level is a row named in a gutter on the left, a group is
+  // named inside its band where the name fits, and the finest categories are
+  // named under their bar while each has room for a line of text. With more
+  // of them the bar is one strip of colour, and a tier of brackets too dense
+  // to read is left to its band. Pointing names what is under the pointer:
+  // opts.onHover({level, label, path, leaves, cells} | null), `level` being
+  // the tier, or the depth for a leaf.
+  //   opts.width   px; default the host's width
+  //   opts.names   [{name, n}] per row, coarse -> fine, for the gutter
+  renderPreview(host, tree, model, opts = {}) {
+    if (!host) return;
+    const n = tree.leafOrder.length;
+    if (!n) { host.innerHTML = ""; return; }
+    const esc = HIERARCHY._esc, f = (v) => v.toFixed(1);
+    const T = tree.tiers.length;
+    const W = Math.max(240, Math.round(opts.width || host.clientWidth || 640));
+    const names = opts.names || [];
+    const gut = W >= 420 && names.length ? Math.min(156, Math.round(W * 0.2)) : 0;
+    const x0 = gut ? gut + 12 : 1, PW = W - x0 - 2;
+    const rowH = 12, bandH = 18, gapY = 3, leafH = 20, CH = 6.3;   // CH: one mono character at 10.5px
+    const yRow = (k) => 5 + rowH * k;
+    const yBand = (t) => yRow(T) + 5 + t * (bandH + gapY);
+    const yLeaf = yBand(T) + 1;
+    const lw = PW / n;
+    const lx = (i) => x0 + lw * i;
+    const cx = (i) => x0 + lw * (i + 0.5);
+    // Leaf names, slanted, while each leaf has room for a line of text (the
+    // first ones lean into the gutter's empty corner).
+    const leafLabels = gut > 0 && n <= 64 && lw >= 14;
+    const cut = (s, max) => (s.length <= max ? s : `${s.slice(0, Math.max(1, max - 1))}…`);
+    const LEAF_CHARS = 18;
+    const longest = leafLabels ? Math.max(...tree.leafOrder.map(i => Math.min(LEAF_CHARS, String(model.leaf.labels[i]).length))) : 0;
+    const H = Math.ceil(yLeaf + leafH + (leafLabels ? 8 + 0.72 * longest * 6 : 3));
+    const ink = (hex) => {
+      const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ""));
+      if (!m) return "#fff";
+      const v = parseInt(m[1], 16), c = [(v >> 16) & 255, (v >> 8) & 255, v & 255]
+        .map(x => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); });
+      return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 0.36 ? "#14161d" : "#ffffff";
+    };
+
+    let s = `<svg class="hp-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img"`
+          + ` aria-label="${esc(names.map(r => `${r.n} ${r.name}`).join(" › "))}">`;
+    // Brackets: a tier with more groups than its width can show is left out.
+    s += `<g class="hp-brackets">`;
+    for (const g of HIERARCHY._brackets(tree, cx, yRow)) {
+      if (!g.root && tree.tiers[g.t].length > PW / 4) continue;
+      s += `<line class="hp-tree${g.root ? " hp-root" : ""}" x1="${f(g.x1)}" y1="${f(g.y1)}" x2="${f(g.x2)}" y2="${f(g.y2)}"></line>`;
+    }
+    s += `</g>`;
+    tree.tiers.forEach((runs, t) => {
+      const y = yBand(t);
+      s += `<g class="hp-tier" data-tier="${t}">`;
+      for (const node of runs) {
+        const xa = lx(node.lo), xb = lx(node.hi), w = xb - xa;
+        const inset = w > 4 ? 0.75 : 0;
+        const fill = HIERARCHY.color(model, node), label = String(HIERARCHY.label(model, node));
+        s += `<rect class="hp-band" x="${f(xa + inset)}" y="${y}" width="${f(Math.max(0.6, w - 2 * inset))}" height="${bandH}" rx="2" fill="${esc(fill)}"></rect>`;
+        const fit = Math.floor((w - 10) / CH);
+        if (fit >= Math.min(4, label.length)) {
+          s += `<text class="hp-band-text" x="${f(xa + 5)}" y="${y + bandH / 2}" fill="${ink(fill)}">${esc(cut(label, fit))}</text>`;
+        }
+      }
+      s += `</g>`;
+    });
+    s += `<g class="hp-leaves">`;
+    const leafGap = lw >= 3 ? 0.5 : 0;
+    tree.leafOrder.forEach((leafIdx, i) => {
+      const node = tree.leafNodes[leafIdx];
+      s += `<rect class="hp-leaf" x="${f(lx(i) + leafGap)}" y="${yLeaf}" width="${f(Math.max(0.35, lw - 2 * leafGap + (leafGap ? 0 : 0.35)))}" height="${leafH}"`
+         + ` fill="${esc(HIERARCHY.color(model, node))}"></rect>`;
+    });
+    s += `</g>`;
+    if (leafLabels) {
+      s += `<g class="hp-leaf-names">`;
+      const yl = yLeaf + leafH + 7;
+      tree.leafOrder.forEach((leafIdx, i) => {
+        const x = cx(i);
+        s += `<text class="hp-leaf-text" x="${f(x)}" y="${f(yl)}" transform="rotate(-45 ${f(x)} ${f(yl)})">${esc(cut(String(model.leaf.labels[leafIdx]), LEAF_CHARS))}</text>`;
+      });
+      s += `</g>`;
+    }
+    // Pointing at a node veils everything outside its leaves and outlines it.
+    s += `<rect class="hp-veil" hidden></rect><rect class="hp-veil" hidden></rect><rect class="hp-hl" hidden></rect>`;
+    s += `<rect class="hp-hit" x="${x0}" y="0" width="${f(PW)}" height="${f(yLeaf + leafH)}"></rect></svg>`;
+
+    // The gutter: one name per row, level by level, then the finest.
+    let g = "";
+    if (gut) {
+      const rows = [...Array(T).keys()].map(t => ({ y: yBand(t), h: bandH })).concat([{ y: yLeaf, h: leafH }]);
+      rows.forEach((r, k) => {
+        const nm = names[k];
+        if (!nm) return;
+        g += `<div class="hp-lvl" style="top:${r.y}px;height:${r.h}px;width:${gut}px" title="${esc(nm.name)}">`
+           + `<span class="hp-lvl-name">${esc(nm.name)}</span><span class="hp-lvl-n">${esc(nm.n)}</span></div>`;
+      });
+    }
+    host.innerHTML = `<div class="hp" style="height:${H}px">${g}${s}</div>`;
+
+    // Pointing: which node is under the pointer, by row and by leaf.
+    const svg = host.querySelector(".hp-svg");
+    const hl = svg.querySelector(".hp-hl"), veils = [...svg.querySelectorAll(".hp-veil")];
+    const hide = () => { for (const el of [hl, ...veils]) el.setAttribute("hidden", ""); };
+    const put = (el, x, y, w, h) => {
+      if (!(w > 0.5)) { el.setAttribute("hidden", ""); return; }
+      el.setAttribute("x", f(x)); el.setAttribute("y", f(y));
+      el.setAttribute("width", f(w)); el.setAttribute("height", f(h));
+      el.removeAttribute("hidden");
+    };
+    const nodeAt = (x, y) => {
+      if (x < x0 || x > x0 + PW || y > yLeaf + leafH) return null;
+      const i = Math.max(0, Math.min(n - 1, Math.floor((x - x0) / lw)));
+      const leafNode = tree.leafNodes[tree.leafOrder[i]];
+      if (y >= yLeaf - 1) return leafNode;
+      let tier = -1;
+      for (let t = 0; t < T; t++) if (y >= yBand(t) - 1 && y < yBand(t) + bandH + 1) tier = t;
+      if (tier < 0) for (let t = 0; t < T; t++) if (y >= yRow(t) && y < yRow(t + 1)) tier = t;
+      if (tier < 0) tier = 0;
+      let node = leafNode;
+      while (node && !(node.isGroup && node.level === tier)) node = node.parent;
+      return node || leafNode;
+    };
+    let last = null;
+    const onMove = (e) => {
+      const r = svg.getBoundingClientRect();
+      const node = nodeAt(e.clientX - r.left, e.clientY - r.top);
+      if (node === last) return;
+      last = node;
+      if (!node) { hide(); if (opts.onHover) opts.onHover(null); return; }
+      const xa = lx(node.lo), xb = lx(node.hi);
+      const y = node.isGroup ? yBand(node.level) : yLeaf;
+      const h = node.isGroup ? bandH : leafH;
+      const top = yBand(0) - 2, bottom = yLeaf + leafH + 1;
+      put(veils[0], x0 - 1, top, xa - x0 + 1, bottom - top);
+      put(veils[1], xb, top, x0 + PW + 1 - xb, bottom - top);
+      put(hl, xa - 1, y - 1, Math.max(2, xb - xa + 2), h + 2);
+      if (opts.onHover) {
+        const path = [];
+        for (let p = node; p; p = p.parent) path.unshift(String(HIERARCHY.label(model, p)));
+        opts.onHover({ level: node.isGroup ? node.level : T, label: path[path.length - 1], path,
+                       leaves: node.hi - node.lo, cells: node.count });
+      }
+    };
+    svg.addEventListener("pointermove", onMove);
+    svg.addEventListener("pointerleave", () => { last = null; hide(); if (opts.onHover) opts.onHover(null); });
+  },
+
+  // The shape of a dendrogram with nothing in it yet, dotted: `depth` coarser
+  // rows above a leaf bar, at the host's size (no text).
+  renderGhost(host, depth) {
+    if (!host) return;
+    const T = Math.max(1, Math.min(HIERARCHY.MAX_LEVELS - 1, depth | 0));
+    const W = 300, rowH = 9, bandH = 9, gapY = 3, leafH = 11;
+    const yRow = (k) => 2 + rowH * k;
+    const yBand = (t) => yRow(T) + 4 + t * (bandH + gapY);
+    const yLeaf = yBand(T);
+    const H = yLeaf + leafH + 1;
+    // A fixed, plausible shape: three groups, then each split in two.
+    const groups = [[0, 0.42], [0.42, 0.72], [0.72, 1]];
+    const tiers = [groups];
+    for (let t = 1; t < T; t++) {
+      tiers.push(tiers[t - 1].flatMap(([a, b]) => { const m = a + (b - a) * (0.45 + 0.1 * t); return [[a, m], [m, b]]; }));
+    }
+    const X = (u) => 2 + (W - 4) * u;
+    let s = `<svg class="hp-ghost" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">`;
+    let below = tiers[T - 1].map(([a, b]) => ({ a, b, c: (a + b) / 2 }));
+    for (let t = T - 1; t >= 0; t--) {
+      const here = t === T - 1 ? below : tiers[t].map(([a, b]) => {
+        const kids = below.filter(k => k.a >= a - 1e-9 && k.b <= b + 1e-9).map(k => k.c);
+        return { a, b, c: (Math.min(...kids) + Math.max(...kids)) / 2, lo: Math.min(...kids), hi: Math.max(...kids) };
+      });
+      for (const g of here) {
+        const lo = t === T - 1 ? g.a + (g.b - g.a) * 0.2 : g.lo, hi = t === T - 1 ? g.b - (g.b - g.a) * 0.2 : g.hi;
+        s += `<path d="M${X(lo)} ${yRow(t + 1)}H${X(hi)}M${X(g.c)} ${yRow(t + 1)}V${yRow(t)}"></path>`;
+      }
+      below = here;
+    }
+    s += `<path d="M${X(Math.min(...below.map(g => g.c)))} ${yRow(0)}H${X(Math.max(...below.map(g => g.c)))}"></path>`;
+    tiers.forEach((runs, t) => {
+      for (const [a, b] of runs) s += `<rect x="${X(a) + 1}" y="${yBand(t)}" width="${X(b) - X(a) - 2}" height="${bandH}" rx="2"></rect>`;
+    });
+    s += `<rect x="${X(0) + 1}" y="${yLeaf}" width="${X(1) - X(0) - 2}" height="${leafH}" rx="2"></rect></svg>`;
     host.innerHTML = s;
   },
 

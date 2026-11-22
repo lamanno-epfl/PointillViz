@@ -23,7 +23,7 @@ Routes:
     POST /api/introspect_image               → {path, cell_extent?, units?} → an image file's size, channels, scale hint
     POST /api/introspect_mask                → {path, label_image?, h5ad_path, spatial_key?, scale?, offset?, link?} → label masks, link proposal
     POST /api/validate_colors                → {h5ad_path, pairs} → color validation
-    POST /api/validate_hierarchy             → {h5ad_path | h5ad_paths, leaf?, columns} → nesting check
+    POST /api/validate_hierarchy             → {h5ad_path | h5ad_paths, leaf?, columns} → nesting check + tree
     POST /api/convert                        → {h5ad_path, schema} → dataset
     POST /api/region_summary                 → {dataset, cell_indices, geometry?, atlas_composition?} → summary
     POST /api/region_compare                 → {dataset, a, b, part, atlas_composition?} → region A vs B (backend/region.py)
@@ -2092,11 +2092,19 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
         the finest of `columns` is the leaf (niches). `h5ad_paths` checks the
         union of several files — a multi-section import or an atlas.
         Reply: backend.hierarchy.resolve_hierarchy()'s verdict without the
-        parent maps — {ok, chain, n_categories, n_cells, errors, shared,
-        fix?}. A cell-type hierarchy (with `leaf`) can be repaired where a
-        category sits under more than one parent: `shared` names those
-        categories and `fix` says what splitting them or dropping their cells
-        would do. A niche hierarchy has no repair, so they are `errors`.
+        parent maps — {ok, chain, n_categories, n_cells, errors, links,
+        too_fine?, shared, fix?, tree?}. A cell-type hierarchy (with `leaf`)
+        can be repaired where a category sits under more than one parent:
+        `shared` names those categories and `fix` says what splitting them or
+        dropping their cells would do. A niche hierarchy has no repair, so
+        they are `errors`. `links` says how each level sits under the one
+        above it.
+
+        `tree` is the tree a hierarchy that nests makes, in meta.hierarchies'
+        shape plus the finest labels and their cells (tree_preview), for the
+        wizard to draw; each repair in `fix` carries its own. Its size is
+        bounded (hierarchy.TREE_MAX_LEAVES finest categories, the most
+        common, and labels of bounded length), whatever the columns hold.
 
         Reads only .obs, like /api/validate_colors, so the wizard can say
         whether a hierarchy will be kept without paying for a conversion.
@@ -2121,12 +2129,12 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
             for p in paths:
                 if not os.path.isfile(p):
                     raise FileNotFoundError(p)
-            res = resolve_hierarchy_files(paths, columns, leaf=leaf, shared=shared)
+            res = resolve_hierarchy_files(paths, columns, leaf=leaf, shared=shared, tree=True)
         else:
             import anndata as ad
             a = ad.read_h5ad(self._resolve_h5ad_path(body), backed="r")
             try:
-                res = resolve_hierarchy(a.obs, columns, leaf=leaf, shared=shared)
+                res = resolve_hierarchy(a.obs, columns, leaf=leaf, shared=shared, tree=True)
             finally:
                 try:
                     a.file.close()

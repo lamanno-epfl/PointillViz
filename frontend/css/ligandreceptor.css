@@ -191,6 +191,8 @@
 .lr-matrix-head { display: flex; align-items: center; gap: 8px; }
 .lr-matrix-limit { width: auto; min-width: 0; height: 24px; padding: 0 22px 0 6px; font-size: var(--fs-11); }
 .lr-matrix-legend { flex: 1; min-width: 0; }
+/* What a square holds, for the measure shown. */
+.lr-matrix-help { flex: none; }
 .lr-matrix { display: block; }
 .lr-matrix-scroll { overflow: hidden; max-width: 100%; }
 .lr-matrix-tip {

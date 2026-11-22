@@ -129,6 +129,16 @@
     nz: "A pair whose ligand or receptor is non-zero in fewer than this share of the cells is not scored.",
     thresh: "A cell counts as expressing the ligand or the receptor only above this value (log1p CP10K).",
   };
+  // What one square of the sender × receiver heatmap holds, per measure.
+  const MATRIX_HELP = {
+    morans: "Rows are senders, columns receivers. A square is the part of the pair's Moran's R that "
+      + "comes from cells of the receiver type and their neighbours of the sender type: the receptor "
+      + "in the cell times the ligand around it, both relative to their means. All squares add up "
+      + "to R; a negative square means one is high where the other is low.",
+    exposure: "Rows are senders, columns receivers. A square counts the receptor+ cells of the "
+      + "receiver type that have a ligand+ cell within the radius, filed under the type of that "
+      + "nearest ligand+ cell.",
+  };
   const help = (title, text) => globalThis.PARAM_HELP?.html(title, text) ?? "";
 
   const LR = {
@@ -395,6 +405,7 @@
                 <option value="0">All</option>
               </select>
               <div class="lr-matrix-legend"></div>
+              ${globalThis.PARAM_HELP?.html("the heatmap", MATRIX_HELP.morans, { cls: "lr-matrix-help" }) ?? ""}
             </div>
             <div class="lr-matrix-scroll">
               <canvas class="lr-matrix" width="10" height="10" role="img" aria-label="Sender by receiver heatmap"></canvas>
@@ -1393,6 +1404,8 @@
         tip.hidden = true; wrap.hidden = true; this._matrixPtr = null; this._matrixGeom = null; return;
       }
       wrap.hidden = false;
+      globalThis.PARAM_HELP?.set(p.querySelector(".lr-matrix-help"),
+        this._result.statistic === "exposure" ? MATRIX_HELP.exposure : MATRIX_HELP.morans);
       const types = mv.types, vals = mv.vals, basis = mv.basis;
       const weight = types.map((_, i) => types.reduce((sum, _, j) =>
         sum + Math.abs(basis[i][j] || 0) + Math.abs(basis[j][i] || 0), 0));

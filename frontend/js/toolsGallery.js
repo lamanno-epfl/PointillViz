@@ -902,7 +902,7 @@ const TOOLS_GALLERY = {
         if (g && g.mode === "polygon") {
           return `Distance from the polygon's edge in 10 sectors · ${bins} bins · ${metric}`;
         }
-        const band = g && g.bandPct != null ? g.bandPct : 10;
+        const band = g && typeof g.activeBandPct === "function" ? g.activeBandPct() : 10;
         const shape = g && g.mode === "curve" ? "curve" : "line";
         return `Projection onto the drawn ${shape} · ${bins} bins · band ${band}% · ${metric}`;
       },

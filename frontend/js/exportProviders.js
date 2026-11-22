@@ -599,7 +599,7 @@
           what: "Each cell's position relative to the drawn distance-gradient transect.",
           source: "GRADIENT.proj",
           mode: p.mode,
-          band_percent: num(G.bandPct),
+          band_percent: num(p.mode === "curve" ? G.curveBandPct : G.bandPct),
           transect_length: num(p.len),
           band_half_width: num(p.bandHalf),
           geometry: p.mode === "line" ? { a: p.a, b: p.b }
@@ -963,7 +963,7 @@
           smoothing: G.smooth > 0
             ? `Whittaker–Eilers, lambda = ${G.smooth}; empty bins carry no weight`
             : "none (lambda = 0): the bins as measured",
-          band_percent: p.mode === "polygon" ? null : num(G.bandPct),
+          band_percent: p.mode === "polygon" ? null : num(p.mode === "curve" ? G.curveBandPct : G.bandPct),
           band_half_width: p.mode === "polygon" ? null : num(p.bandHalf),
           transect_length: p.mode === "polygon" ? null : num(p.len),
           polygon: p.mode === "polygon" ? {

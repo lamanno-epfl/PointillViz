@@ -6,8 +6,9 @@
 //   curve    an open curve the user draws. The line mode generalised: a cell
 //            within the band projects onto its NEAREST point of the curve, and
 //            its position is the arc length from the curve's start to that
-//            point. The band's half-width is the Band % of the curve's length,
-//            exactly as it is of the line's.
+//            point. The band's half-width is a Band % of the curve's length,
+//            as it is of the line's; the curve keeps its own Band % (1% by
+//            default, the line's is 10%).
 //   polygon  radial, in 10 angular sectors around a closed polygon.
 // Algorithm: Whittaker–Eilers smoother + Catmull–Rom rendering +
 // ray-polygon intersection + per-sector adaptive height.
@@ -69,7 +70,8 @@ const GRADIENT = {
   // Tuning (synced with sliders)
   bins: 30,
   smooth: 2,                   // the smoother's lambda itself; 0 = off
-  bandPct: 10,                 // line + curve: % of length
+  bandPct: 10,                 // line: % of length
+  curveBandPct: 1,             // curve: % of length (see activeBandPct)
   polyRadius: 500,             // polygon outer mode (data units)
   polyBandPct: 100,            // polygon sector angular tolerance
   polyDirection: "outer",      // "outer" | "inner"
@@ -186,7 +188,7 @@ const GRADIENT = {
     EXPORT_ADD.plot(popup, {
       id: "gradient.transect", tab: null, label: "this gradient", slot: ".analysis-popup-head",
       key: () => (this.active && this.transect && this.feature && geomKey())
-        ? `grad:${VIEWER.meta ? VIEWER.meta.name : ""}:${JSON.stringify(this.feature)}:${this.mode}:${geomKey()}:${this.bins}:${this.smooth}:${this.bandPct}:${this.metric}` : null,
+        ? `grad:${VIEWER.meta ? VIEWER.meta.name : ""}:${JSON.stringify(this.feature)}:${this.mode}:${geomKey()}:${this.bins}:${this.smooth}:${this.activeBandPct()}:${this.metric}` : null,
       title: () => `Gradient of ${this.transect.label || this.feature} · ${shape()}`,
       data: () => {
         const t = this.transect, rows = [];
@@ -197,7 +199,7 @@ const GRADIENT = {
           const geometry = this.mode === "line"
             ? { mode: "line", a: this.line.a, b: this.line.b, band_pct: this.bandPct, feature: this.feature, kind: t.kind }
             : { mode: "curve", control_points: this.curve.control.map(p => ({ x: p.x, y: p.y })), length: this.curve.total,
-                band_pct: this.bandPct, feature: this.feature, kind: t.kind };
+                band_pct: this.curveBandPct, feature: this.feature, kind: t.kind };
           return { columns,
                    tables: [{ name: "gradient_transect", columns: ["bin", "fraction_a_to_b", "distance", "mean", "pct_expressing", "cells", "expressing"], rows }],
                    objects: { gradient_geometry: geometry } };
@@ -217,7 +219,7 @@ const GRADIENT = {
         return got.canvas;
       },
       params: () => ({ feature: (this.transect && this.transect.label) || (typeof this.feature === "string" ? this.feature : JSON.stringify(this.feature)), mode: this.mode, bins: this.bins, smooth: this.smooth, metric: this.metric,
-                       band_pct: this.mode === "polygon" ? this.polyBandPct : this.bandPct, radius: this.mode === "polygon" ? this.polyRadius : null,
+                       band_pct: this.mode === "polygon" ? this.polyBandPct : this.activeBandPct(), radius: this.mode === "polygon" ? this.polyRadius : null,
                        direction: this.mode === "polygon" ? this.polyDirection : null, cells: this.transect && this.transect.proj ? this.transect.proj.countIn : null }),
       fields: () => [
         { key: "bins", label: "Bins", type: "range", min: 5, max: 100, step: 1 },
@@ -232,7 +234,8 @@ const GRADIENT = {
                       poly: this.poly ? this.poly.map(p => ({ x: p.x, y: p.y })) : null, polyClosed: !!this.polyClosed, polyDirection: this.polyDirection,
                       // A curve is its control points and its number of segments: rebuilt from them, it is the same curve.
                       curve: this.curve ? { control: this.curve.control.map(p => ({ x: p.x, y: p.y })), total: this.curve.total, segments: this.curve.xs.length - 1 } : null,
-                      bins: this.bins, smooth: this.smooth, bandPct: this.bandPct, polyRadius: this.polyRadius, polyBandPct: this.polyBandPct, metric: this.metric,
+                      // bandPct is the Band % of the mode kept: Line's or Curve's.
+                      bins: this.bins, smooth: this.smooth, bandPct: this.activeBandPct(), polyRadius: this.polyRadius, polyBandPct: this.polyBandPct, metric: this.metric,
                       camera: EXPORT_ADD._cameraRecipe() }),
       leave: () => this.setActive(false),
       restore: async (st) => {
@@ -243,14 +246,15 @@ const GRADIENT = {
         this.mode = (st.mode === "polygon" || st.mode === "curve") ? st.mode : "line";
         this._syncModeControls();
         this.feature = st.feature;
-        this.metric = st.metric || "both";
+        this.metric = st.metric || "mean";
         document.querySelectorAll("[data-grad-metric]").forEach(b => b.classList.toggle("active", b.dataset.gradMetric === this.metric));
         this.polyDirection = st.polyDirection || "outer";
         document.querySelectorAll("[data-grad-dir]").forEach(b => b.classList.toggle("active", b.dataset.gradDir === this.polyDirection));
         const slider = (id, valId, v, fmt) => { const sl = document.getElementById(id), lbl = document.getElementById(valId); if (!Number.isFinite(v)) return; if (sl) sl.value = String(v); if (lbl) lbl.textContent = fmt(v); };
         if (Number.isFinite(st.bins)) this.bins = st.bins; slider("gradient-bins", "gradient-bins-val", this.bins, v => `${v | 0}`);
         if (Number.isFinite(st.smooth)) this.smooth = st.smooth; slider("gradient-smooth", "gradient-smooth-val", this.smooth, v => `${v | 0}`);
-        if (Number.isFinite(st.bandPct)) this.bandPct = st.bandPct; slider("gradient-band", "gradient-band-val", this.bandPct, v => `${v | 0}%`);
+        if (Number.isFinite(st.bandPct)) this._setActiveBandPct(st.bandPct);
+        this._syncBandSlider();
         if (Number.isFinite(st.polyRadius)) this.polyRadius = st.polyRadius; slider("gradient-radius", "gradient-radius-val", this.polyRadius, v => `${v | 0}`);
         if (Number.isFinite(st.polyBandPct)) this.polyBandPct = st.polyBandPct; slider("gradient-poly-band", "gradient-poly-band-val", this.polyBandPct, v => `${v | 0}%`);
         this._rebuildFeatureList("");
@@ -338,7 +342,7 @@ const GRADIENT = {
     };
     wire("gradient-bins",      "gradient-bins-val",      v => `${v|0}`,        v => this.bins = v|0);
     wire("gradient-smooth",    "gradient-smooth-val",    i => gradientSmoothText(GRADIENT_SMOOTH_LEVELS[i]), i => this.smooth = GRADIENT_SMOOTH_LEVELS[i]);
-    wire("gradient-band",      "gradient-band-val",      v => `${v|0}%`,       v => this.bandPct = v);
+    wire("gradient-band",      "gradient-band-val",      v => `${v|0}%`,       v => this._setActiveBandPct(v));
     wire("gradient-radius",    "gradient-radius-val",    v => `${v|0}${(VIEWER.meta?.spatial?.units || "u")[0]==="µ"?"µm":""}`, v => this.polyRadius = v);
     wire("gradient-poly-band", "gradient-poly-band-val", v => `${v|0}%`,       v => this.polyBandPct = v);
     const smoothSlider = document.getElementById("gradient-smooth");
@@ -356,6 +360,7 @@ const GRADIENT = {
       window.addEventListener("mousemove", e => this._onMouseMove(e));
       window.addEventListener("mouseup",   e => this._onMouseUp(e));
       wrap.addEventListener("dblclick", e => this._onDoubleClick(e));
+      wrap.addEventListener("wheel", e => this._forwardWheel(e), { passive: false });
     }
 
     // Redraw overlay on viewport changes so chart stays anchored
@@ -407,6 +412,7 @@ const GRADIENT = {
   _setMode(mode) {
     this.mode = (mode === "curve" || mode === "polygon") ? mode : "line";
     this._syncModeControls();
+    this._syncBandSlider();
     this._clearGeom();
     this._redrawOverlay();
     this._renderPopupStatus();
@@ -488,7 +494,7 @@ const GRADIENT = {
 
     this.feature = selected.value;
     this.mode = "line";
-    this.metric = "both";
+    this.metric = "mean";
     this._clearGeom();
 
     // Keep the canonical controls in sync with the new state. This runs only
@@ -496,6 +502,7 @@ const GRADIENT = {
     document.querySelectorAll("[data-grad-metric]").forEach(btn =>
       btn.classList.toggle("active", btn.dataset.gradMetric === this.metric));
     this._syncModeControls();
+    this._syncBandSlider();
     const group = document.getElementById("gradient-feature-group");
     if (group) group.value = "__all__";
     const search = document.getElementById("gradient-feature-search");
@@ -567,6 +574,35 @@ const GRADIENT = {
   _setDeckPointerEvents(on) {
     const c = document.getElementById("deck-canvas");
     if (c) c.style.pointerEvents = on ? "" : "none";
+  },
+  // While the tool owns the pointer the map canvas takes no events (see
+  // _setDeckPointerEvents), so a wheel turn over the canvas area is handed to
+  // it here: its own controller zooms around the cursor, during a drawing as
+  // before one. The handed-on copy targets the canvas and is passed over.
+  _forwardWheel(e) {
+    if (!this.active || VIEWER._activeTool !== "gradient" || VIEWER.view3D) return;
+    const canvas = document.getElementById("deck-canvas");
+    if (!canvas || e.target === canvas) return;
+    e.preventDefault();
+    canvas.dispatchEvent(new WheelEvent("wheel", {
+      deltaX: e.deltaX, deltaY: e.deltaY, deltaZ: e.deltaZ, deltaMode: e.deltaMode,
+      clientX: e.clientX, clientY: e.clientY, screenX: e.screenX, screenY: e.screenY,
+      ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey,
+      bubbles: true, cancelable: true,
+    }));
+  },
+  // Line and Curve each keep their own Band %; the slider shows and sets the
+  // one of the mode on screen.
+  activeBandPct() { return this.mode === "curve" ? this.curveBandPct : this.bandPct; },
+  _setActiveBandPct(v) {
+    if (this.mode === "curve") this.curveBandPct = v;
+    else this.bandPct = v;
+  },
+  _syncBandSlider() {
+    const v = this.activeBandPct();
+    const sl = document.getElementById("gradient-band"), lbl = document.getElementById("gradient-band-val");
+    if (sl && Number(sl.value) !== v) sl.value = String(v);
+    if (lbl) lbl.textContent = `${v | 0}%`;
   },
 
   // ---- mouse handlers ------------------------------------------------------
@@ -784,7 +820,7 @@ const GRADIENT = {
   _computeCurveProj() {
     const c = this.curve;
     if (!c || !VIEWER.fields || !(c.total >= 1)) return null;
-    const bandHalf = c.total * (this.bandPct / 100);
+    const bandHalf = c.total * (this.curveBandPct / 100);
     const t0 = (typeof performance !== "undefined") ? performance.now() : Date.now();
     const r = gradientCurveProject(VIEWER.fields.x, VIEWER.fields.y, c, bandHalf);
     const ms = ((typeof performance !== "undefined") ? performance.now() : Date.now()) - t0;
@@ -880,7 +916,7 @@ const GRADIENT = {
       const { a, b } = this.line;
       return `line|${a.x}|${a.y}|${b.x}|${b.y}|${this.bandPct}`;
     }
-    if (this.mode === "curve" && this.curve) return `curve|${this._curveVersion}|${this.bandPct}`;
+    if (this.mode === "curve" && this.curve) return `curve|${this._curveVersion}|${this.curveBandPct}`;
     if (this.mode === "polygon" && this.poly && this.polyClosed) {
       return "polygon|" + this.poly.map(p => `${p.x},${p.y}`).join(";");
     }
@@ -1173,7 +1209,7 @@ const GRADIENT = {
     const scr = new Array(K + 1);
     for (let i = 0; i <= K; i++) scr[i] = this._project(c.xs[i], c.ys[i]);
     const d = gradientPathD(scr);
-    const halfPx = c.total * (this.bandPct / 100) * this._pxPerData(c.xs[0], c.ys[0]);
+    const halfPx = c.total * (this.curveBandPct / 100) * this._pxPerData(c.xs[0], c.ys[0]);
     const W = this._dims ? this._dims[0] : 0, H = this._dims ? this._dims[1] : 0;
     if (halfPx > 0.5) {
       const ribbon = document.createElementNS("http://www.w3.org/2000/svg", "path");

@@ -205,7 +205,7 @@ class LoopbackPort:
         `can_ask=True`: Codex's app-server has no protocol message that lets
         THIS process pause a tool call for an interactive decision (see
         `backend.agent_providers.codex_app_server`'s own approval-mode
-        comment), so the ask, if the session's Viewer control is set to Ask,
+        comment), so the ask, if the session's Autopilot is set to Ask,
         happens HERE — the server blocks this HTTP call on the same browser
         approval bar Claude's in-process path raises directly, and this
         synchronous `urlopen` simply waits for it, exactly as
@@ -341,7 +341,7 @@ class UdsLoopbackPort:
         always. `agy`'s headless print mode has no protocol message for
         pausing a tool call on an interactive decision — the same limit
         documented on `AntigravityCliRuntime` for the ORDINARY permission
-        gate — so a session with Viewer control set to Ask is refused HERE,
+        gate — so a session with Autopilot set to Ask is refused HERE,
         cleanly, rather than blocking a socket call for five minutes on an
         answer this transport has no way to solicit. Off is still refused
         and Allow still runs: only the ASK behavior differs from Codex's.

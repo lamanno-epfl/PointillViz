@@ -266,6 +266,16 @@ something is: `focus_on`, `set_viewer_sections`, `set_viewer_selection`, and
 tools are the viewer's coordinates, the ones the viewer tools take. Write a
 script for what they do not cover.
 
+Move the camera to show something, not as a routine step: most answers need
+one view, or none. When a finding only makes sense across scales (where a
+region sits in the tissue, then what it holds, then a few of its cells), go
+from coarse to fine, one camera move per level: first the section or the
+whole pattern (`focus_on` a section or a cell type), then the region that
+matters (`focus_on` with `bounds`), then the detail (`set_viewer_camera` with
+a higher `zoom`). Say at each level what the user is looking at, use
+`capture_view` when you need to see it yourself, stop at the finest level the
+question needs, and do not zoom back and forth.
+
 ## Figures
 
     plt = style()                  # applies the app's dark palette, backend Agg
@@ -1179,15 +1189,15 @@ class Session:
         decision = agent_policy.viewer_control_decision(self.viewer_control)
         if decision == agent_policy.DENY:
             return {"applied": False, "error": (
-                "Viewer control is set to Off for this notebook, so no tool "
+                "Autopilot is set to Off for this notebook, so no tool "
                 "may change what the viewer shows. The user can turn it to "
                 "Ask or Allow in the Assistant panel.")}
         if decision == agent_policy.ASK:
             if not can_ask:
                 return {"applied": False, "error": (
-                    "Viewer control is set to Ask, but this provider has no "
+                    "Autopilot is set to Ask, but this provider has no "
                     "way to show an interactive approval prompt for it. Ask "
-                    "the user to switch Viewer control to Allow, or run this "
+                    "the user to switch Autopilot to Allow, or run this "
                     "from Claude Code or ChatGPT Codex instead.")}
             allowed, message = await self.ask_permission(tool, args)
             if not allowed:
@@ -2277,9 +2287,9 @@ def set_viewer_control(session_id: str, value: str) -> dict:
                          f"{', '.join(agent_policy.VIEWER_CONTROL_STATES)}; got {value!r}.")
     session = get(session_id)
     session.viewer_control = value
-    text = {"off": "Viewer control is off — the assistant cannot change the viewer.",
-           "ask": "Viewer control asks before every change to the viewer.",
-           "allow": "Viewer control is allowed — the assistant may change the "
+    text = {"off": "Autopilot is off — the assistant cannot change the viewer.",
+           "ask": "Autopilot asks before every change to the viewer.",
+           "allow": "Autopilot is set to Allow — the assistant may change the "
                     "viewer without asking, for this notebook."}[value]
     session.emit("status", state="policy", text=text)
     return {"viewer_control": session.viewer_control}

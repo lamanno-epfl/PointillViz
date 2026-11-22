@@ -55,7 +55,7 @@ The tools divide into four jobs.
 
   CONTROL  set_viewer_camera / focus_on / set_viewer_tab / set_viewer_sections
            set_viewer_paint / paint_values / set_viewer_selection
-           Change what the browser shows, gated by Viewer control.
+           Change what the browser shows, gated by Autopilot.
 
   DO       run_plugin
            One installed community tool, through `plugins.run_plugin` — the
@@ -1305,7 +1305,7 @@ def build_tools(session: SessionPort) -> list:
         "canvas, with its colours, camera, selection and visible sections. "
         "Use it to see the shape of the tissue and its patterns, and to check "
         "that a viewer change you made looks right. It changes nothing, so "
-        "it does not need Viewer control. `size`: \"large\" (1280x800, the "
+        "it does not need Autopilot. `size`: \"large\" (1280x800, the "
         "default) or \"small\" (640x400, fewer tokens).",
         {"type": "object",
          "properties": {"size": {"type": "string", "enum": ["large", "small"]}}},
@@ -1537,7 +1537,7 @@ def build_tools(session: SessionPort) -> list:
     # rather than reading it — a different kind of tool from everything
     # above, and gated differently. Each one's FIRST move is
     # `session.apply_viewer_action(...)`, which checks this notebook's
-    # Viewer control setting (Off/Ask/Allow — see `agent_policy.
+    # Autopilot setting (Off/Ask/Allow — see `agent_policy.
     # viewer_control_decision`) before anything reaches the browser, and
     # then waits for that browser tab to actually apply the change and say
     # so. Off refuses outright; Ask suspends for a live person exactly like
@@ -1549,11 +1549,13 @@ def build_tools(session: SessionPort) -> list:
         "Move the main spatial viewer's camera. Every field is OPTIONAL and "
         "PATCHES the current camera — an omitted field is left exactly as it "
         "is, so \"zoom in a little\" can send just `zoom` without disturbing "
-        "the pan position. Requires this notebook's Viewer control setting "
+        "the pan position. Requires this notebook's Autopilot setting "
         "to be Ask or Allow (visible in the Assistant panel); refused "
         "outright when it is Off. On Ask, this call suspends for the user's "
         "decision exactly like any other approval. `fit` ignores every "
-        "other field and asks the browser to compute the camera itself.",
+        "other field and asks the browser to compute the camera itself. "
+        "One view is usually enough; when an answer spans scales, move "
+        "coarse to fine (overview, region, detail).",
         {"type": "object",
          "properties": {
              "target": {"type": "array", "items": {"type": "number"},
@@ -1636,8 +1638,9 @@ def build_tools(session: SessionPort) -> list:
         "the matching cells that are drawn (hidden sections left out), so a "
         "few stray cells do not zoom out to everything; a hidden section is "
         "refused until set_viewer_sections shows it. Requires `dataset`, the "
-        "one open, and this notebook's Viewer control setting to be Ask or "
-        "Allow.",
+        "one open, and this notebook's Autopilot setting to be Ask or "
+        "Allow. One view is usually enough; when an answer spans scales, "
+        "frame coarse to fine (overview, region, detail).",
         {"type": "object",
          "properties": {
              "dataset": {"type": "string",
@@ -1752,7 +1755,7 @@ def build_tools(session: SessionPort) -> list:
         "is valid; call get_view_context first if unsure which ones exist "
         "right now — its `active_tab` field names the one already active, "
         "and describes the dataset the ids below have to match. Requires "
-        "this notebook's Viewer control setting to be Ask or Allow.",
+        "this notebook's Autopilot setting to be Ask or Allow.",
         {"type": "object",
          "properties": {
              "tab_id": {"type": "string",
@@ -1786,7 +1789,7 @@ def build_tools(session: SessionPort) -> list:
         "the montage re-flows, the user's lasso is cleared and a "
         "paint_values layer is replaced. `sections`: section_ids as "
         "describe_sections reports them. Requires `dataset`, the one open, "
-        "and this notebook's Viewer control setting to be Ask or Allow.",
+        "and this notebook's Autopilot setting to be Ask or Allow.",
         {"type": "object",
          "properties": {
              "dataset": {"type": "string",
@@ -1873,7 +1876,7 @@ def build_tools(session: SessionPort) -> list:
         "Genes tab themselves. Requires `dataset` — the one actually open in "
         "the viewer — so gene and field names are checked against its REAL "
         "metadata; call describe_dataset first if unsure what exists. "
-        "Requires this notebook's Viewer control setting to be Ask or Allow.",
+        "Requires this notebook's Autopilot setting to be Ask or Allow.",
         {"type": "object",
          "properties": {
              "dataset": {"type": "string",
@@ -2004,7 +2007,7 @@ def build_tools(session: SessionPort) -> list:
         "\"categorical\" (integer codes 0..k-1, `categories` their k names, "
         "optional `colors` #rrggbb). The next paint change, by you or the "
         "user, replaces it. Requires `dataset`, the one open, and this "
-        "notebook's Viewer control setting to be Ask or Allow.",
+        "notebook's Autopilot setting to be Ask or Allow.",
         {"type": "object",
          "properties": {
              "dataset": {"type": "string",
@@ -2192,7 +2195,7 @@ def build_tools(session: SessionPort) -> list:
         "`view_context.atlas.composition`/`composition_version`/"
         "`fingerprint` verbatim; a composition that has since changed is "
         "refused rather than silently applied to the wrong arrangement. "
-        "Requires this notebook's Viewer control setting to be Ask or "
+        "Requires this notebook's Autopilot setting to be Ask or "
         "Allow.",
         {"type": "object",
          "properties": {

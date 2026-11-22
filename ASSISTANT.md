@@ -266,7 +266,7 @@ Ask in plain language. It can:
 - **Look at the view itself.** `capture_view` returns a picture of the Cell
   View as it is now (1280x800, or 640x400 for fewer tokens): the shape of the
   tissue, its patterns, and whether a viewer change it made looks right. It
-  changes nothing, so it runs under any Viewer control setting; each capture
+  changes nothing, so it runs under any Autopilot setting; each capture
   shows in the notebook as a VIEW line.
 - **Know where things are.** `tissue_map` describes one section's layout
   with the same measurements in every tissue: a text map of the most common
@@ -291,12 +291,12 @@ Ask in plain language. It can:
   made clickable — whose elements the user can hover and click to spotlight
   cells or paint a gene in the main viewer — see *Interactive figures*.
 
-- **Show you where.** With Viewer control on Ask or Allow it can move the
+- **Show you where.** With Autopilot on Ask or Allow it can move the
   camera (`set_viewer_camera`, or `focus_on` a cell type, category, section,
   box or the selection), show, hide or focus sections
   (`set_viewer_sections`), paint a layer the app has (`set_viewer_paint`) or
   a per-cell result it computed itself (`paint_values`, with a key), and
-  select cells (`set_viewer_selection`). See *Viewer control* below.
+  select cells (`set_viewer_selection`). See *Autopilot* below.
 
 ### Try it with
 
@@ -413,7 +413,7 @@ never a `data:` URL, and it never appears in `events.jsonl`.
 `capture_view` is the other way in: the model asks for a picture itself.
 The browser captures the same canvas the same way, uploads it through the
 same route and validation, and the tool hands the PNG to the model as an
-image block in its result. It runs under any Viewer control setting,
+image block in its result. It runs under any Autopilot setting,
 because it changes nothing the user sees (`agent_policy.VIEWER_READ_ACTIONS`);
 each capture appears in the notebook as a VIEW line, so none is silent.
 
@@ -559,7 +559,7 @@ notebook's own id, on the runtime and settings its record names
 record and the run directory it always had. New entries are appended to
 `events.jsonl`, with indices that run on. A notebook whose session ended under
 it (closed by New, swept after six hours, lost with a server restart) is
-continued the same way by its next question. Viewer control starts Off, as in
+continued the same way by its next question. Autopilot starts Off, as in
 any new session.
 
 How the model gets the conversation back, in order:
@@ -860,7 +860,7 @@ This is the same on every runtime. Whether a tool that starts a subprocess
 should instead require an approval is an open question; the answer would apply
 to every runtime alike.
 
-### Viewer control
+### Autopilot
 
 A SEPARATE, notebook-scoped setting — **Off / Ask / Allow**, a labelled
 select next to the Mode pill, defaulting to **Off** and never carried from
@@ -1388,11 +1388,11 @@ added tomorrow does not arrive by itself; it holds every tool of the registry.
 | `describe_sections` | per-section composition and covariates (condition / genotype / subject axes); degrades audibly on single-file datasets |
 | `tissue_map` | one section's layout, measured the same way in any tissue: a text map of the most common type per square, and per type centre, extent, patches, clumping against shuffled labels, edge or inside, and the types it touches (`backend/spatial_tools.py`) |
 | `get_view_context` | the full structured view of the viewer right now — camera, panels, paint, active gene, and (on an atlas) the loaded composition; see *View-awareness* above |
-| `capture_view` | a picture of the Cell View as it is now (1280x800 or 640x400), returned to the model as an image; travels the viewer-action round trip but changes nothing, so no Viewer control gate (`agent_policy.VIEWER_READ_ACTIONS`) |
+| `capture_view` | a picture of the Cell View as it is now (1280x800 or 640x400), returned to the model as an image; travels the viewer-action round trip but changes nothing, so no Autopilot gate (`agent_policy.VIEWER_READ_ACTIONS`) |
 | `query_region` | what is in a circle, rectangle, polygon, around a cell type, or the selection: count, composition against the sections it lies in, and the lasso panel's screening gene ranking; a shape catches only cells of the sections the viewer shows, and on an atlas with no view it needs `section` |
 | `neighbours_of` | which types surround one type within its section, against the other cells' labels shuffled 50 times; `target_cells_touching` is the share of the type's cells with at least one neighbour of each type, the Colocalization tab's k-NN row at the same k when the tab reads the same sections |
 | `compare_cells` | the Compare tab's Wilcoxon (`diffexp.compute_diffexp`) between any two groups of cells — types, categories, sections, regions, the selection, or the rest of a group's sections; the full table goes to the run directory |
-| `set_viewer_camera` | move the live browser's camera (pan/zoom/rotate/fit) — behind the notebook-scoped Off/Ask/Allow *Viewer control* gate; see *Permissions* above |
+| `set_viewer_camera` | move the live browser's camera (pan/zoom/rotate/fit) — behind the notebook-scoped Off/Ask/Allow *Autopilot* gate; see *Permissions* above |
 | `focus_on` | frame a cell type, a category level, a section, a box or the selection (1st-99th percentile of the loaded cells) — same gate |
 | `set_viewer_tab` | activate one tab in the live browser's tab rail, the same `TABS.activate()` path a click makes — same gate, same applied/failed confirmation |
 | `set_viewer_sections` | show, hide, keep only, show all, focus or unfocus sections, as the Sections tab does — same gate |
@@ -1445,7 +1445,7 @@ added tomorrow does not arrive by itself; it holds every tool of the registry.
   `paint_values` and `set_viewer_selection`
   (`replace`/`add`/`remove`/`clear`, explicit cells, a 2D polygon/rectangle,
   or an axis-aligned 3D box — see *Selection control* above) all sit behind
-  the notebook-scoped Off/Ask/Allow "Viewer control" setting — see
+  the notebook-scoped Off/Ask/Allow "Autopilot" setting — see
   *Permissions* above — and an unknown tab id, gene name or cell id is
   rejected with nothing changed. It cannot move a panel between
   docked/floating/minimized; that would be the same architecture (the same

@@ -1331,10 +1331,10 @@ const ASSISTANT = {
         ok = true; confirmed = data.viewer_control;
       } else {
         errorText = data.error ||
-          `Could not change Viewer control (HTTP ${r.status}).`;
+          `Could not change Autopilot (HTTP ${r.status}).`;
       }
     } catch (e) {
-      errorText = "The server did not answer. Viewer control was not changed.";
+      errorText = "The server did not answer. Autopilot was not changed.";
     }
 
     if (token !== this._viewerControlReqSeq) return;   // superseded — see above
@@ -3436,13 +3436,13 @@ const ASSISTANT = {
             <button type="button" class="asst-channel-btn" role="tab" data-channel="readouts"
                     aria-selected="false">Readouts</button>
           </span>
-          <!-- Viewer control sits on the plate, never behind a disclosure: it is a
+          <!-- Autopilot sits on the plate, never behind a disclosure: it is a
                safety switch, and a safety switch behind a disclosure triangle is
                invisible at the moment it matters. The viewer_control_*_test.cjs
                files also drive it with page.selectOption, which requires an
                element that is actually on screen. -->
           <label class="asst-viewer-control-label" for="assistant-viewer-control">
-            Viewer control${globalThis.PARAM_HELP?.html("Viewer control", "Off: the assistant cannot "
+            Autopilot${globalThis.PARAM_HELP?.html("Autopilot", "Off: the assistant cannot "
               + "change the viewer.\nAsk: it asks here before every camera move, tab switch or selection "
               + "change.\nAllow: it may change the viewer without asking, for this notebook only — never "
               + "carried over to a new one.", { cls: "pv-help-flush" }) ?? ""}

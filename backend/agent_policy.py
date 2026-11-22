@@ -63,7 +63,7 @@ WRITE_TOOLS = ("Write", "Edit", "NotebookEdit")
 #: and "allow"/"ask"/"deny" survive JSON without a codec. The four rules
 #: below never produce `DENY`, because every tool either reads local state or
 #: writes inside the run directory, so there is nothing to say an outright no
-#: to. Viewer control's `Off` state is what means "refuse, and do not even
+#: to. Autopilot's `Off` state is what means "refuse, and do not even
 #: ask" — see `viewer_control_decision`.
 ALLOW = "allow"
 ASK = "ask"
@@ -101,10 +101,10 @@ VIEWER_CONTROL_TOOLS = frozenset({
 #: Viewer actions that travel the same browser round trip but change nothing
 #: the user sees: `capture_view` reads the canvas the way `get_view_context`
 #: reads the view's state. `Session.apply_viewer_action` sends these straight
-#: to the browser, under any Viewer control setting, Off included.
+#: to the browser, under any Autopilot setting, Off included.
 VIEWER_READ_ACTIONS = frozenset({"capture_view"})
 
-#: The three states the notebook-scoped "Viewer control" setting can hold.
+#: The three states the notebook-scoped "Autopilot" setting can hold.
 #: Off is the default for every new notebook and is never carried over from
 #: one to the next — see `agent.Session.__init__`.
 VIEWER_CONTROL_STATES = ("off", "ask", "allow")

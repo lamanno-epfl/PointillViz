@@ -220,6 +220,36 @@ function buildContinuousRidgelineModel(
   };
 }
 
+// Per level, the share of its cells that express the gene: values above zero
+// over the cells with a finite value. `allValues` is the all-cells vector, NaN
+// where a cell's section did not measure the gene, so such cells count in
+// neither. NaN for a level with no measured cell.
+function ridgeExpressingShare(descriptor, groupValues, allValues) {
+  const levels = descriptor?.levels || [];
+  const missing = descriptor?.missingValue ?? 255;
+  const measured = new Uint32Array(levels.length);
+  const expressed = new Uint32Array(levels.length);
+  const n = Math.min(groupValues?.length || 0, allValues?.length || 0);
+  for (let i = 0; i < n; i++) {
+    const levelIdx = groupValues[i], v = allValues[i];
+    if (levelIdx === missing || levelIdx < 0 || levelIdx >= levels.length || !Number.isFinite(v)) continue;
+    measured[levelIdx]++;
+    if (v > 0) expressed[levelIdx]++;
+  }
+  const share = new Float64Array(levels.length);
+  for (let k = 0; k < levels.length; k++) share[k] = measured[k] ? expressed[k] / measured[k] : NaN;
+  return share;
+}
+
+// A share as the label beside a ridge: one decimal below 10%, "<0.1%" for a
+// share too small to show, "" when there is none.
+function fmtRidgeShare(f) {
+  if (!Number.isFinite(f)) return "";
+  const p = 100 * f;
+  if (p > 0 && p < 0.1) return "<0.1%";
+  return (p < 10 && p > 0 ? p.toFixed(1) : p.toFixed(0)) + "%";
+}
+
 // Where the x-axis is cut at the top. The tail beyond it is CLAMPED into the
 // last bin, never dropped, so this trades resolution in the tail for
 // resolution in the body: at p99 a long-tailed measurement spends most of the
@@ -693,11 +723,23 @@ const RIDGELINE = {
     this._geneMessage = `Loading ${name}…`;
     this._syncGeneUI();
     this._renderGeneList(this._geneFilter(), name);
-    let vec = null;
+    let vec = null, norm = null, scaleNote = "";
     try {
       vec = await VIEWER.fetchGene(name);
     } catch (err) {
       console.error("RIDGELINE.fetchGene failed for", name, err);
+    }
+    // The ridges are drawn on log1p(CP10K), the scale every statistic reads
+    // (expressionNorm.js). A dataset with no such scale (a matrix of scaled
+    // values) is drawn as stored, and the note says so.
+    if (vec && typeof EXPRESSION_NORM !== "undefined" && this._ctx) {
+      try {
+        norm = await EXPRESSION_NORM.getScale(this._ctx);
+      } catch (err) {
+        scaleNote = err && err.code === "scaled_values"
+          ? "This dataset stores scaled values, which have no log1p(CP10K): drawn as stored."
+          : "log1p(CP10K) is not available here: drawn as stored.";
+      }
     }
     if (token !== this._geneReqToken || !this._panelEl) return;   // superseded
     if (!vec) {
@@ -715,6 +757,8 @@ const RIDGELINE = {
     // "all" is NaN too where the cell's section did not measure the gene
     // (sections of different panels; VIEWER.geneDense): such a cell is in no
     // ridge, and the map draws it in the not-measured grey (_genePaint).
+    // Both hold log1p(CP10K) values when the scale is at hand.
+    const logs = norm ? EXPRESSION_NORM.logVector(vec, norm) : null;
     const viaViewer = typeof VIEWER !== "undefined" && typeof VIEWER.geneDense === "function";
     const all = viaViewer ? VIEWER.geneDense(vec) : new Float32Array(n);
     const expressing = new Float32Array(n);
@@ -722,14 +766,16 @@ const RIDGELINE = {
     for (let k = 0; k < vec.indices.length; k++) {
       const i = vec.indices[k];
       if (i >= n) continue;
-      if (!viaViewer) all[i] = vec.values[k];
-      expressing[i] = vec.values[k];
+      const v = logs ? logs[k] : vec.values[k];
+      all[i] = v;
+      if (!logs || v > 0) expressing[i] = v;
     }
     this._gene = {
       name: vec.name || name,
       max: vec.max || 0,
       nnz: vec.indices.length,
       vec,
+      log: !!logs, scaleNote,
       all, expressing,
       rangeAll: geneRidgelineRange(all),
       rangeExpr: geneRidgelineRange(expressing),
@@ -837,6 +883,7 @@ const RIDGELINE = {
     const [lo, hi] = zeros ? g.rangeAll : g.rangeExpr;
     const fmt = (v) => (Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(2));
     const paint = this._genePaint(g.all, lo, hi);
+    const unit = g.log ? "log1p(CP10K)" : ((g.vec && g.vec.valueUnit) || "counts");
     // The map paints EVERY cell (zeros dimmed), whatever the ridge zero policy,
     // so the values behind it are the all-cells vector.
     if (typeof VIEWER !== "undefined" && VIEWER.tagPaintValues) {
@@ -845,7 +892,7 @@ const RIDGELINE = {
       // [lo, hi] clamp, so it is the canvas's colour scale exactly.
       const span = (hi - lo) || 1;
       VIEWER.tagPaintValues(paint, {
-        key: "gene:" + g.name, label: g.name, unit: (g.vec && g.vec.valueUnit) || "counts", source: "gene",
+        key: "gene:" + g.name, label: g.name, unit, source: "gene",
         values: g.all, lo: 0, hi, scale: "linear", zero: "not detected",
         ramp: (t) => viridis(Math.max(0, Math.min(1, (t * hi - lo) / span))),
       });
@@ -856,18 +903,24 @@ const RIDGELINE = {
       ? VIEWER.geneCoverage(g.name) : null;
     const partial = !!(cov && cov.missing.length);
     return {
-      key: "gene:" + g.name + (zeros ? ":all" : ":expr"),
+      key: "gene:" + g.name + (g.log ? ":log" : "") + (zeros ? ":all" : ":expr"),
       values, lo, hi,
       title: g.name,
+      unit: g.log ? unit : "",
       ariaSource: g.name,
       countNoun: zeros ? "cells" : "expressing cells",
-      colorbar: colorbarHTML("", fmt(lo), fmt(hi), (g.vec && g.vec.valueLabel) || g.name)
+      // Beside each ridge: the share of the group's cells that express the
+      // gene, whichever cells the shape is built from (see ridgeExpressingShare).
+      detect: g.all,
+      colorbar: colorbarHTML("", fmt(lo), fmt(hi), g.log ? `${g.name} · ${unit}` : ((g.vec && g.vec.valueLabel) || g.name))
         + (typeof geneNotMeasuredLegendHTML === "function" ? geneNotMeasuredLegendHTML(g.vec) : ""),
       paint,
       note: (zeros
         ? "Common x-axis · every cell counted, so the mass at zero is the " +
           "non-expressing share."
         : "Common x-axis · zero-expression cells are left out of the shape.")
+        + (g.log ? " Values are log1p(CP10K)." : (g.scaleNote ? " " + g.scaleNote : ""))
+        + " The figure beside each ridge is the share of the group's cells that express the gene."
         + (partial ? ` Measured in ${cov.measured} of ${cov.total} sections: cells of the ` +
                      "others have no value and are in no ridge." : ""),
     };
@@ -1143,6 +1196,10 @@ const RIDGELINE = {
       baseModel = buildContinuousRidgelineModel(
         descriptor, groups, values, lo, hi, "", Number.MAX_SAFE_INTEGER,
       );
+      if (value.detect) {
+        const share = ridgeExpressingShare(descriptor, groups, value.detect);
+        for (const row of baseModel.rows) row.share = share[row.levelIdx];
+      }
       if (this._ridgeCache.size >= CONTINUOUS_RIDGE_CACHE_LIMIT) {
         this._ridgeCache.delete(this._ridgeCache.keys().next().value);
       }
@@ -1211,6 +1268,7 @@ const RIDGELINE = {
       const hitTop = rowIndex === 0 ? L.top : baseline - L.step;
       const shortLabel = row.label.length > L.labelChars
         ? row.label.slice(0, L.labelChars - 1) + ell : row.label;
+      const shareText = value.detect ? fmtRidgeShare(row.share) : "";
       parts.push('<g class="cont-ridge-row" data-level-idx="' + row.levelIdx + '" data-field="' + escapeHtml(descriptor.field) + '"' +
         ' role="button" tabindex="0" aria-pressed="false"' +
         ' data-label="' + escapeHtml(row.label) + '" data-mean="' + (row.mean == null ? "n/a" : escapeHtml(fmtAxis(row.mean))) + '"' +
@@ -1219,8 +1277,10 @@ const RIDGELINE = {
         // ridges were built from a gene with the zeros left out — the count
         // column has to say what it counted, or it reads as the group size.
         ' data-count-noun="' + escapeHtml(countNoun) + '"' +
+        (shareText ? ' data-share="' + escapeHtml(shareText) + '"' : '') +
         ' aria-label="' + escapeHtml(row.label) + ', mean ' + (row.mean == null ? "not available" : fmtAxis(row.mean)) +
-        ', ' + row.count.toLocaleString("en-US") + ' ' + value.countNoun + '. Click to focus these cells across views.">' +
+        ', ' + row.count.toLocaleString("en-US") + ' ' + value.countNoun +
+        (shareText ? ', ' + escapeHtml(shareText) + ' expressing' : '') + '. Click to focus these cells across views.">' +
         // Hit area for the WHOLE row. An SVG <g> has no geometry of its own, so
         // without this a real pointer only reaches the row where a curve, the
         // baseline or a label happens to be painted — anywhere else in the
@@ -1245,12 +1305,15 @@ const RIDGELINE = {
         '<text class="cont-ridge-label" style="font-size:' + L.labelFont + 'px" x="' + (L.labelX + L.swatch + 4) + '" y="' + (baseline - 5) + '">' + escapeHtml(shortLabel) + '</text>' +
         '<path class="cont-ridge-back" d="' + path + '"/>' +
         '<path class="cont-ridge-shape" style="stroke-width:' + L.stroke + '" d="' + path + '" fill="' + escapeHtml(color) + '" stroke="' + escapeHtml(color) + '"/>' +
-        '<text class="cont-ridge-count" style="font-size:' + L.countFont + 'px" x="' + L.countX + '" y="' + (baseline - 5) + '" text-anchor="end">' + fmtCells(row.count) + '</text></g>');
+        // A gene's ridges carry the share of the group that expresses it; a
+        // continuous column's carry the cell count.
+        '<text class="cont-ridge-count" style="font-size:' + L.countFont + 'px" x="' + L.countX + '" y="' + (baseline - 5) + '" text-anchor="end">' +
+        (value.detect ? escapeHtml(shareText) : fmtCells(row.count)) + '</text></g>');
     });
     parts.push('<line class="cont-ridge-axis" x1="' + L.plotX + '" y1="' + axisY + '" x2="' + (L.plotX + L.plotW) + '" y2="' + axisY + '"/>' +
       '<text class="cont-ridge-axis-label" style="font-size:' + L.axisFont + 'px" x="' + L.plotX + '" y="' + (axisY + 13) + '">' + fmtAxis(model.lo) + '</text>' +
       '<text class="cont-ridge-axis-label" style="font-size:' + L.axisFont + 'px" x="' + (L.plotX + L.plotW) + '" y="' + (axisY + 13) + '" text-anchor="end">' + fmtAxis(model.hi) + '</text>' +
-      '<text class="cont-ridge-axis-title" style="font-size:' + L.axisFont + 'px" x="' + (L.plotX + L.plotW / 2) + '" y="' + (axisY + 26) + '" text-anchor="middle">' + escapeHtml(valueTitle) + '</text></svg>');
+      '<text class="cont-ridge-axis-title" style="font-size:' + L.axisFont + 'px" x="' + (L.plotX + L.plotW / 2) + '" y="' + (axisY + 26) + '" text-anchor="middle">' + escapeHtml(value.unit ? valueTitle + " · " + value.unit : valueTitle) + '</text></svg>');
     const shown = model.rows.length;
     const statusText = (query
       ? shown + " of " + model.matchedGroups + " matches"
@@ -1285,6 +1348,7 @@ const RIDGELINE = {
         '<div class="cont-ridge-tip-row">mean ' + escapeHtml(source.dataset.mean) + '</div>' +
         '<div class="cont-ridge-tip-row">' + escapeHtml(source.dataset.count) + ' ' +
           escapeHtml(source.dataset.countNoun || "valid cells") + '</div>' +
+        (source.dataset.share ? '<div class="cont-ridge-tip-row">' + escapeHtml(source.dataset.share) + ' expressing</div>' : '') +
         '<div class="cont-ridge-tip-hint">click to focus</div>';
       tip.hidden = false;
       // Keep it inside the plot so it is never clipped at the right or bottom.

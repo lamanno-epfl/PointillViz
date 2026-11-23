@@ -7,7 +7,7 @@
 //            within the band projects onto its NEAREST point of the curve, and
 //            its position is the arc length from the curve's start to that
 //            point. The band's half-width is a Band % of the curve's length,
-//            as it is of the line's; the curve keeps its own Band % (1% by
+//            as it is of the line's; the curve keeps its own Band % (2% by
 //            default, the line's is 10%).
 //   polygon  radial, in 10 angular sectors around a closed polygon.
 // Algorithm: Whittaker–Eilers smoother + Catmull–Rom rendering +
@@ -71,7 +71,7 @@ const GRADIENT = {
   bins: 30,
   smooth: 2,                   // the smoother's lambda itself; 0 = off
   bandPct: 10,                 // line: % of length
-  curveBandPct: 1,             // curve: % of length (see activeBandPct)
+  curveBandPct: 2,             // curve: % of length (see activeBandPct)
   polyRadius: 500,             // polygon outer mode (data units)
   polyBandPct: 100,            // polygon sector angular tolerance
   polyDirection: "outer",      // "outer" | "inner"
@@ -1334,7 +1334,8 @@ const GRADIENT = {
   },
 
   // Line chart anchored along the A→B line. Histogram + mean (green) +
-  // %expr (orange) perpendicular to the line.
+  // %expr (orange) perpendicular to the line: the mean above it, % expressing
+  // below.
   _drawLineChart(svg) {
     const t = this.transect; if (!t || !t.bins || !t.bins.mean) return;
     const a = this._project(t.proj.a.x, t.proj.a.y);
@@ -1342,7 +1343,11 @@ const GRADIENT = {
     const dx = b[0] - a[0], dy = b[1] - a[1];
     const len = Math.hypot(dx, dy) || 1;
     const ux = dx / len, uy = dy / len;
-    const nx = -uy, ny = ux;             // perp unit (left of A→B)
+    // The perpendicular towards the mean's side: up on screen (the left for a
+    // vertical line), whichever way the line was drawn; % expressing takes the
+    // other side.
+    const flip = (ux > 0 || (ux === 0 && uy < 0)) ? -1 : 1;
+    const nx = -uy * flip, ny = ux * flip;
     const chartH = 90;
     const nBins = t.bins.mean.length;
     const showMean = this.metric === "mean" || this.metric === "both";

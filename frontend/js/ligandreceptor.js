@@ -1313,6 +1313,19 @@
     // counts AT the current radius, over populations and a colour scale fixed
     // at the slider's maximum (see _matrixReference) so a scrub fills the
     // squares in rather than re-normalising them every frame.
+    // The heatmap's "?" for the measure on screen. Co-variation's heatmap is
+    // the split of Moran's R whatever the Map shows, since R is the score that
+    // splits into senders and receivers; another map score is named first.
+    _matrixHelp() {
+      const r = this._result;
+      if (r && r.statistic === "exposure") return MATRIX_HELP.exposure;
+      const local = (r && r.summary && r.summary.local) || this._cov.local;
+      if (!local || local === "contribution") return MATRIX_HELP.morans;
+      const name = (LOCAL_SCORES.find(([v]) => v === local) || [local, local])[1];
+      return `The map shows the ${name} score of each cell; this heatmap stays on Moran's R, `
+        + "the score that splits into senders and receivers. " + MATRIX_HELP.morans;
+    },
+
     _matrixView() {
       const r = this._result;
       if (!r) return null;
@@ -1404,8 +1417,7 @@
         tip.hidden = true; wrap.hidden = true; this._matrixPtr = null; this._matrixGeom = null; return;
       }
       wrap.hidden = false;
-      globalThis.PARAM_HELP?.set(p.querySelector(".lr-matrix-help"),
-        this._result.statistic === "exposure" ? MATRIX_HELP.exposure : MATRIX_HELP.morans);
+      globalThis.PARAM_HELP?.set(p.querySelector(".lr-matrix-help"), this._matrixHelp());
       const types = mv.types, vals = mv.vals, basis = mv.basis;
       const weight = types.map((_, i) => types.reduce((sum, _, j) =>
         sum + Math.abs(basis[i][j] || 0) + Math.abs(basis[j][i] || 0), 0));

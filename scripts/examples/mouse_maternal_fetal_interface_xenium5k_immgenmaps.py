@@ -9,13 +9,14 @@ The archive holds one .h5ad:
       obsm['X_spatial']          cell centroids, µm
       obsm['X_umap']             UMAP
       obsm['IFQUANT']            protein channels; names in uns['IFQUANT_stainpanel']
-      obs                        cell types (predicted_cell_type), niches
-                                 (niche_medium > niche_fine), counts, nucleus area,
-                                 the niches' mean neighbour distance
+      obs                        cell types (cell_type, the finest label: the Subtype,
+                                 or the Type where the Subtype is Unspecified; under
+                                 Type), niches (niche_medium > niche_fine), counts,
+                                 nucleus area, the niches' mean neighbour distance
       uns                        organism, tissue, modality, spatial units
 
-One convert() call builds the cells, genes, protein channels, UMAP and the two
-niche levels with their hierarchy.
+One convert() call builds the cells, genes, protein channels, UMAP, the two
+cell-type levels and the two niche levels with their hierarchies.
 """
 
 from __future__ import annotations
@@ -43,7 +44,8 @@ def _schema(name: str = DATASET) -> dict:
         "title": TITLE,
         "spatial": {"mode": "2d", "obsm_key": "X_spatial", "units": "µm"},
         "section_obs": None,
-        "celltype_obs": "predicted_cell_type",
+        "celltype_obs": "cell_type",
+        "celltype_hierarchy_obs": ["Type"],
         "niche_obs": ["niche_medium", "niche_fine"],
         "niche_hierarchy_obs": ["niche_medium", "niche_fine"],
         "extra_categorical_obs": [],
@@ -58,7 +60,7 @@ def _schema(name: str = DATASET) -> dict:
         "polygons": [],
         "provenance": {"organism": "Mus musculus",
                        "tissue": "Maternal–Fetal Interface (GD16.5)",
-                       "modality": "Xenium 5K + protein channels; PointillHist v2 cell-type predictions"},
+                       "modality": "Xenium 5K + protein channels; ImmGenMaps cell-type annotation"},
     }
 
 

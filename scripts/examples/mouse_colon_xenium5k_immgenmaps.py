@@ -9,8 +9,9 @@ The archive holds one .h5ad and the transcripts table:
       obsm['spatial']            cell centroids, pixels of the registered image canvas
       obsm['X_umap']             UMAP
       obsm['IFQUANT']            protein channels; names in uns['IFQUANT_stainpanel']
-      obs                        cell types (pointillhist_celltype, with the coarser
-                                 lineage and compartment), niches (level_1 > level_2),
+      obs                        cell types (cell_type, the finest label: the Subtype,
+                                 or the Type where the Subtype is Unspecified; with
+                                 Type and Subtype beside it), niches (level_1 > level_2),
                                  segmentation method, counts, areas, prediction scores
       uns['spatial']             H&E and DAPI images on the same pixel canvas
       uns['polygons']            cell and nucleus boundaries, one run per cell
@@ -50,11 +51,10 @@ def _schema(table: str, name: str = DATASET) -> dict:
         "title": TITLE,
         "spatial": {"mode": "2d", "obsm_key": "spatial", "units": "px"},
         "section_obs": None,
-        "celltype_obs": "pointillhist_celltype",
-        "celltype_hierarchy_obs": ["compartment", "lineage"],
+        "celltype_obs": "cell_type",
         "niche_obs": ["level_1", "level_2"],
         "niche_hierarchy_obs": ["level_1", "level_2"],
-        "extra_categorical_obs": ["segmentation_method"],
+        "extra_categorical_obs": ["Type", "Subtype", "segmentation_method"],
         "extra_continuous_obs": ["n_counts", "transcript_counts", "cell_area", "nucleus_area",
                                  "pointillhist_entropy", "pointillhist_maxprob"],
         "genes": {"enabled": True, "source": "X", "value_dtype": "u16",

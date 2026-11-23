@@ -18,9 +18,9 @@
    "dataset": "colon_immgenmaps",
    "facts": {"species": "Mouse", "tissue": "Colon", "technology": "Xenium 5K",
              "cells": 135232, "features": "5,106 genes",
-             "layers": ["Cell types (3 levels)", "Niches (2 levels)", "Protein channels", "H&E + DAPI images",
+             "layers": ["Cell types (subtypes and types)", "Niches (2 levels)", "Protein channels", "H&E + DAPI images",
                         "Cell + nucleus boundaries", "Transcripts (synthetic)"]},
-   "zip": "mouse_colon_xenium5k_immgenmaps.zip", "size": 1505379254, "md5": "2d4b5d4fb7bb5415a14d29141294deee"
+   "zip": "mouse_colon_xenium5k_immgenmaps.zip", "size": 1505627969, "md5": "8a1e75d8ce95fd4d7cbeefdd368b2114"
   },
   {
    "slug": "mouse_maternal_fetal_interface_xenium5k_immgenmaps",
@@ -29,8 +29,8 @@
    "dataset": "mfi_immgenmaps",
    "facts": {"species": "Mouse", "tissue": "Maternal-fetal interface (GD16.5)", "technology": "Xenium 5K",
              "cells": 235803, "features": "5,106 genes",
-             "layers": ["Cell types", "Niches (2 levels)", "Protein channels"]},
-   "zip": "mouse_maternal_fetal_interface_xenium5k_immgenmaps.zip", "size": 198132080, "md5": "da4bb75aa9d33fe0641ec97a165c35b6"
+             "layers": ["Cell types (2 levels)", "Niches (2 levels)", "Protein channels"]},
+   "zip": "mouse_maternal_fetal_interface_xenium5k_immgenmaps.zip", "size": 199110614, "md5": "86e0590e6a8a025c48d8b9fa67218661"
   },
   {
    "slug": "mouse_tissue_array_xenium5k_immgenmaps",
@@ -60,7 +60,7 @@
    "facts": {"species": "Human", "tissue": "Breast, HER2+ ductal carcinoma", "technology": "3D imaging mass cytometry",
              "cells": 108486, "features": "25 proteins",
              "layers": ["Cell types (2 levels)"]},
-   "zip": "human_3d_her2_breast_cancer_imc.zip", "size": 34591036, "md5": "4a62de80b95ed06b21f8af255afd9001"
+   "zip": "human_3d_her2_breast_cancer_imc.zip", "size": 34578697, "md5": "c569c806c814cd0a4cc6f5fc2c584c4e"
   },
   {
    "slug": "mouse_multimodal_brain_muxseq",

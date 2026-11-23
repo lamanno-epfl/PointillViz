@@ -19,8 +19,8 @@
    "facts": {"species": "Mouse", "tissue": "Colon", "technology": "Xenium 5K",
              "cells": 135232, "features": "5,106 genes",
              "layers": ["Cell types (subtypes and types)", "Niches (2 levels)", "Protein channels", "H&E + DAPI images",
-                        "Cell + nucleus boundaries", "Transcripts (synthetic)"]},
-   "zip": "mouse_colon_xenium5k_immgenmaps.zip", "size": 1505627969, "md5": "8a1e75d8ce95fd4d7cbeefdd368b2114"
+                        "Cell + nucleus boundaries", "Transcripts"]},
+   "zip": "mouse_colon_xenium5k_immgenmaps.zip", "size": 1485482403, "md5": "ae70c8b673e855671b7c11ce6f8237d8"
   },
   {
    "slug": "mouse_maternal_fetal_interface_xenium5k_immgenmaps",

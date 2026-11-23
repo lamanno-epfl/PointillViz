@@ -12,7 +12,7 @@ The archive holds one .h5ad:
       obs                        cell types (cell_type, the finest label: the Subtype,
                                  or the Type where the Subtype is Unspecified; under
                                  Type), niches (niche_medium > niche_fine), counts,
-                                 nucleus area, the niches' mean neighbour distance
+                                 cell and nucleus areas
       uns                        organism, tissue, modality, spatial units
 
 One convert() call builds the cells, genes, protein channels, UMAP, the two
@@ -49,7 +49,7 @@ def _schema(name: str = DATASET) -> dict:
         "niche_obs": ["niche_medium", "niche_fine"],
         "niche_hierarchy_obs": ["niche_medium", "niche_fine"],
         "extra_categorical_obs": [],
-        "extra_continuous_obs": ["transcript_counts", "nucleus_area", "niche_mean_neighbor_distance"],
+        "extra_continuous_obs": ["transcript_counts", "cell_area", "nucleus_area"],
         "genes": {"enabled": True, "source": "X", "value_dtype": "u16",
                   "values": {"kind": "counts"}},
         "obsm_matrices": [{"name": "IFQUANT", "channel_names": None,

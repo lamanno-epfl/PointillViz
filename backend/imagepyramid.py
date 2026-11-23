@@ -81,6 +81,7 @@ import base64
 import json
 import multiprocessing as mp
 import os
+import re
 import shutil
 import time
 import zlib
@@ -105,8 +106,12 @@ DEFAULT_WORKERS = 48
 # tiled.
 SKIP_KEYS = ("lowres",)
 
-# Presentation names for the keys we know. Anything else falls back to a
-# title-cased version of the key.
+# Presentation names for the keys we know. A name the file gives in
+# uns/spatial/<section>/metadata/<key>_label comes first; anything else falls
+# back to a title-cased version of the key. The same metadata can give a
+# layer's colour (<key>_color, "#rrggbb") and whether it opens visible
+# (<key>_visible); the viewer takes them as the channel's colour and
+# visibility, as it does for an image file's own channel colours.
 LAYER_LABELS = {
     "hires": "H&E",
     "fullres": "Full resolution",
@@ -472,6 +477,13 @@ def _probe(h5py_mod, h5ad_path, section_key, layers, warn):
                     if arr.size >= 2:
                         dr = [float(arr[0]), float(arr[1])]
                         break
+            name = _scalar(mdg, f"{key}_label") if mdg is not None else None
+            label = name.strip() if isinstance(name, str) and name.strip() else None
+            hint = _scalar(mdg, f"{key}_color") if mdg is not None else None
+            color = (hint.strip().lower() if isinstance(hint, str)
+                     and re.fullmatch(r"#[0-9a-fA-F]{6}", hint.strip()) else None)
+            vis = _scalar(mdg, f"{key}_visible") if mdg is not None else None
+            visible = bool(vis) if isinstance(vis, float) else None
             needs_lut = d.dtype.itemsize > 1 and not planar
             if needs_lut and dr is None:
                 info = np.iinfo(d.dtype) if d.dtype.kind in "ui" else None
@@ -511,6 +523,9 @@ def _probe(h5py_mod, h5ad_path, section_key, layers, warn):
                 channels=channels,
                 needs_lut=bool(needs_lut),
                 display_range=dr,
+                label=label,
+                color=color,
+                visible=visible,
                 microns_per_pixel=mpp,
                 raw_chunks=raw_chunks,
                 rows_per_task=int(chunks[0]) if chunks else 256,
@@ -799,9 +814,9 @@ def _build_one_layer(pool, cv2, lname, sp, images_root, tile, codec, quality,
         f"{n_bytes / 1e6:.1f} MB "
         f"[load {t_load:.2f}s downsample {t_ds:.2f}s tile {t_tile:.2f}s]")
 
-    return {
+    rec = {
         "name": lname,
-        "label": LAYER_LABELS.get(lname, lname.replace("_", " ").strip().title()),
+        "label": sp.get("label") or LAYER_LABELS.get(lname, lname.replace("_", " ").strip().title()),
         "path": f"images/{lname}",
         "channels": int(sp["channels"]),
         "mime": mime,
@@ -819,6 +834,11 @@ def _build_one_layer(pool, cv2, lname, sp, images_root, tile, codec, quality,
         "bounds": [ox, oy, ox + float(W), oy + float(H)],
         "levels": levels,
     }
+    if sp.get("color"):
+        rec["color"] = sp["color"]
+    if sp.get("visible") is not None:
+        rec["visible"] = bool(sp["visible"])
+    return rec
 
 
 # ---------------------------------------------------------------------------

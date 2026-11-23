@@ -18,9 +18,9 @@
    "dataset": "colon_immgenmaps",
    "facts": {"species": "Mouse", "tissue": "Colon", "technology": "Xenium 5K",
              "cells": 135232, "features": "5,106 genes",
-             "layers": ["Cell types (subtypes and types)", "Niches (2 levels)", "Protein channels", "H&E + DAPI images",
+             "layers": ["Cell types (subtypes, types and classes)", "Niches (2 levels)", "Protein channels", "H&E, DAPI + 3 morphology stains",
                         "Cell + nucleus boundaries", "Transcripts"]},
-   "zip": "mouse_colon_xenium5k_immgenmaps.zip", "size": 1485482403, "md5": "ae70c8b673e855671b7c11ce6f8237d8"
+   "zip": "mouse_colon_xenium5k_immgenmaps.zip", "size": 2337356255, "md5": "5cc898bf621113c41d3278462f5276f2"
   },
   {
    "slug": "mouse_maternal_fetal_interface_xenium5k_immgenmaps",
@@ -30,7 +30,7 @@
    "facts": {"species": "Mouse", "tissue": "Maternal-fetal interface (GD16.5)", "technology": "Xenium 5K",
              "cells": 235803, "features": "5,106 genes",
              "layers": ["Cell types (2 levels)", "Niches (2 levels)", "Protein channels"]},
-   "zip": "mouse_maternal_fetal_interface_xenium5k_immgenmaps.zip", "size": 199110614, "md5": "86e0590e6a8a025c48d8b9fa67218661"
+   "zip": "mouse_maternal_fetal_interface_xenium5k_immgenmaps.zip", "size": 199500228, "md5": "c6d9613575cfda3f580ebde3d393bfa7"
   },
   {
    "slug": "mouse_tissue_array_xenium5k_immgenmaps",

@@ -11,9 +11,13 @@ The archive holds one .h5ad and the transcripts table:
       obsm['IFQUANT']            protein channels; names in uns['IFQUANT_stainpanel']
       obs                        cell types (cell_type, the finest label: the Subtype,
                                  or the Type where the Subtype is Unspecified; with
-                                 Type and Subtype beside it), niches (level_1 > level_2),
-                                 segmentation method, counts, areas, prediction scores
-      uns['spatial']             H&E and DAPI images on the same pixel canvas
+                                 Class, Type and Subtype beside it), niches
+                                 (level_1 > level_2), segmentation method, counts, areas
+      uns['spatial']             images on the same pixel canvas: H&E (hires), DAPI
+                                 (xenium_dapi) and Xenium's three cell segmentation
+                                 stains (xenium_morphology_c2, _c3, _c4); each
+                                 fluorescence image with its name, display range,
+                                 colour and visibility in metadata
       uns['polygons']            cell and nucleus boundaries, one run per cell
   transcripts.parquet            one row per molecule, in the same pixels
 
@@ -54,16 +58,16 @@ def _schema(table: str, name: str = DATASET) -> dict:
         "celltype_obs": "cell_type",
         "niche_obs": ["level_1", "level_2"],
         "niche_hierarchy_obs": ["level_1", "level_2"],
-        "extra_categorical_obs": ["Type", "Subtype", "segmentation_method"],
-        "extra_continuous_obs": ["n_counts", "transcript_counts", "cell_area", "nucleus_area",
-                                 "pointillhist_entropy", "pointillhist_maxprob"],
+        "extra_categorical_obs": ["Class", "Type", "Subtype", "segmentation_method"],
+        "extra_continuous_obs": ["n_counts", "transcript_counts", "cell_area", "nucleus_area"],
         "genes": {"enabled": True, "source": "X", "value_dtype": "u16",
                   "values": {"kind": "counts"}},
         "obsm_matrices": [{"name": "IFQUANT", "channel_names": None,
                            "z_score_per_channel": False, "label": "Protein Channels"}],
         "embeddings": [{"name": "UMAP", "obsm_key": "X_umap"}],
         "boundaries": [],
-        "images": ["hires", "xenium_dapi"],
+        "images": ["hires", "xenium_dapi", "xenium_morphology_c2", "xenium_morphology_c3",
+                   "xenium_morphology_c4"],
         "polygons": ["cell", "nucleus"],
         "transcripts": {"path": table, "format": "parquet",
                         "columns": {"x": "x_location", "y": "y_location", "gene": "feature_name",

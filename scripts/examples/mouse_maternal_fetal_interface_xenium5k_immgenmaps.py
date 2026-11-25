@@ -1,4 +1,4 @@
-"""Mouse Maternal-Fetal Interface (Xenium 5K) - ImmGenMaps: convert the example archive into a dataset.
+"""Mouse Placenta and Fetal-Maternal Interface (Xenium 5K) - ImmGenMaps: convert the example archive into a dataset.
 
     python scripts/examples/mouse_maternal_fetal_interface_xenium5k_immgenmaps.py --source DIR [--out-root ROOT]
 
@@ -30,7 +30,7 @@ if HERE not in sys.path:
 from _common import find_one, main, stage  # noqa: E402
 
 SLUG = "mouse_maternal_fetal_interface_xenium5k_immgenmaps"
-TITLE = "Mouse Maternal-Fetal Interface (Xenium 5K) - ImmGenMaps"
+TITLE = "Mouse Placenta and Fetal-Maternal Interface (Xenium 5K) - ImmGenMaps"
 DATASET = "mfi_immgenmaps"
 
 
@@ -59,7 +59,7 @@ def _schema(name: str = DATASET) -> dict:
         "images": [],
         "polygons": [],
         "provenance": {"organism": "Mus musculus",
-                       "tissue": "Maternal–Fetal Interface (GD16.5)",
+                       "tissue": "Placenta and Fetal-Maternal Interface (gestation day 16.5)",
                        "modality": "Xenium 5K + protein channels; ImmGenMaps cell-type annotation"},
     }
 

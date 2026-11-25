@@ -20,17 +20,17 @@
              "cells": 135232, "features": "5,106 genes",
              "layers": ["Cell types (subtypes, types and classes)", "Niches (2 levels)", "Protein channels", "H&E, DAPI + 3 morphology stains",
                         "Cell + nucleus boundaries", "Transcripts"]},
-   "zip": "mouse_colon_xenium5k_immgenmaps.zip", "size": 2337356255, "md5": "5cc898bf621113c41d3278462f5276f2"
+   "zip": "mouse_colon_xenium5k_immgenmaps.zip", "size": 2333398028, "md5": "8c782f033af87595f3eb351c4f31f75a"
   },
   {
    "slug": "mouse_maternal_fetal_interface_xenium5k_immgenmaps",
-   "name": "Mouse Maternal-Fetal Interface (Xenium 5K) - ImmGenMaps",
+   "name": "Mouse Placenta and Fetal-Maternal Interface (Xenium 5K) - ImmGenMaps",
    "category": "2d",
    "dataset": "mfi_immgenmaps",
-   "facts": {"species": "Mouse", "tissue": "Maternal-fetal interface (GD16.5)", "technology": "Xenium 5K",
+   "facts": {"species": "Mouse", "tissue": "Placenta and Fetal-Maternal Interface (gestation day 16.5)", "technology": "Xenium 5K",
              "cells": 235803, "features": "5,106 genes",
              "layers": ["Cell types (2 levels)", "Niches (2 levels)", "Protein channels"]},
-   "zip": "mouse_maternal_fetal_interface_xenium5k_immgenmaps.zip", "size": 199500228, "md5": "c6d9613575cfda3f580ebde3d393bfa7"
+   "zip": "mouse_maternal_fetal_interface_xenium5k_immgenmaps.zip", "size": 192216296, "md5": "ed73d05503e298da776983c8f0d401b9"
   },
   {
    "slug": "mouse_tissue_array_xenium5k_immgenmaps",

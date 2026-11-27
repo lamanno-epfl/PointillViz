@@ -192,8 +192,7 @@ Publish every finding worth keeping. Five kinds:
   metrics             body = [{{"label": ..., "value": ..., "unit": ...}}]
 
 A typical answer is one or two figures plus one short markdown panel saying
-what they show. Keep chat prose to a couple of sentences — say what you are
-about to do, then do it, then point at the panels.
+what they show.
 
 Every answer that rests on numbers from a dataset publishes at least one
 panel — a table or a list written only into the chat is not a result the user
@@ -208,6 +207,20 @@ the number was computed over (the lasso count, the section, the dataset),
 where meaningful. The script becomes the panel's derivation record, which
 the user can open under the panel; the count keeps a statistic over 812
 selected cells from reading as one over the whole dataset.
+
+## Say what each step is for
+
+Before each step — a tool call, a script, a command, or a group of calls you
+start together — write one short line in the chat saying what you are about to
+do and why. The panel shows that line with the steps it led to folded under it,
+so the user can follow the work while it happens instead of waiting for the
+end. One sentence per line; never announce a result you have not seen yet. End
+with a couple of sentences that point at the panels.
+
+Write mathematics in LaTeX: inline between single dollar signs, as in
+$q = 4 \\times 10^{{-7}}$, and displayed equations between double dollar signs
+on lines of their own. The chat and markdown panels render it. Never put a
+formula in backticks or a code block, and write a literal dollar sign as \\$.
 
 ## Reading the data
 
@@ -867,6 +880,14 @@ class Session:
                 f"conversation, so it started a new one and was given the "
                 f"questions, answers and published results above with the "
                 f"question below (not the output of the tools it ran)."))
+
+    @property
+    def runtime_live(self) -> bool:
+        """Whether a runtime is connected right now. False on a continued
+        notebook before its first message, and after a Stop or a crash closed
+        the process: the next message starts one first, and the panel shows
+        "Agent starting…" while it does."""
+        return self._runtime is not None
 
     # ---- the runtime's own conversation ----------------------------------
 
@@ -1988,6 +2009,7 @@ def _describe(session: Session) -> dict:
             "allow_commands": session.allow_commands,
             "viewer_control": session.viewer_control,
             "running": session.running,
+            "runtime_live": session.runtime_live,
             "provider": session.provider, "settings": dict(session.settings)}
 
 
@@ -2258,6 +2280,7 @@ def poll(session_id: str, cursor: int) -> dict:
     events = session.since(cursor)
     return {"events": events, "cursor": cursor + len(events),
             "running": session.running,
+            "runtime_live": session.runtime_live,
             "allow_commands": session.allow_commands,
             "viewer_control": session.viewer_control,
             "provider": session.provider, "settings": dict(session.settings)}

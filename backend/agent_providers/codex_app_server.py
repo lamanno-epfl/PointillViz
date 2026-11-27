@@ -52,6 +52,7 @@ import asyncio
 import json
 import collections
 import os
+import re
 import shutil
 import sys
 import time
@@ -132,11 +133,26 @@ DIAG_ERROR_CHARS = 200
 STDERR_LINES = 40
 STDERR_LINE_CHARS = 400
 
-#: How long prose may sit in the buffer before it is emitted anyway. Long
-#: enough to collect a sentence at Codex's streaming rate, short enough that
-#: the panel's 450 ms poll still feels live.
+#: How long, or how much, prose may sit in the buffer before its whole
+#: paragraphs are emitted ahead of the message's end (`_flush_paragraphs`).
+#: Short enough that a long answer still appears paragraph by paragraph.
 DELTA_FLUSH_S = 0.25
 DELTA_FLUSH_CHARS = 400
+
+#: A blank line: where one paragraph of markdown ends and the next begins.
+_BLANK_LINE = re.compile(r"\n[ \t]*\r?\n")
+
+
+def _paragraph_cut(text: str) -> int:
+    """The index just past the last blank line in `text` that is outside any
+    ``` fence and any $$ formula, or 0 when there is none: the one kind of
+    place a message's markdown can be split without breaking what it says."""
+    cut = 0
+    for m in _BLANK_LINE.finditer(text):
+        head = text[:m.start()]
+        if head.count("```") % 2 == 0 and head.count("$$") % 2 == 0:
+            cut = m.end()
+    return cut
 
 CLIENT_NAME = "pointillviz"
 CLIENT_VERSION = "0.1.0"
@@ -996,6 +1012,25 @@ class CodexAppServerRuntime:
         self._buf_at = 0.0
         return [("text", {"text": text})] if text.strip() else []
 
+    def _flush_paragraphs(self):
+        """Emit the buffered prose up to its last whole paragraph; keep the rest.
+
+        The panel renders each `text` event as markdown on its own, so a flush
+        in the middle of a message may only cut where markdown can be cut: at a
+        blank line outside a ``` fence and outside a $$ formula. A cut anywhere
+        else would leave a formula's or a fence's delimiters in two halves,
+        shown raw. With no such line yet, the prose waits for one or for the
+        message's end (`_flush`, at the next boundary). Returns 0 or 1 events.
+        """
+        text = "".join(self._buf)
+        cut = _paragraph_cut(text)
+        if not cut:
+            return []
+        head, rest = text[:cut], text[cut:]
+        self._buf = [rest] if rest else []
+        self._buf_at = time.monotonic() if rest else 0.0
+        return [("text", {"text": head})] if head.strip() else []
+
     async def stream(self):
         """App-server messages as `(kind, fields)` until this turn ends.
 
@@ -1011,12 +1046,15 @@ class CodexAppServerRuntime:
             params = msg.get("params") or {}
 
             if method == "item/agentMessage/delta":
-                self._buf.append(str(params.get("delta") or ""))
+                delta = str(params.get("delta") or "")
+                self._buf.append(delta)
                 if self._buf_at == 0.0:
                     self._buf_at = time.monotonic()
                 too_long = time.monotonic() - self._buf_at > DELTA_FLUSH_S
-                if too_long or sum(len(x) for x in self._buf) >= DELTA_FLUSH_CHARS:
-                    for ev in self._flush():
+                # A paragraph can only end on a newline, so only a delta that
+                # carries one can make a cut possible.
+                if "\n" in delta and (too_long or sum(len(x) for x in self._buf) >= DELTA_FLUSH_CHARS):
+                    for ev in self._flush_paragraphs():
                         yield ev
                 continue
 

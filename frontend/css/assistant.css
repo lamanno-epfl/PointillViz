@@ -925,6 +925,71 @@ button.asst-tool:active { background: var(--bg-hover); box-shadow: inset 0 0 0 1
   overflow-wrap: anywhere;
 }
 
+/* ---- step lists -------------------------------------------------------- */
+/* The method, folded under the line of prose that announced it. Each list is
+   an .asst-method <details> (the summary and body rules above) placed in the
+   stream, indented and pulled closer to the line above than the stream's own
+   gap, so a line and its steps read as one unit. The summary names what the
+   steps were, on one line, cut with an ellipsis when long. */
+.asst-stream > .asst-steps {
+  margin-top: calc(var(--sp-1) - var(--sp-3));
+  padding-left: var(--sp-3);
+}
+.asst-stream > .asst-steps:first-child { margin-top: 0; }
+.asst-steps > summary {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.asst-steps-names:not(:empty)::before { content: " · "; }
+/* The list still being added to: a pulsing dot before its label while the
+   turn runs, so a folded list still shows that work is going on. */
+.asst-entry:not(.is-closed) .asst-stream > .asst-steps:last-child .asst-steps-label::before {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-right: var(--sp-2);
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: middle;
+  animation: asst-pulse 1.2s ease-in-out infinite;
+}
+@keyframes asst-pulse {
+  0%, 100% { opacity: 0.25; }
+  50%      { opacity: 1; }
+}
+
+/* "Agent starting…", under a question sent before its agent was up. */
+.asst-starting {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font: 400 var(--fs-12)/1.4 var(--font-sans);
+  color: var(--text-muted);
+}
+.asst-starting::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: asst-pulse 1.2s ease-in-out infinite;
+}
+
+/* Formulas, drawn by KaTeX (frontend/vendor/katex) with its own stylesheet
+   and fonts. Inline ones a little under KaTeX's 1.21em so they sit with the
+   13px prose; a displayed one is its own line and scrolls sideways rather
+   than widening the panel. */
+.asst-math .katex { font-size: 1.1em; }
+.asst-math.is-display {
+  display: block;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.asst-math.is-display .katex-display { margin: var(--sp-1) 0; }
+
 /* ---- the output stream ------------------------------------------------- */
 /* Published panels and model prose, interleaved in arrival order, because that
    is the honest record of what the model said and showed. Each published panel

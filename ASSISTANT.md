@@ -478,14 +478,14 @@ everything about that turn.
 | Inside an entry | |
 |---|---|
 | the **prompt** | your question, verbatim, in a source cell |
-| the **method** | a `<details>` holding every tool call, thinking block and permission record. **Closed by default and it stays closed** — it is the working, not the answer, and opening it by itself would bury the prose under the tool rows exactly while that prose is being written. One click opens it. The one exception is a turn that stopped for an approval: that record is why it stopped, so it is opened rather than left to be found |
-| the **stream** | the model's prose and everything it published, interleaved in arrival order. Each published result gets a rule-topped section, a mono-caps title, a kind tag and a stable handle — `R01`, `R02` — a provenance line naming the dataset it was computed from, the cell count, the file size and the run directory, and, when the model passed `script=`, a collapsed **Derivation** drawer holding the code that produced it |
+| the **steps** | under each line the model writes before it works, a folded `<details>` — **Method**, then the names of the steps it holds — with the tool calls, thinking blocks, approval records and viewer changes that came after that line, in the order they happened. **Folded by default** — the line says what is happening, the list says how, and springing the lists open would bury the prose under tool rows exactly while it is being written. One click opens a list. A list that holds an approval or a viewer change opens by itself when the turn ends: that record is why the turn paused, so it is not left to be found. While the turn runs, a dot pulses beside the newest list |
+| the **stream** | the model's prose, the step lists under it and everything it published, in arrival order. Each published result gets a rule-topped section, a mono-caps title, a kind tag and a stable handle — `R01`, `R02` — a provenance line naming the dataset it was computed from, the cell count, the file size and the run directory, and, when the model passed `script=`, a collapsed **Derivation** drawer holding the code that produced it |
 | the **receipt** | buttons to copy the entry as Markdown or put its question back in the composer, and "interrupted" when the turn was stopped. **No step count, no stopwatch, no price, no token tally** — see below |
 
 And two ways to find things again:
 
 - **Trace / Readouts** — a channel filter over the one DOM tree. `Readouts`
-  drops the method drawers and the chatter and leaves the questions and their
+  drops the step lists and the chatter and leaves the questions and their
   published results: the report, not the session. A result that lands while you
   are reading the trace marks the tab, so nothing filtered can go unnoticed.
 - **The index**, behind the result count in the top-right of the fascia.
@@ -499,6 +499,29 @@ focused result, then the panel. Never out from under a pending approval.
 The panel drags, resizes, docks and minimises like every other floating panel
 in the app, and it is `scope: "global"`, so going back to Home mid-analysis does
 not tear the notebook down.
+
+### From Enter to the answer
+
+The question is on screen the moment it is sent: the box empties, Send locks
+and its entry appears before any request leaves. When the agent has to start
+first — the first message of a new notebook, a continued notebook, or the
+message after a Stop or a crash closed its process — the entry says **Agent
+starting…** and the stage's word says *Starting* until the server records the
+question. Starting takes from under a second to a few seconds (the runtime's
+sign-in check, then its process). The server says whether a session's process
+is up (`runtime_live`, on the session and on every poll), so a message to a
+running agent shows no starting line. The server's record of the question then
+takes that entry over rather than a copy of it appearing below, and the notes a
+starting agent sends (its version, "Continued…") sit above it, where a replay
+puts them. A message the server could not take — no session, a refusal, no
+answer — goes back in the box, its entry leaves the notebook, and the reason is
+shown.
+
+The system prompt asks the model for one short line before each step, or group
+of steps, it takes, so a turn reads as it happens: a line, its folded step list,
+the next line. Codex streams its prose, and the panel receives it paragraph by
+paragraph — a cut only ever falls on a blank line outside a code fence and a
+displayed formula, so no formula, fence or sentence arrives in two halves.
 
 ### The composer, and the orb
 
@@ -544,8 +567,10 @@ orb's halo amber.
 
 The header's **download** button writes one self-contained `.html` file: every
 figure inlined as a base64 `data:` URI, every `<details>` drawer forced open,
-every interactive control stripped, and a print stylesheet that keeps an entry
-off a page break — so `Ctrl/Cmd+P` in the exported file produces a usable PDF.
+every formula as MathML (which a browser draws without KaTeX's stylesheet and
+fonts), every interactive control stripped, and a print stylesheet that keeps
+an entry off a page break — so `Ctrl/Cmd+P` in the exported file produces a
+usable PDF. A copied entry carries each formula as its LaTeX source.
 HTML and not PDF directly, for three reasons: the notebook is already HTML, so
 fidelity is free and the text stays selectable and searchable; the vendored
 jsPDF can only lay out text fed to it line by line (`reportDesigner.js` is 250
@@ -630,6 +655,19 @@ Adding a sixth kind means adding a renderer in
 [frontend/js/assistant.js](frontend/js/assistant.js) and a validator branch in
 [backend/agent_tools.py](backend/agent_tools.py). Those two places, and the
 table above.
+
+### Formulas
+
+The chat and `markdown` panels render LaTeX with KaTeX
+([frontend/vendor/katex/](frontend/vendor/katex/), vendored): `$…$` and
+`\(…\)` inline, `$$…$$` and `\[…\]` displayed. The system prompt asks for
+exactly that, and for a literal dollar sign written as `\$`. A single-dollar
+formula opens and closes on a non-space and is not followed by a digit, so
+"between $5 and $10" stays two prices; a dollar inside code stays code, and an
+`_`, `*` or `|` inside a formula is TeX rather than emphasis or a table cell.
+KaTeX keeps its defaults for trust (`\href`, `\url` and the HTML extensions are
+off) and escapes what it emits, so a formula can no more add markup than the
+prose around it. A formula KaTeX cannot parse is shown, in red, as its source.
 
 ### Interactive figures
 
@@ -845,7 +883,7 @@ Allow/Deny in a bar pinned above the composer — which is the whole reason
 permission prompts are routed to the browser at all. A prompt that could only be
 answered in a terminal would break the premise. The bar shows the command as
 text, counts down the five-minute timeout, and leaves a stamped record in that
-entry's method drawer whichever way it goes.
+entry's step list whichever way it goes.
 
 One honest caveat about that control: **the runtime classifies trivially
 read-only commands itself and approves them before this switch is consulted.**
@@ -957,7 +995,7 @@ the call waits for the answer, with no time limit on the tool call itself. Off,
 Ask and Allow therefore behave the same on all three.
 
 **The three states, on every runtime.** Off leaves the camera
-untouched (with the refused call still visible in the method drawer, not
+untouched (with the refused call still visible in its step list, not
 silently dropped); Ask raises the approval bar and leaves the camera untouched
 until it is answered, then moves it to exactly the requested values; Allow
 moves it immediately with no bar at all.
@@ -1158,8 +1196,8 @@ volume (sphere, freeform) is not, for the reason given above.
 ## What a turn cost, and what it was thinking
 
 **Nothing about cost, elapsed time, step count or token usage is rendered
-anywhere in this panel.** Not in the fascia, not in the receipt, not in the
-method drawer's summary, and not in an export. A running price, a step tally
+anywhere in this panel.** Not in the fascia, not in the receipt, not in a
+step list's summary, and not in an export. A running price, a step tally
 and a stopwatch are three ways of telling someone to hurry up while they are
 reading an answer, and none of them changes what the answer says.
 
@@ -1187,7 +1225,7 @@ against anything — there is no list of subscription tiers in this codebase and
 there must not be one.
 
 **Thinking is shown where the runtime offers it for display.** Claude's
-thinking blocks reach the method drawer. Codex streams `reasoning` deltas and
+thinking blocks go into the step list of the stretch of work they belong to. Codex streams `reasoning` deltas and
 may attach a summary to a completed reasoning item; both are translated into
 the same `thinking` event. Only what the protocol offers FOR DISPLAY is read,
 and an EMPTY reasoning item produces nothing — a "Thinking" line about nothing
@@ -1415,6 +1453,7 @@ event list is already the right shape for SSE if that becomes worth doing.
 | [frontend/js/figureLinks.js](frontend/js/figureLinks.js) | Links from a figure to the Cell View: resolution against the open dataset, spotlight ownership, debounced previews, gene and layer paint with restore, the dataset fingerprint |
 | [docs/assistant_figures.md](docs/assistant_figures.md) | The figure reference the MODEL reads on demand: links, every helper, marks, recipes, bounds. The system prompt carries only the short version |
 | [frontend/vendor/thinking-orbs/](frontend/vendor/thinking-orbs/) | `thinking-orbs-universal` 1.1.0, vendored (MIT, 3 files, 27 kB, no bundler). Loaded by dynamic `import()` from `assistant.js` — NOT a `<script type="module">` island, which would be deferred past the panel's synchronous construction. See its `NOTICE.md` |
+| [frontend/vendor/katex/](frontend/vendor/katex/) | KaTeX 0.19.1, vendored (MIT): `katex.min.js`, `katex.min.css` and the woff2 fonts, for the formulas in the chat and markdown panels. See its `NOTICE.md` |
 | [frontend/css/assistant.css](frontend/css/assistant.css) | Panel styling on the app's tokens |
 
 ### MCP tools
@@ -1595,5 +1634,5 @@ expired rather than re-armed. Older notebooks are listed and continued from
 
 The open directions are shared across runtimes rather than per provider:
 interpreter discovery for figures, a policy for `run_plugin` that does not lean
-on a prefix, richer tool-result states in the method drawer, and a common
+on a prefix, richer tool-result states in the step lists, and a common
 presentation for a user Stop.

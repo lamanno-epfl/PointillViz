@@ -807,8 +807,9 @@ The alternative, scraping results out of the transcript, gives the figure that
 answers the question the same weight as a log line about a font cache.
 
 **One panel, and it is a notebook.** That contract is expressed as one panel of
-numbered ENTRIES — prompt, a collapsed method drawer holding every tool call, the
-published results, a cost receipt — with a `Trace`/`Readouts` filter and an
+numbered ENTRIES — prompt, the model's lines each followed by a folded list of
+the tool calls it led to, the published results, a receipt — with a
+`Trace`/`Readouts` filter and an
 `R01…` index over the same DOM tree, so a result cannot be closed independently
 of the question that produced it. The publish/don't-publish distinction is
 carried by typography and disclosure: a published result is a rule-topped

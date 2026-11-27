@@ -52,7 +52,7 @@ const ASSISTANT = {
   // messages: attaching one is a per-message, explicit action every time.
   _attachScreenshot: false,
   status: null,           // last /api/agent/status payload
-  entries: [],            // {n, el, main, method, stream, sessionId, prompt, …}
+  entries: [],            // {n, el, stream, stepBlocks, sessionId, prompt, …}
 
   // WHICH RUNTIME, in two variables, because they answer two questions and are
   // different for as long as it takes to press New after changing the picker.
@@ -110,6 +110,11 @@ const ASSISTANT = {
   _pending: null,         // the permission currently blocking the turn
   _pendingRest: [],       // approvals queued behind it; see _raisePermission
   _countdown: null,
+  _pendingEntry: null,    // the question on screen since Enter, until the
+                          // server records it (`user`); see send()
+  _runtimeLive: undefined, // the server's word on whether the session's agent
+                           // process is up; false or no session means the next
+                           // message starts it ("Agent starting…")
 
   // ---- lifecycle ---------------------------------------------------------
 
@@ -778,6 +783,7 @@ const ASSISTANT = {
       this.cursor = data.cursor || 0;
       this.allowCommands = data.allow_commands !== false;
       this.viewerControl = data.viewer_control || "off";
+      this._runtimeLive = data.runtime_live;
       // What the SERVER says it started, never what we asked for: a server
       // that ignored the request, or defaulted elsewhere, must show its own
       // answer on the plate rather than ours.
@@ -840,6 +846,7 @@ const ASSISTANT = {
       if (Number.isFinite(data.cursor)) this.cursor = Math.min(this.cursor, data.cursor);
       this.allowCommands = data.allow_commands !== false;
       this.viewerControl = data.viewer_control || "off";
+      this._runtimeLive = data.runtime_live;
       this.sessionProvider = data.provider || this.sessionProvider;
       this.sessionSettings = data.settings || this.sessionSettings;
       this._sessionEpoch++;
@@ -942,6 +949,7 @@ const ASSISTANT = {
     } else {
       this.allowCommands = data.allow_commands !== false;
       this.viewerControl = data.viewer_control || "off";
+      this._runtimeLive = data.runtime_live;
       this._syncMode();
     this._syncViewerControl();
       this.running = !!data.running;
@@ -987,6 +995,8 @@ const ASSISTANT = {
     this.readouts = 0;
     this._pending = null;
     this._pendingRest = [];
+    this._pendingEntry = null;   // its element goes with the notebook below
+    this._runtimeLive = undefined;
     this._replaySid = null;
     this._resumeTried = true;    // New means new — never resume over it
     this._sessionEpoch++;        // and an in-flight resume must notice
@@ -1167,9 +1177,34 @@ const ASSISTANT = {
     const text = (input.value || "").trim();
     if (!text || this.running) return;
     if (!this._ready()) { await this._refreshStatus(); return; }
-    if (!(await this._ensureSession())) return;
+
+    // The message is committed the moment it is sent: the box empties, Send
+    // locks and the question is on screen before any request leaves. Starting
+    // the agent can take seconds (the runtime's sign-in check, then its
+    // process), and a panel that showed nothing for that long would invite a
+    // second Enter.
     input.value = "";
     this._autosize(input);
+    this.running = true;
+    this._setBusy(true);
+    const entry = this._openEntry(text, { pending: true });
+    if (!this.sessionId || this._runtimeLive === false) this._showStarting(entry);
+
+    // A message that never reached the agent goes back in the box (unless
+    // something new was typed there meanwhile), and its question leaves the
+    // notebook. Skipped when New or another notebook already took the panel.
+    const unsend = (html) => {
+      if (this._pendingEntry === entry) {
+        entry.el.remove();
+        this._pendingEntry = null;
+        // Without this the flag stays set and Send is disabled forever — the
+        // panel looks alive and refuses every message.
+        this.running = false;
+        this._setBusy(false);
+      }
+      if (!input.value) { input.value = text; this._autosize(input); }
+      if (html) this._note(html, "error");
+    };
 
     // The dataset on screen, so "this section" means what the user means. Sent
     // per message rather than pinned at session start, because they can switch
@@ -1185,9 +1220,8 @@ const ASSISTANT = {
     const selection = this._selection();
     if (selection) context.selection = selection;
 
-    this.running = true;
-    this._setBusy(true);
     try {
+      if (!(await this._ensureSession())) { unsend(""); return; }
       // Only when the user pressed "Attach view" for THIS message — one-shot,
       // consumed here regardless of outcome, so a failed capture/upload never
       // leaves the toggle silently armed for the next message too.
@@ -1220,26 +1254,41 @@ const ASSISTANT = {
         if (this.entries.length) this._replaySid = this._replaySid || this.sessionId;
         this.sessionId = null;
         this._stopPolling();
+        this._showStarting(entry);
         if (await this._ensureSession()) r = await post();
       }
       if (!r.ok) {
         const data = await r.json().catch(() => ({}));
-        this.running = false;
-        this._setBusy(false);
         if (r.status === 410) this.sessionId = null;
-        this._note(asstEsc(data.error || "Send failed."), "error");
+        unsend(asstEsc(data.error || "Send failed."));
         return;
       }
     } catch (e) {
-      // Without this the flag stays set and Send is disabled forever — the
-      // panel looks alive and refuses every message. A killed server, a closed
-      // laptop and a dropped VPN all arrive here.
-      this.running = false;
-      this._setBusy(false);
-      this._note("The server did not answer. Your message was not sent.", "error");
+      // A killed server, a closed laptop and a dropped VPN all arrive here.
+      unsend("The server did not answer. Your message is back in the box.");
       return;
     }
+    // Accepted: the session runs one turn at a time, so the next `user` event
+    // in its record is this message, as the server recorded it.
+    entry.accepted = true;
     this._startPolling();
+  },
+
+  // "Agent starting…" under a question whose agent has to start first: a new
+  // session, a continued notebook, or the message after a Stop or a crash
+  // closed the process. The server's `user` event replaces it (_adoptEntry).
+  _showStarting(entry) {
+    if (!entry || this._pendingEntry !== entry) return;
+    if (!entry.starting) {
+      const line = document.createElement("div");
+      line.className = "asst-starting";
+      line.setAttribute("role", "status");
+      line.textContent = "Agent starting…";
+      entry.stream.appendChild(line);
+      entry.starting = line;
+    }
+    const word = $("#assistant-state");
+    if (word) word.textContent = "Starting";
   },
 
   async interrupt() {
@@ -1392,8 +1441,6 @@ const ASSISTANT = {
     // The session that asked, read before any await: capture_view uploads to
     // it and paint_values reads from it, even if New is pressed meanwhile.
     const sessionId = this.sessionId;
-    const entry = this._entry();
-    if (entry) entry.hasPending = true;
     const record = document.createElement("div");
     record.className = "asst-tool asst-viewer-action-record";
     record.dataset.request = ev.request_id;
@@ -1403,7 +1450,8 @@ const ASSISTANT = {
        <span class="asst-tool-detail" title="${asstEsc(detail)}"
          >${asstEsc(ev.tool)} — ${asstEsc(detail)}</span>
        <span class="asst-verdict">applying…</span>`;
-    this._methodEl().appendChild(record);
+    const steps = this._stepList(ev.tool);
+    if (steps) { steps.pending = true; steps.body.appendChild(record); }
 
     // A replayed DEAD session must NEVER re-apply an old camera move (or
     // any other mutation) against whatever dataset happens to be open now —
@@ -1722,6 +1770,7 @@ const ASSISTANT = {
     }
     this.cursor = data.cursor;
     this.allowCommands = data.allow_commands !== false;
+    this._runtimeLive = data.runtime_live;
     this._syncMode();
     this._syncViewerControl();
     for (const ev of (data.events || [])) this._apply(ev);
@@ -1759,9 +1808,19 @@ const ASSISTANT = {
 
   _apply(ev) {
     switch (ev.t) {
-      case "user":
-        this._openEntry(ev.text);
+      case "user": {
+        // The question this tab put on screen at Enter, now recorded: it
+        // becomes the entry instead of a copy of it appearing below. Once the
+        // server has accepted the send, the next question in the record is
+        // this one whatever its text; before that, only the same text is.
+        const waiting = this._pendingEntry;
+        if (waiting && waiting.el.isConnected && (waiting.accepted || waiting.prompt === ev.text)) {
+          this._adoptEntry(waiting, ev.text);
+        } else {
+          this._openEntry(ev.text);
+        }
         break;
+      }
       case "text":
         this._streamEl().appendChild(this._prose(ev.text));
         break;
@@ -1769,7 +1828,7 @@ const ASSISTANT = {
         this._appendThinking(ev.text);
         break;
       case "tool":
-        this._methodEl().appendChild(this._toolRow(ev));
+        this._methodEl(ev.name).appendChild(this._toolRow(ev));
         break;
       case "permission":
         this._raisePermission(ev);
@@ -1831,7 +1890,10 @@ const ASSISTANT = {
 
   // ---- entries -----------------------------------------------------------
 
-  _openEntry(promptText) {
+  // `pending`: the question send() puts on screen at Enter, before the server
+  // has recorded it. It is kept out of `entries` (nothing counts, exports or
+  // continues it yet) until its `user` event arrives and _adoptEntry takes it.
+  _openEntry(promptText, { pending = false } = {}) {
     const host = $("#assistant-notebook");
     if (!host) return null;
     // An entry left open by a `done` that never arrived — an interrupt, a
@@ -1842,8 +1904,10 @@ const ASSISTANT = {
 
     const n = this.entries.length + 1;
     const li = document.createElement("li");
-    li.className = "asst-entry is-new pv-fade-ok";
+    li.className = "asst-entry is-new pv-fade-ok" + (pending ? " is-pending" : "");
     li.dataset.entry = String(n);
+    // No method drawer here: the steps sit in the stream, each folded list
+    // under the line of prose that announced it (_stepList).
     li.innerHTML = `
       <div class="asst-gutter" aria-hidden="true">
         <div class="asst-gutter-mark">
@@ -1853,18 +1917,14 @@ const ASSISTANT = {
       </div>
       <div class="asst-entry-main">
         <div class="asst-prompt"></div>
-        <!-- Closed by default, and it stays closed. The step-by-step is the
-             working, not the answer: left open, it would bury the prose under
-             every tool row of the turn. One click opens it, and _closeEntry
-             opens it by itself when the turn stopped for an approval. -->
-        <details class="asst-method">
-          <summary>Method</summary>
-          <div class="asst-method-body"></div>
-        </details>
         <div class="asst-stream"></div>
       </div>`;
     li.querySelector(".asst-prompt").textContent = promptText || "";
-    host.appendChild(li);
+    // Anything opened while a sent question waits for its record belongs
+    // before that question, as it will in the record.
+    const waiting = this._pendingEntry;
+    if (!pending && waiting && waiting.el.parentNode === host) host.insertBefore(li, waiting.el);
+    else host.appendChild(li);
 
     const entry = {
       n, el: li, closed: false,
@@ -1875,18 +1935,42 @@ const ASSISTANT = {
       // of a dead session the live id is null on purpose, and _replaySid is
       // the session whose run directory holds the figures.
       sessionId: this.sessionId || this._replaySid,
-      method: li.querySelector(".asst-method-body"),
-      methodEl: li.querySelector(".asst-method"),
-      summary: li.querySelector(".asst-method > summary"),
       stream: li.querySelector(".asst-stream"),
       glyph: li.querySelector(".asst-glyph"),
-      think: null, thinkBody: null, thinkCount: 0,
-      hasPending: false,
+      steps: null,          // the step list new steps join; see _stepList
+      stepBlocks: [],       // every step list of this entry, in order
+      starting: null,       // the "Agent starting…" line; see _showStarting
       errored: false,
     };
+    if (pending) {
+      this._pendingEntry = entry;
+      this._stickToBottom();
+      return entry;
+    }
     this.entries.push(entry);
     this._syncCount();
     return entry;
+  },
+
+  // The pending question becomes the entry its `user` event opens. Its number
+  // and session are settled now (the session may not have existed at Enter),
+  // and its text is the record's, which is what a replay will show.
+  _adoptEntry(entry, text) {
+    this._pendingEntry = null;
+    const stale = this._entry();
+    if (stale && !stale.closed) this._closeEntry({ interrupted: true });
+    entry.n = this.entries.length + 1;
+    entry.el.dataset.entry = String(entry.n);
+    entry.el.querySelector(".asst-n").textContent = String(entry.n);
+    entry.el.classList.remove("is-pending");
+    if (typeof text === "string" && text !== entry.prompt) {
+      entry.prompt = text;
+      entry.el.querySelector(".asst-prompt").textContent = text;
+    }
+    entry.sessionId = this.sessionId || this._replaySid;
+    if (entry.starting) { entry.starting.remove(); entry.starting = null; }
+    this.entries.push(entry);
+    this._syncCount();
   },
 
   _closeEntry(ev) {
@@ -1916,16 +2000,12 @@ const ASSISTANT = {
        </span>`;
     entry.el.querySelector(".asst-entry-main").appendChild(receipt);
 
-    // "Method", and no tally. The drawer says what it holds, not how much of
-    // it there was.
-    entry.summary.textContent = "Method";
-    // The drawer is collapsed from the moment the entry opens and stays that
-    // way — the working is available, not imposed. The one exception is an
-    // approval: that record is why the turn stopped, so it is opened rather
-    // than left for the reader to go looking for.
-    if (entry.hasPending) entry.methodEl.setAttribute("open", "");
-    else entry.methodEl.removeAttribute("open");
-    if (!entry.method.children.length) entry.methodEl.hidden = true;
+    // Every step list is folded from the moment it appears and stays as the
+    // reader left it — the working is available, not imposed. The exception
+    // is a list holding an approval or a viewer change: that record is why
+    // the turn paused, so it is opened rather than left to be looked for.
+    for (const b of entry.stepBlocks) if (b.pending) b.el.setAttribute("open", "");
+    entry.el.classList.add("is-closed");
 
     entry.glyph.textContent = ev.interrupted ? "block" : (ev.error ? "error" : "check");
     entry.glyph.className = "material-symbols-outlined asst-glyph " +
@@ -1950,11 +2030,39 @@ const ASSISTANT = {
     const e = this._liveEntry();
     return e ? e.stream : document.createElement("div");
   },
-  _methodEl() {
+
+  // The folded list a step joins: tool calls, thinking, approval and viewer
+  // records. A step goes into the list directly under the entry's latest line
+  // of prose; once prose, a result or an error follows that list, the next
+  // step starts a new one. So each line the model writes before its steps is
+  // read with exactly the steps it led to, in the order they happened. The
+  // summary names the steps — what they were, never how many.
+  _stepList(name) {
     const e = this._liveEntry();
-    if (!e) return document.createElement("div");
-    e.methodEl.hidden = false;
-    return e.method;
+    if (!e) return null;
+    let b = e.steps;
+    if (!b || e.stream.lastElementChild !== b.el) {
+      const d = document.createElement("details");
+      d.className = "asst-method asst-steps";
+      d.innerHTML = `<summary><span class="asst-steps-label">Method</span>` +
+                    `<span class="asst-steps-names"></span></summary>` +
+                    `<div class="asst-method-body"></div>`;
+      e.stream.appendChild(d);
+      b = { el: d, body: d.querySelector(".asst-method-body"),
+            names: d.querySelector(".asst-steps-names"), seen: [],
+            think: null, thinkBody: null, thinkCount: 0, pending: false };
+      e.steps = b;
+      e.stepBlocks.push(b);
+    }
+    if (name && !b.seen.includes(name)) {
+      b.seen.push(name);
+      b.names.textContent = b.seen.join(", ");
+    }
+    return b;
+  },
+  _methodEl(name) {
+    const b = this._stepList(name);
+    return b ? b.body : document.createElement("div");
   },
 
   // ---- rendering: rows ---------------------------------------------------
@@ -2000,22 +2108,24 @@ const ASSISTANT = {
     return row;
   },
 
+  // One thinking drawer per step list, gathering every thinking block of that
+  // stretch of work rather than stacking one accordion per block.
   _appendThinking(text) {
-    const entry = this._liveEntry();
-    if (!entry) return;
-    if (!entry.think) {
+    const b = this._stepList("thinking");
+    if (!b) return;
+    if (!b.think) {
       const d = document.createElement("details");
       d.className = "asst-think";
       d.innerHTML = `<summary></summary><div class="asst-think-body"></div>`;
-      this._methodEl().appendChild(d);
-      entry.think = d;
-      entry.thinkBody = d.querySelector(".asst-think-body");
+      b.body.appendChild(d);
+      b.think = d;
+      b.thinkBody = d.querySelector(".asst-think-body");
     }
-    entry.thinkCount++;
-    entry.think.querySelector("summary").textContent =
-      `Thinking · ${entry.thinkCount} block${entry.thinkCount === 1 ? "" : "s"}`;
-    entry.thinkBody.textContent +=
-      (entry.thinkBody.textContent ? "\n\n" : "") + String(text || "");
+    b.thinkCount++;
+    b.think.querySelector("summary").textContent =
+      `Thinking · ${b.thinkCount} block${b.thinkCount === 1 ? "" : "s"}`;
+    b.thinkBody.textContent +=
+      (b.thinkBody.textContent ? "\n\n" : "") + String(text || "");
   },
 
   _prose(text) {
@@ -2041,7 +2151,12 @@ const ASSISTANT = {
     div.className = kind === "error" ? "asst-error" : "de-state";
     div.setAttribute("role", kind === "error" ? "alert" : "status");
     div.innerHTML = html;
-    host.appendChild(div);
+    // Above a question still waiting for its record: the notes a starting
+    // agent sends (its version, "Continued…") are recorded before the
+    // question, and a replay shows them there too.
+    const waiting = this._pendingEntry;
+    if (waiting && waiting.el.parentNode === host) host.insertBefore(div, waiting.el);
+    else host.appendChild(div);
     this._stickToBottom();
   },
 
@@ -2369,10 +2484,8 @@ const ASSISTANT = {
 
   _raisePermission(ev) {
     // Two surfaces for one request. The bar is pinned above the composer and
-    // is what the user acts on; the drawer keeps a permanent record so the
+    // is what the user acts on; the step list keeps a permanent record so the
     // notebook stays auditable six months later.
-    const entry = this._entry();
-    if (entry) entry.hasPending = true;
     const record = document.createElement("div");
     record.className = "asst-tool asst-perm-record";
     record.dataset.request = ev.request_id;
@@ -2381,7 +2494,8 @@ const ASSISTANT = {
        <span class="asst-tool-detail" title="${asstEsc(ev.detail)}"
          >${asstEsc(ev.tool)} — ${asstEsc(ev.detail)}</span>
        <span class="asst-verdict">pending</span>`;
-    this._methodEl().appendChild(record);
+    const steps = this._stepList(ev.tool);
+    if (steps) { steps.pending = true; steps.body.appendChild(record); }
 
     // A replayed DEAD session keeps the drawer record — the audit trail —
     // but must never raise the live approval bar: the request it describes
@@ -2585,7 +2699,7 @@ const ASSISTANT = {
         stop.title = "Stop";
       }
     }
-    if (word && !busy && word.textContent === "Running") word.textContent = "Idle";
+    if (word && !busy && /^(Running|Starting)$/.test(word.textContent)) word.textContent = "Idle";
     // A pending approval outranks busy: it is the one state where nothing is
     // running and everything is waiting, and it is the state a user is most
     // likely to mistake for a hang. It is NOT a third orb state — the library
@@ -3149,8 +3263,7 @@ const ASSISTANT = {
       }
       const prose = node.querySelector(".asst-prose") ||
                     (node.classList.contains("asst-prose") ? node : null);
-      if (prose && !title) out.push(prose.textContent.trim());
-      else if (prose && title) out.push(prose.textContent.trim());
+      if (prose) out.push(asstProseText(prose).trim());
       const caption = node.querySelector(".asst-caption");
       if (caption) out.push(`*${caption.textContent}*`);
       // The derivation travels as a fenced block so the exported record stays
@@ -3246,6 +3359,12 @@ const ASSISTANT = {
   async _buildExportHtml() {
     const src = $("#assistant-notebook");
     const root = src.cloneNode(true);
+
+    // A question still waiting for its record is not part of the notebook yet.
+    root.querySelectorAll(".asst-entry.is-pending, .asst-starting").forEach(n => n.remove());
+    // Formulas as MathML, which a browser draws on its own: KaTeX's HTML
+    // rendering needs its stylesheet and fonts, which the file does not carry.
+    root.querySelectorAll(".asst-math").forEach(m => asstMathForExport(m));
 
     // Interactive chrome means nothing in a file. Copy/re-run/expand buttons
     // are unwrapped to their text rather than deleted, so a figure caption or
@@ -3761,6 +3880,7 @@ summary { cursor: default; color: #5b6070; font-size: 12px; text-transform: uppe
 .asst-method-body, .asst-think-body { border-left: 2px solid #e4e6ee; padding-left: 12px; margin-top: 8px; }
 .asst-tool { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
              font-size: 12px; color: #5b6070; padding: 2px 0; }
+.asst-math.is-display { display: block; margin: 8px 0; overflow-x: auto; }
 @media print {
   body { padding: 0; font-size: 11pt; }
   .asst-entry { break-inside: avoid; page-break-inside: avoid; }
@@ -3775,14 +3895,75 @@ function asstEsc(s) {
     .replace(/"/g, "&quot;");
 }
 
+// Mathematics in model prose, matched on the ESCAPED text after fenced code
+// and before every other rule: an `_` or `*` inside a formula stays TeX
+// instead of becoming emphasis, a `|` in one cannot split a table row, and a
+// `$` inside code stays code. The alternatives, in the order they are tried at
+// each position: inline code (kept as it is), an escaped dollar (a literal
+// `$`), $$…$$ and \[…\] (displayed), \(…\) and $…$ (inline). A single-dollar
+// formula opens and closes on a non-space, stays on one line and is not
+// followed by a digit, so "between $5 and $10" stays two prices.
+const ASST_MATH_RE = /(`[^`\n]+`)|(\\\$)|\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|\$(?![\s$])((?:\\[\s\S]|[^$\\\n])*?[^\s\\$])\$(?!\d)/g;
+
+function asstUnescape(s) {
+  return String(s).replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+}
+
+// One formula: KaTeX's rendering (frontend/vendor/katex) when it is loaded,
+// its source in a code span when it is not. KaTeX keeps its defaults for trust
+// — \href, \url and the HTML extensions stay off — and it escapes what it
+// emits, so a formula can no more inject markup than the prose around it.
+// maxSize caps \rule and spacing at 20em. The source rides along in data-tex,
+// where the Markdown copy and the export read it back.
+function asstMath(tex, display) {
+  let body = null;
+  if (typeof katex !== "undefined") {
+    try {
+      body = katex.renderToString(tex, { displayMode: display, throwOnError: false,
+                                        strict: "ignore", maxSize: 20 });
+    } catch (e) { body = null; }
+  }
+  if (body == null) body = `<code>${asstEsc(tex)}</code>`;
+  return `<span class="asst-math${display ? " is-display" : ""}" data-tex="${asstEsc(tex)}">${body}</span>`;
+}
+
+// A formula in the exported file: MathML, which a browser draws without
+// KaTeX's stylesheet and fonts, or its source between delimiters when KaTeX
+// is not loaded.
+function asstMathForExport(node) {
+  const tex = node.getAttribute("data-tex") || "";
+  const display = node.classList.contains("is-display");
+  if (typeof katex !== "undefined") {
+    try {
+      node.innerHTML = katex.renderToString(tex, { displayMode: display, throwOnError: false,
+                                                  strict: "ignore", maxSize: 20, output: "mathml" });
+      return;
+    } catch (e) { /* the source, below */ }
+  }
+  node.textContent = display ? `$$${tex}$$` : `$${tex}$`;
+}
+
+// The text of rendered prose with each formula given back as its source
+// between delimiters: what the Markdown copy of an entry carries.
+function asstProseText(node) {
+  const copy = node.cloneNode(true);
+  copy.querySelectorAll(".asst-math").forEach((m) => {
+    const tex = m.getAttribute("data-tex") || "";
+    m.replaceWith(m.classList.contains("is-display") ? `$$${tex}$$` : `$${tex}$`);
+  });
+  return copy.textContent;
+}
+
 // A deliberately small markdown subset: headings, bold, italic, inline and
 // fenced code, links, bullet and numbered lists, block quotes, GFM tables,
-// paragraphs. Everything is ESCAPED FIRST and the patterns only ever
-// reintroduce tags from this list, so model output cannot inject markup. A
-// full parser would be a dependency, and this renders every shape the panels
-// actually use.
+// paragraphs, and LaTeX formulas (asstMath). Everything is ESCAPED FIRST and
+// the patterns only ever reintroduce tags from this list, so model output
+// cannot inject markup. A full parser would be a dependency, and this renders
+// every shape the panels actually use.
 function asstMd(src) {
-  const text = asstEsc(String(src || ""));
+  // U+0001 delimits the formula placeholders below, so none may come in.
+  const text = asstEsc(String(src || "").replace(/\u0001/g, ""));
   const blocks = [];
 
   // Fenced code first, replaced by a placeholder, so nothing inside it is
@@ -3812,7 +3993,19 @@ function asstMd(src) {
   const cells = (s) => s.replace(/^\s*\|/, "").replace(/\|\s*$/, "")
                         .split("|").map(c => c.trim());
 
-  const lines = fenced.split("\n");
+  // Formulas next, each replaced by a U+0001-delimited placeholder that no
+  // line or inline rule can match, and rendered back in at the very end.
+  const maths = [];
+  const prepared = fenced.replace(ASST_MATH_RE, (m, code, dollar, dd, br, par, d) => {
+    if (code) return m;
+    if (dollar) return "&#36;";
+    const tex = asstUnescape(dd ?? br ?? par ?? d).trim();
+    if (!tex) return m;
+    maths.push(asstMath(tex, dd != null || br != null));
+    return `\u0001${maths.length - 1}\u0001`;
+  });
+
+  const lines = prepared.split("\n");
   const out = [];
   let list = null;                       // "ul" | "ol" | null
   let para = [];                         // consecutive prose lines -> ONE <p>
@@ -3888,7 +4081,7 @@ function asstMd(src) {
     para.push(line.trim());
   }
   close();
-  return out.join("");
+  return out.join("").replace(/\u0001(\d+)\u0001/g, (_m, i) => maths[Number(i)] || "");
 }
 
 document.addEventListener("DOMContentLoaded", () => ASSISTANT.init());

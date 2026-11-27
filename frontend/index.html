@@ -29,6 +29,9 @@
   <!-- After style.css on purpose: it extends the .tool-launcher-* card rules
        there for the full-workspace Tools view rather than restating them. -->
   <link rel="stylesheet" href="/static/css/toolsgallery.css">
+  <!-- Formulas in the Assistant's chat and markdown panels (vendored, MIT —
+       see vendor/katex/NOTICE.md). -->
+  <link rel="stylesheet" href="/static/vendor/katex/katex.min.css">
   <link rel="stylesheet" href="/static/css/assistant.css">
   <link rel="stylesheet" href="/static/css/transcripts.css">
   <link rel="stylesheet" href="/static/css/image.css">
@@ -2371,6 +2374,9 @@
      against the live VIEWER/PVMotion — after both are defined, before
      assistant.js (which calls VIEWER_CONTROL.apply() from _applyViewerAction). -->
 <script src="/static/js/viewerControl.js"></script>
+<!-- Renders LaTeX for assistant.js's markdown (asstMath); before it, so the
+     first answer of a session already finds it. -->
+<script src="/static/vendor/katex/katex.min.js"></script>
 <script src="/static/js/assistant.js"></script>
 <!-- The home Showcase's lit specimen: three.js r128 (vendored, MIT — see
      vendor/three/LICENSE), the room, and the surface that drives it. -->

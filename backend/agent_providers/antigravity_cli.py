@@ -1,9 +1,9 @@
 """Antigravity CLI (`agy`) as an `AgentRuntime`.
 
-Everything here is a fact about ONE documented interface — `agy` in print mode
-with NDJSON in and NDJSON out:
+Everything here is a fact about ONE interface: `agy` with NDJSON in and NDJSON
+out, running the agent this module defines for the session:
 
-    agy -p --input-format stream-json --output-format stream-json
+    agy --input-format stream-json --output-format stream-json --agent pointillviz
 
 Nothing here is a fact about PointillViz's turns. That is `agent.Session`, and
 there goes on being exactly one of it.
@@ -19,59 +19,75 @@ there goes on being exactly one of it.
 as on the Claude and Codex paths: it emits its own `panel` when it runs, and a
 drawer line about it would describe the same act twice.
 
+A tool is named in the record as `agent_policy` names it, not as `agy` does:
+`run_command` is `Bash`, `write_file` is `Write`, `mcp_pointillviz_run_plugin`
+is `mcp__pointillviz__run_plugin`. `policy_call` is that mapping, and the gate
+below decides on its result, so the drawer and the decision cannot disagree
+about what a call was.
+
+## The session's workspace
+
+`agy` is started in the session's run directory and reads three files that
+`connect()` writes there:
+
+    .agents/agents/pointillviz/agent.md     the agent: the tools it may use and
+                                            PointillViz's system prompt
+    .agents/agents/pointillviz/hooks.json   the pre-tool hook (see Approvals)
+    .agents/mcp_config.json                 PointillViz's tool server
+
+Nothing under the user's own Antigravity configuration is read or written. The
+session's permission settings travel on the command line (`--settings`), apply
+to that one process and are saved nowhere.
+
+## Approvals
+
+`agy` has no message on which a tool call could be paused from outside:
+`control_request` on stdin ends the session. What it does have is a PRE-TOOL
+HOOK, a command it runs before EVERY tool call, its own tools and an MCP
+server's alike, and whose answer it obeys. The agent's hook is
+`antigravity_hook.py`. It carries the call over the session's Unix-domain
+socket to `_UdsLoopbackServer`, which asks `Session.request_tool_use`: the same
+gate, the same policy and the same approval bar as on Claude and Codex.
+
+    ALLOW   the hook answers `auto_approve` and the call runs
+    ASK     the approval bar is raised and the hook waits for the person
+    DENY    the hook answers `deny`, and the model reads why
+
+A hook that fails, answers anything else or outlives its time limit is a
+refused call: `agy` runs nothing. `agy`'s own permission mode is set to ask
+about everything (`--settings`), so a call the hook did not approve is not
+approved by anything else.
+
+`agent_mcp_stdio` applies the policy once more before it dispatches one of
+PointillViz's own tools, on the far side of the process boundary.
+
 ## What this provider does NOT have, and does not pretend to have
 
-REASONING. The documented headless CLI does not deliver reasoning text — only
-`thinking_tokens`, a count. This runtime therefore never emits a `thinking`
-event. An empty "Thinking" line is not a smaller truth; it is a different and
-false one.
-
-AN APPROVAL HANDSHAKE, AND THIS RUNTIME NEVER CALLS THE SESSION'S GATE.
-
-Print mode has no interactive prompt, and `control_request`/`control_response`
-on stdin are refused by the CLI with exit code 2. There is therefore no
-message on which a tool call could be paused, so `request_tool_use` is
-ACCEPTED BY THE CONSTRUCTOR AND NEVER INVOKED. The approval bar is not
-consulted on this provider.
-
-What DOES enforce policy is the MCP boundary. `agent_mcp_stdio` calls
-`agent_policy.decide` before dispatching any tool, on the far side of the
-process boundary, and a verdict that is not ALLOW is REFUSED with the message
-that server already carries — "an approval is required and this server has no
-way to ask for one. Nothing was executed." So:
-
-    ALLOW  runs, as on the other providers.
-    ASK    is safely DENIED. It is not silently allowed, and it is not
-           resolvable interactively — the user is told, and nothing runs.
-    DENY   is refused.
-
-That is a real reduction in capability against Claude and Codex, not a
-different route to the same place, and ASSISTANT.md documents it as such.
+REASONING. `agy` does not deliver reasoning text, only `thinking_tokens`, a
+count. This runtime therefore never emits a `thinking` event. An empty
+"Thinking" line is not a smaller truth; it is a different and false one.
 
 A CANCEL MESSAGE. The protocol has none. `interrupt()` signals the process
 GROUP and then escalates, which is why `connect()` starts the child with
-`start_new_session=True`.
+`start_new_session=True`. `agy` answers the signal with a `result` and takes no
+further turn, so the session discards the process and the next message reopens
+the conversation in a new one (`--conversation`).
+
+AN IMAGE IN A MESSAGE. A `user` event carries text only. An attached screenshot
+is a file in the run directory, and `send()` tells the model where it is.
 
 ## What this provider DOES have: run_plugin and publish_panel
 
 Reached over `_UdsLoopbackServer`, a session-scoped Unix-domain socket, not
-the token-bearing HTTP loopback Claude and Codex use — `agy` has no
-documented way to hand this process's MCP child an HTTP bearer at all, and a
-token written into `.agents/mcp_config.json` would sit in a file the agent
-can read. The socket path itself is not a secret; the caller connecting to
-it is identity-checked (OS user, and the specific `agy` process this session
-spawned) before a byte of its request is read, and the session's real
-`publish_token` is supplied from THIS server's own memory afterward — never
-sent by, or to, the far side. See `_UdsLoopbackServer`'s docstring for the
-exact boundary and what it does and does not close.
-
-## Evidence labels used in this file
-
-Comments marked OFFICIAL cite the vendor's documentation, `--help` of the
-installed binary, or its CHANGELOG. Comments marked UNVERIFIED mark a shape
-this app has reasoned about but has never seen a real `agy` produce. This
-provider has not been run end to end against a real `agy`, so nothing in this
-file may be read as evidence that Antigravity works.
+the token-bearing HTTP loopback Claude and Codex use: `agy` has no way to hand
+this process's MCP child an HTTP bearer, and a token written into
+`.agents/mcp_config.json` would sit in a file the agent can read. The socket
+path itself is not a secret; the caller connecting to it is identity-checked
+(OS user, and the specific `agy` process this session spawned) before a byte
+of its request is read, and the session's real `publish_token` is supplied
+from THIS server's own memory afterward, never sent by, or to, the far side.
+See `_UdsLoopbackServer`'s docstring for the exact boundary and what it does
+and does not close.
 """
 
 from __future__ import annotations
@@ -82,12 +98,14 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
 import sys
 
 from backend import agent_providers as providers
+from backend.agent_policy import describe_call
 from backend.agent_providers.antigravity_peer import proc_instance, verify_peer
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -159,7 +177,18 @@ AGY_LOGIN_ENV_EXTRA = (
 )
 
 PROBE_TIMEOUT_S = 10
-CONNECT_TIMEOUT_S = 30
+
+#: How long `connect()` waits for `agy` to announce its session (`init`). It
+#: arrives in a couple of seconds; a CLI that is signed out, or was given a
+#: model it does not have, never sends one.
+CONNECT_TIMEOUT_S = 45
+
+#: How long the sign-in check may take. It asks the vendor's servers, so it is
+#: the one part of a probe that a bad network can slow down.
+AUTH_CHECK_TIMEOUT_S = 8
+
+#: How long each of the two reads behind the model list may take.
+MODELS_TIMEOUT_S = 12
 
 #: How long the stream waits for `result` after an interrupt before it gives
 #: up and ends the generator anyway. The session would otherwise sit with
@@ -195,12 +224,43 @@ CLIENT_VERSION = "0.1.0"
 
 MCP_SERVER_NAME = "pointillviz"
 
-#: The agent PointillViz defines for itself, workspace-locally. OFFICIAL:
-#: custom agents live at `<workspace>/.agents/agents/<name>/agent.md`, carry
-#: YAML frontmatter, and their markdown body compiles into the system prompt.
-#: UNVERIFIED: that agy 1.1.25 discovers a workspace-local agent at all, and
-#: whether a folder must be "trusted" first.
+#: The agent PointillViz defines for itself, workspace-locally: `agy` reads
+#: `<workspace>/.agents/agents/<name>/agent.md`, whose YAML frontmatter names
+#: the agent's tools and whose markdown body becomes its system prompt.
 AGENT_NAME = "pointillviz"
+
+#: `agy`'s own tools the agent is given, by the names its frontmatter takes.
+#: An agent that lists none can read a file and call an MCP tool and nothing
+#: else: it cannot write the analysis script the system prompt asks for, nor
+#: run it. This is the set the other two runtimes have (files, a shell, the
+#: web) and no more: no browser, no subagents, no scheduler. Every call of
+#: every one of them passes the pre-tool hook first.
+AGENT_TOOLS = (
+    "view_file", "list_dir", "find_by_name", "grep_search",
+    "write_to_file", "replace_file_content", "multi_replace_file_content",
+    "run_command", "command_status", "send_command_input", "manage_task",
+    "read_url_content", "search_web",
+)
+
+#: The hook file, beside `agent.md`. An agent with `inheritCustomizations:
+#: false` reads the hooks its own frontmatter lists and not the workspace's.
+HOOKS_FILE = "hooks.json"
+
+#: The hook script, started by `agy` once per tool call.
+HOOK_SCRIPT = os.path.join(_HERE, "antigravity_hook.py")
+
+#: How long `agy` lets the hook run before it kills it and refuses the call.
+#: Longer than the approval bar's own clock (`agent.PERMISSION_TIMEOUT_S`), so
+#: a request nobody answers ends as the session's own denial, with its
+#: reason, and never as a hook that was killed.
+HOOK_TIMEOUT_S = 330
+
+#: How long the hook itself waits on the socket: between the two.
+HOOK_SOCKET_WAIT_S = HOOK_TIMEOUT_S - 10
+
+#: The socket action the hook speaks. `antigravity_hook.ACTION` is the same
+#: string.
+GATE_ACTION = "tool_gate"
 
 #: The tools, named exactly as `agent_tools.build_tools` registers them. An
 #: explicit opt-in list rather than "whatever the registry holds", so a tool
@@ -245,8 +305,8 @@ SUPPRESSED_TOOL = "publish_panel"
 #: else loaded; `agent_mcp_stdio.QUALIFIED` is the same string.
 QUALIFIED = "mcp__" + MCP_SERVER_NAME + "__{}"
 
-#: The ONLY usage fields carried into a `done` event. OFFICIAL: these five are
-#: what the headless docs show in `result.usage`. An allowlist rather than a
+#: The ONLY usage fields carried into a `done` event: the five `agy` reports
+#: in `result.usage` and on each step. An allowlist rather than a
 #: numeric passthrough, because this lands in events.jsonl and stays there for
 #: as long as the notebook does — and because an undocumented sixth field is
 #: exactly where an account-wide figure would arrive. Dropping it loses a
@@ -266,6 +326,158 @@ DETAIL_CHARS = 400
 LOOPBACK_NOTE = ("publish_panel and run_plugin reach the server over a "
                  "session-scoped Unix-domain socket, identity-checked per "
                  "call — no bearer token ever reaches agy or disk")
+
+#: The MCP permission `agy` asks for before it calls one of PointillViz's
+#: tools, as a rule of its own settings. `mcp(server)` alone does not match a
+#: tool; the rule names each one.
+MCP_PERMISSION = "mcp(" + MCP_SERVER_NAME + "/{})"
+
+#: How `agy` names one of PointillViz's tools when the tool is registered
+#: with the model directly (`eager` in the MCP configuration): in the stream
+#: and in the hook alike.
+EAGER_PREFIX = "mcp_" + MCP_SERVER_NAME + "_"
+
+#: `agy`'s own tools, as its stream and its hook name them and as an agent's
+#: frontmatter does, grouped by the tool of `agent_policy` each one is
+#: decided as. See `policy_call`.
+_READS = ("read_file", "view_file")
+_LISTS = ("list_dir", "find_by_name")
+_SEARCHES = ("grep_search",)
+_WRITES = ("write_file", "write_to_file")
+_EDITS = ("edit_file", "replace_file_content", "multi_replace_file_content",
+          "sed_file")
+_COMMANDS = ("run_command",)
+#: Reads of a command the session already started: its output, its state.
+_COMMAND_READS = ("command_status",)
+_TASK_READS = ("status", "list", "output", "read", "wait", "get")
+
+#: Where each of those tools carries the one argument its decision turns on.
+#: Several spellings, because the stream, the hook and the two generations of
+#: tool names do not share one.
+_PATH_KEYS = ("Path", "TargetFile", "AbsolutePath", "FilePath", "File",
+              "path", "file_path", "target_file")
+_DIR_KEYS = ("DirectoryPath", "SearchDirectory", "SearchPath", "Path", "path")
+_COMMAND_KEYS = ("CommandLine", "Command", "command")
+_URL_KEYS = ("Url", "URL", "url")
+_QUERY_KEYS = ("query", "Query")
+
+#: The tools of `agent_policy` that `policy_call` can name one of `agy`'s own
+#: tools as. Their one telling argument is shown in the drawer.
+_POLICY_TOOLS = ("Read", "Glob", "Grep", "Write", "Edit", "Bash", "WebFetch",
+                 "WebSearch")
+
+#: What the drawer says was read when the model looks at a command the
+#: session already started, which has no path of its own.
+_RUNNING_COMMAND = "(the output of a running command)"
+
+#: Arguments `agy` adds to a call for its own display or scheduling. They say
+#: nothing about what the call does, so they are left out of the record.
+_AGY_OWN_ARGS = ("toolSummary", "WaitMsBeforeAsync")
+
+
+def _first(args: dict, keys) -> str:
+    """The first of `keys` that `args` holds as a non-empty string."""
+    for key in keys:
+        value = args.get(key)
+        if isinstance(value, str) and value:
+            return value
+    return ""
+
+
+def policy_call(name, args) -> tuple:
+    """One of `agy`'s tool calls, as `agent_policy` names it: `(tool, args)`.
+
+    The gate decides on this pair and the drawer shows it, so both read a call
+    the same way, and the same way as on Claude and Codex: a shell command is
+    `Bash` with a `command`, a file write is `Write` with a `file_path` (which
+    is what lets the policy allow one inside the run directory and ask about
+    one outside it), a page fetch is `WebFetch` with a `url`.
+
+    PointillViz's own tools get their `mcp__pointillviz__` prefix whichever of
+    `agy`'s two spellings carried them: `mcp_pointillviz_<tool>`, or the
+    generic `call_mcp_tool` with the server and the tool as arguments.
+
+    ANYTHING ELSE KEEPS ITS OWN NAME. The policy knows no such tool, so its
+    answer is "ask": a tool this table has not been taught is put in front of
+    the person and is never allowed by resemblance. Inventing the prefix for a
+    tool that is not ours would allow a stranger.
+    """
+    name = str(name or "")
+    args = args if isinstance(args, dict) else {}
+    if name.startswith("mcp__"):
+        _, server, tool = (name.split("__", 2) + ["", ""])[:3]
+        # A name with a half missing is nobody's tool: spelled so that the
+        # policy's prefix cannot match it.
+        return (_mcp_name(server, tool) or name.strip("_").replace("__", "/"),
+                _tool_args(args))
+    if name.startswith(EAGER_PREFIX):
+        return (_mcp_name(MCP_SERVER_NAME, name[len(EAGER_PREFIX):]) or name,
+                _tool_args(args))
+    if name == "call_mcp_tool":
+        inner = args.get("Arguments")
+        if isinstance(inner, str):
+            try:
+                inner = json.loads(inner)
+            except ValueError:
+                inner = None
+        return (_mcp_name(str(args.get("ServerName") or ""),
+                          str(args.get("ToolName") or "")) or name,
+                _tool_args(inner if isinstance(inner, dict) else {}))
+    for sep in ("/", "__"):
+        if sep in name:
+            server, _, tool = name.partition(sep)
+            return _mcp_name(server, tool) or name, _tool_args(args)
+    if name in ENABLED_TOOLS:
+        return QUALIFIED.format(name), _tool_args(args)
+    if name in _READS:
+        return "Read", {"file_path": _first(args, _PATH_KEYS)}
+    if name in _LISTS:
+        return "Glob", {"path": _first(args, _DIR_KEYS),
+                        "pattern": _first(args, ("Pattern", "pattern"))}
+    if name in _SEARCHES:
+        return "Grep", {"pattern": _first(args, _QUERY_KEYS + ("Pattern", "pattern")),
+                        "path": _first(args, _DIR_KEYS)}
+    if name in _WRITES:
+        return "Write", {"file_path": _first(args, _PATH_KEYS)}
+    if name in _EDITS:
+        return "Edit", {"file_path": _first(args, _PATH_KEYS)}
+    if name in _COMMANDS:
+        return "Bash", {"command": _first(args, _COMMAND_KEYS)}
+    if name in _COMMAND_READS:
+        return "Read", {"path": _RUNNING_COMMAND}
+    if name == "manage_task":
+        action = str(args.get("Action") or "").strip().lower()
+        if action in _TASK_READS:
+            return "Read", {"path": _RUNNING_COMMAND}
+        return "Bash", {"command": f"(task {action or 'action'}) "
+                                   f"{args.get('TaskId') or ''}".strip()}
+    if name == "send_command_input":
+        return "Bash", {"command": "(input to a running command) "
+                                   + _first(args, ("Input", "input", "Text"))}
+    if name == "read_url_content":
+        return "WebFetch", {"url": _first(args, _URL_KEYS)}
+    if name == "search_web":
+        return "WebSearch", {"query": _first(args, _QUERY_KEYS)}
+    return name, _tool_args(args)
+
+
+def _tool_args(args: dict) -> dict:
+    """A call's arguments without the ones `agy` added for itself."""
+    return {k: v for k, v in args.items() if k not in _AGY_OWN_ARGS}
+
+
+def _mcp_name(server: str, tool: str) -> str:
+    """An MCP tool's name for the policy, or "" when either half is missing.
+
+    Only a tool PointillViz's own server offers gets the prefix the policy
+    allows by. Any other server's tool, and any tool of ours that is not on
+    `ENABLED_TOOLS`, is spelled `server/tool`, which the policy asks about.
+    """
+    if not server or not tool:
+        return ""
+    if server == MCP_SERVER_NAME and tool in ENABLED_TOOLS:
+        return QUALIFIED.format(tool)
+    return f"{server}/{tool}"
 
 
 # ---------------------------------------------------------------------------
@@ -298,6 +510,41 @@ def find_cli():
 
 def _executable(path):
     return os.path.isfile(path) and os.access(path, os.X_OK)
+
+
+#: A conversation id as `agy` writes one. Checked before one is put on a
+#: command line.
+_CONVERSATION_ID = re.compile(
+    r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+
+#: What `agy` prints when it refuses the model and effort it was started with.
+_BAD_MODEL = re.compile(r"(?i)invalid model selection|conflicts with --effort|"
+                        r"unknown model|model .{0,80}not (found|available)")
+
+#: What `agy models` prints on stderr when nobody is signed in. Matched on the
+#: two words that carry the meaning, so a reworded sentence around them still
+#: reads the same.
+_SIGNED_OUT = re.compile(r"(?i)\bsign\s*in\b|\bauthentication required\b")
+
+
+def _model_lines(text) -> list:
+    """`agy models`' stdout as `[(id, label)]`: one `id<TAB>label` per line.
+
+    A line that is not that shape, or whose id is not one `model_settings`
+    would accept on a command line, is skipped: the list is the vendor's text
+    and only what reads as a model becomes one.
+    """
+    out, seen = [], set()
+    for line in str(text or "").splitlines():
+        mid, tab, label = line.strip().partition("\t")
+        mid, label = mid.strip(), label.strip()
+        if not tab or not mid or mid in seen:
+            continue
+        if not providers._MODEL_ID.fullmatch(mid):
+            continue
+        seen.add(mid)
+        out.append((mid, label[:120] or mid))
+    return out
 
 
 class AntigravityProtocolError(RuntimeError):
@@ -356,7 +603,7 @@ def redact_stderr_line(line: str) -> str:
 
 
 class NdjsonTransport:
-    """One `agy` print-mode subprocess, as "write one object, read many".
+    """One `agy` subprocess in stream mode, as "write one object, read many".
 
     Kept apart from the runtime so the runtime can be driven by a synthetic
     conversation instead of a process.
@@ -459,8 +706,8 @@ class NdjsonTransport:
     async def send_obj(self, obj):
         """One NDJSON message to stdin.
 
-        OFFICIAL, from `agy --help`: `--input-format stream-json` "reads one
-        NDJSON message per line from stdin and runs a turn for each".
+        From `agy --help`: `--input-format stream-json` "reads one NDJSON
+        message per line from stdin and runs a turn for each".
         """
         if self._proc is None or self._proc.stdin is None:
             raise ConnectionError("the agy process is not running")
@@ -532,12 +779,12 @@ class NdjsonTransport:
     async def close(self):
         """Close stdin, then take the GROUP down — even if `agy` already left.
 
-        OFFICIAL: the headless docs say the process exits when stdin closes.
-        That is tried first and given a bounded wait. THEN the group is checked
-        SEPARATELY: a clean exit of the direct child proves nothing about what
-        it spawned, and the vendor's own CHANGELOG records descendants
-        surviving a stop that reported success. So SIGTERM and SIGKILL go to
-        the captured pgid regardless of the parent's fate.
+        `agy` exits when its stdin closes. That is tried first and given a
+        bounded wait. THEN the group is checked SEPARATELY: a clean exit of
+        the direct child proves nothing about what it spawned, and the
+        vendor's own CHANGELOG records descendants surviving a stop that
+        reported success. So SIGTERM and SIGKILL go to the captured pgid
+        regardless of the parent's fate.
         """
         try:
             await self._close_process()
@@ -587,11 +834,12 @@ class NdjsonTransport:
 #: `run_dir`, which every process already has); only these need a channel
 #: back to the server at all, so only these get one. `viewer_action` is the
 #: channel `UdsLoopbackPort.apply_viewer_action` uses for the whole
-#: viewer-control tool family (camera, tabs, paint, sections, selection) —
-#: always with `can_ask=False` (see that method), since `agy`'s headless
-#: print mode has no protocol message for pausing a tool call on an
-#: interactive decision.
-UDS_ALLOWED_ACTIONS = ("run_plugin", "publish_panel", "viewer_action")
+#: viewer-control tool family (camera, tabs, paint, sections, selection); on
+#: Autopilot's Ask the server raises the approval bar itself and the call
+#: waits for it. `tool_gate` is the pre-tool hook's question, "may this call
+#: run?", answered by the session's gate (see `_UdsLoopbackServer._decide`).
+UDS_ALLOWED_ACTIONS = ("run_plugin", "publish_panel", "viewer_action",
+                       GATE_ACTION)
 
 #: Mirrors `serve.py`'s `INTERNAL_MAX_BODY` for the same reason: a published
 #: panel is a result summary, already capped upstream, and a run_plugin
@@ -612,6 +860,12 @@ UDS_MAX_CONCURRENT = 4
 #: How long a connection waits for a dispatch slot before being refused
 #: outright, rather than queuing forever behind a flood.
 UDS_QUEUE_TIMEOUT_S = 10
+
+#: At most this many `tool_gate` questions waiting at once. They are counted
+#: apart from the dispatch slots above: a question can wait minutes for a
+#: person, and the tools that person is being asked about must not find the
+#: channel full of questions.
+UDS_MAX_GATES = 16
 
 UDS_LISTEN_BACKLOG = 8
 
@@ -692,6 +946,12 @@ class _UdsLoopbackServer:
     every request, including one already accepted before Close" trivial: a
     connection that outlives a single exchange does not exist to begin with.
 
+    THE APPROVAL GATE IS ASKED HERE TOO. `agy`'s pre-tool hook connects with
+    the action `tool_gate`, and `_decide` puts the call to the session's own
+    gate (`Session.request_tool_use`, handed to the constructor). That action
+    executes nothing in this process, so it neither takes a dispatch slot nor
+    binds a request id.
+
     A REQUEST ID BINDS TO ITS PAYLOAD, HERE, BEFORE `_dispatch` EVER RUNS.
     `agent.run_plugin_from_tool`/`.publish_from_tool` dedupe purely by request
     id — a retry with the SAME id and a CHANGED payload silently joins the
@@ -707,8 +967,13 @@ class _UdsLoopbackServer:
     session — not a new bound this class needed to invent.
     """
 
-    def __init__(self, port):
+    def __init__(self, port, gate=None):
         self._port = port
+        #: The session's gate, `Session.request_tool_use`: a coroutine function
+        #: `(tool, args, provider_request_id=None) -> (allowed, message)`.
+        #: Awaited on this server's own loop, which is the session's.
+        self._gate = gate
+        self._gates = None
         self.socket_path = None
         self._created_dir_path = None
         self._server = None
@@ -738,6 +1003,7 @@ class _UdsLoopbackServer:
 
     async def start(self):
         self._semaphore = asyncio.Semaphore(UDS_MAX_CONCURRENT)
+        self._gates = asyncio.Semaphore(UDS_MAX_GATES)
         self.socket_path, self._created_dir_path = _resolve_socket_path(
             self._port.run_dir)
         # A stale file left at this exact path (only plausible if a prior
@@ -878,6 +1144,12 @@ class _UdsLoopbackServer:
                           f"{', '.join(UDS_ALLOWED_ACTIONS)} are carried by "
                           f"this channel")
                 return
+            if action == GATE_ACTION:
+                # A question, not an execution: it starts nothing here, so it
+                # takes no dispatch slot and has no request id to bind.
+                await self._respond(writer, ok=True,
+                                    result=await self._decide(req))
+                return
             request_id = str(req.get("request_id") or "")
             if request_id:
                 fingerprint = self._fingerprint(action, req)
@@ -940,6 +1212,51 @@ class _UdsLoopbackServer:
             except Exception:                                   # noqa: BLE001
                 pass
 
+    async def _decide(self, req) -> dict:
+        """The pre-tool hook's question: may this call of `agy`'s run?
+
+        `{"allowed": bool, "message": str}`, from the session's own gate.
+        `policy_call` names the call the way the policy does; the gate then
+        applies the policy and, on "ask", raises the approval bar and waits
+        for the person, for as long as its own clock allows.
+
+        WHO MAY ASK. Any process of this session's `agy` family can connect
+        here and ask, a shell command the model started among them. An answer
+        gives such a process nothing: `agy` acts only on what ITS hook prints,
+        and a command that is already running needed no permission to ask for
+        one. The most a stray question does is raise an approval bar.
+
+        EVERY FAILURE IS A REFUSAL: no gate, a closed runtime, too many
+        questions at once, a gate that raises.
+        """
+        if self._gate is None or self._gates is None:
+            return {"allowed": False,
+                    "message": "This session has no way to approve a tool call."}
+        tool, args = policy_call(req.get("tool"), req.get("args"))
+        if not tool:
+            return {"allowed": False, "message": "The tool call named no tool."}
+        step = req.get("step")
+        hint = f"step-{step}" if isinstance(step, int) and not isinstance(step, bool) else None
+        try:
+            await asyncio.wait_for(self._gates.acquire(), UDS_QUEUE_TIMEOUT_S)
+        except asyncio.TimeoutError:
+            return {"allowed": False,
+                    "message": "Too many tool calls are waiting for approval."}
+        try:
+            if self._closed:
+                return {"allowed": False,
+                        "message": "The assistant process was closed."}
+            allowed, message = await self._gate(tool, args,
+                                                provider_request_id=hint)
+        except asyncio.CancelledError:
+            raise
+        except Exception:                                       # noqa: BLE001
+            return {"allowed": False,
+                    "message": "PointillViz could not decide on this tool call."}
+        finally:
+            self._gates.release()
+        return {"allowed": bool(allowed), "message": str(message or "")}
+
     def _fingerprint(self, action, req):
         """A canonical, order-independent digest of what this request id is
         FOR — the fields `_dispatch` actually acts on, nothing incidental —
@@ -990,14 +1307,16 @@ class _UdsLoopbackServer:
             return agent.publish_from_tool(session_id, token, req.get("panel"),
                                            request_id)
         if action == "viewer_action":
-            # `can_ask=False` unconditionally — see `UDS_ALLOWED_ACTIONS`'s
-            # comment. `apply_viewer_action_from_tool` never raises for a
-            # policy refusal (Off, or Ask with no way to ask); it returns
+            # `can_ask=True` whatever the request says: on Autopilot's Ask the
+            # server raises the approval bar and this call waits for the
+            # answer, as Codex's HTTP route does. The peer does not get to
+            # choose. `apply_viewer_action_from_tool` never raises for a
+            # policy refusal (Off, or a declined Ask); it returns
             # `{"applied": False, "error": "..."}` like any other outcome, so
             # the model sees why rather than a bare transport failure.
             return agent.apply_viewer_action_from_tool(
                 session_id, token, str(req.get("tool") or ""),
-                req.get("args"), request_id, can_ask=False)
+                req.get("args"), request_id, can_ask=True)
         raise ValueError(f"unsupported action {action!r}")          # pragma: no cover
 
     async def _respond(self, writer, *, ok, result=None, error=None):
@@ -1014,42 +1333,38 @@ class _UdsLoopbackServer:
 
 
 class AntigravityCLIRuntime:
-    """One `agy` print-mode process, wrapped as an `AgentRuntime`."""
+    """One `agy` process in stream mode, wrapped as an `AgentRuntime`."""
 
-    # See ClaudeSDKRuntime.SUPPORTS_IMAGE_INPUT and
-    # backend/agent_providers/__init__.py's interface docstring: False until
-    # a real turn has shown a screenshot reaching the model, which has not
-    # been done for `agy`. `send` below accepts `image_path` and ignores
-    # it, purely so `agent.py::Session.send`'s uniform call does not have to
-    # special-case this runtime; the flag staying False is what keeps that
-    # branch unreached.
-    SUPPORTS_IMAGE_INPUT = False
+    # A `user` event carries text only, so the screenshot attached to a
+    # message is not sent as an image: `send` names the file, which is already
+    # in the session's run directory, and the model opens it with its own
+    # file-reading tool, which shows it the picture.
+    SUPPORTS_IMAGE_INPUT = True
 
     # ---- probing (read-only, non-interactive, bounded) ---------------------
 
     @classmethod
     def probe(cls) -> dict:
-        """Is `agy` present, and which version?
+        """Is `agy` present, which version, and is anybody signed in?
 
-        Read-only and bounded. It runs `--version` and NOTHING else, a
-        command that exits 0 quickly, writes no file, starts no process and
-        consults no credential. Run with `_agy_env()`'s allowlisted
-        environment, not an inherited one, which would hand `--version` this
-        whole process's environment, including anything unrelated the
-        operator's shell profile exports. `--version` consulting no
-        credential is a claim about what the CLI does with what it is given;
-        it is not a reason to give it more than that.
+        Read-only and bounded. Two commands, both with `_agy_env()`'s
+        allowlisted environment and a closed stdin, so neither can wait for
+        input and neither is handed anything this process happens to hold:
 
-        AUTHENTICATION IS REPORTED AS `unknown`, ON PURPOSE. The CLI has no
-        documented non-interactive status command whose unauthenticated
-        behaviour this app has confirmed: `agy models` and `agy agents` show no
-        `--output-format` in the binary's own help (1.1.25) — contradicting
-        the vendor's CHANGELOG — and neither is run here, because either
-        might consult the keyring and fall back to Google Sign-In. Reporting
-        `unknown` is the honest answer and the panel already renders it. A
-        probe that guessed `authenticated` would be a lie in a login card, and
-        one that guessed `unauthenticated` would send a signed-in user to a
-        login they do not need.
+          agy --version   exits at once and consults no credential
+          agy models      lists the account's models when somebody is signed
+                          in; signed out, it prints one line saying so and
+                          exits non-zero. It opens no browser and prints no
+                          sign-in link, which is what makes it a status check.
+                          (`agy -p` with a slash command is NOT one: signed
+                          out, it prints a sign-in link and waits.)
+
+        `agy models` asks the vendor's servers, so it can fail for reasons
+        that say nothing about the sign-in: no network, a timeout. Only its
+        two clear answers are reported as a state. Anything else is `unknown`
+        with `AUTH_UNDETERMINABLE`, which leaves the runtime selectable: a
+        signed-in user must not be locked out because a status check could
+        not be completed.
         """
         exe = find_cli()
         if not exe:
@@ -1058,13 +1373,6 @@ class AntigravityCLIRuntime:
                                "Install it, or point " + AGY_ENV + " at it."),
                     "auth": {"state": providers.AUTH_UNKNOWN}}
         try:
-            # THE SAME ALLOWLIST THE REAL TURN GETS, not a full inheritance —
-            # a probe with no `env=` at all would hand `--version` this
-            # process's ENTIRE environment, including anything the operator's
-            # shell profile exports for unrelated tools. `--version` is
-            # documented to consult no credential, but that is a claim about
-            # what the CLI does with what it is given, not a reason to give it
-            # more than `_agy_env()` already decided is enough to run at all.
             proc = subprocess.run([exe, "--version"], capture_output=True,
                                   text=True, timeout=PROBE_TIMEOUT_S,
                                   env=cls._agy_env(),
@@ -1075,46 +1383,79 @@ class AntigravityCLIRuntime:
                     "auth": {"state": providers.AUTH_UNKNOWN}}
         version = (proc.stdout or proc.stderr or "").strip().splitlines()
         version = version[0].strip() if version else ""
+        signed_in = cls._signed_in(exe)
+        auth = {
+            "mode_label": "",
+            "label": "",
+            "hint": "agy",
+            "cli": exe,
+        }
+        if signed_in is True:
+            # HOW somebody is signed in (which account, which plan) is not
+            # something `agy models` says, and nothing here guesses it.
+            auth.update(state=providers.AUTH_YES, mode=providers.MODE_UNKNOWN,
+                        sign_in=False)
+        elif signed_in is False:
+            auth.update(state=providers.AUTH_NO, mode=providers.MODE_NONE,
+                        sign_in=True)
+        else:
+            auth.update({
+                "state": providers.AUTH_UNKNOWN,
+                # DECLARED, not inferred: the one read-only question this
+                # interface offers went unanswered. Without this flag the
+                # honest answer (`unknown`) would render as `logged_out` and
+                # lock a signed-in user out of a CLI that works.
+                providers.AUTH_UNDETERMINABLE: True,
+                "mode": providers.MODE_UNKNOWN,
+                "reason": ("PointillViz could not read this CLI's sign-in "
+                           "state: `agy models` did not answer. If you are "
+                           "signed in, this runtime works; if not, starting "
+                           "it says so."),
+                # Offered without blocking the panel: nothing here can tell
+                # whether it is needed.
+                "sign_in": True,
+            })
         return {
             "available": True,
             "failure": None,
             "reason": "",
             "version": f"agy {version}" if version else "agy",
-            "auth": {
-                "state": providers.AUTH_UNKNOWN,
-                # DECLARED, not inferred: this interface offers no read-only
-                # question that answers "is anybody signed in". Without this
-                # flag the honest answer (`unknown`) would render as
-                # `logged_out` and lock a signed-in user out of a CLI that
-                # works. With it, the provider is selectable and labelled
-                # "sign-in state unknown" — never "signed in".
-                providers.AUTH_UNDETERMINABLE: True,
-                "mode": providers.MODE_UNKNOWN,
-                "mode_label": "",
-                "label": "",
-                "reason": ("PointillViz cannot read this CLI's sign-in state: "
-                           "`agy models` and `agy agents` expose no "
-                           "machine-readable output in 1.1.25, and any other "
-                           "query risks a browser sign-in. If you are signed "
-                           "in, this runtime works; if not, it will say so on "
-                           "the first turn."),
-                "hint": "agy",
-                # The card offers it without blocking the panel: nothing here
-                # can tell whether it is needed.
-                "sign_in": True,
-                "cli": exe,
-            },
+            "auth": auth,
         }
 
-    #: `agy` has no sign-in subcommand: its documentation signs in when plain
-    #: `agy` starts, and plain `agy` is an interactive program. See agent_login.
+    @classmethod
+    def _signed_in(cls, exe):
+        """True, False, or None when `agy models` gave neither clear answer."""
+        try:
+            proc = subprocess.run([exe, "models"], capture_output=True,
+                                  text=True, timeout=AUTH_CHECK_TIMEOUT_S,
+                                  env=cls._agy_env(),
+                                  stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if proc.returncode == 0 and _model_lines(proc.stdout):
+            return True
+        if proc.returncode != 0 and _SIGNED_OUT.search(proc.stderr or ""):
+            return False
+        return None
+
+    #: `agy` has no sign-in subcommand. Any `agy` signs in when nobody is, and
+    #: it is given a terminal for it. See agent_login.
     LOGIN_NEEDS_TERMINAL = True
 
     @classmethod
     def login_argv(cls):
-        """The command the card's button starts, or None when there is no CLI."""
+        """The command the card's button starts, or None when there is no CLI.
+
+        Plain `agy`, signed out, opens a menu and waits for a key, and this app
+        never writes to a sign-in command. Given a prompt (`-p`) it prints the
+        sign-in link at once and waits, for about a minute, for the browser to
+        finish. The prompt is `/model`, which `agy` answers by itself: no
+        conversation is started and nothing is spent. When the minute passes
+        the command ends, the card says so, and the button starts it again.
+        """
         exe = find_cli()
-        return [exe] if exe else None
+        return [exe, "-p", "/model"] if exe else None
 
     @classmethod
     def login_env(cls):
@@ -1127,71 +1468,103 @@ class AntigravityCLIRuntime:
 
     @classmethod
     async def models(cls):
-        """Antigravity's model catalog — ONE entry, not a discovered list,
-        but its effort levels ARE read off the CLI's own documentation.
+        """Antigravity's model catalog, as `agy` itself lists it.
 
-        Claude's SDK returns a live catalog from `get_server_info()`; Codex's
-        app-server answers `model/list`. `agy` has neither: version 1.1.25
-        documents no machine-readable model-listing command —
-        `agy models --help` and `agy agent --help` both show only
-        `-h`/`--help`, no `--output-format`, so calling either for real would
-        return prose meant for a terminal (and, per `probe()`'s docstring,
-        risks a browser sign-in this app will not trigger). This method
-        therefore does NOT call `agy` at all: no process, no query, no risk.
+        Two reads, each bounded, with `_agy_env()`'s allowlist and a closed
+        stdin, and neither starts a conversation or spends quota:
 
-        What it returns is a single `default` entry standing in for "agy's
-        own default model, however it is configured" — there is no version-
-        pinned id to offer instead, so unlike Claude/Codex there is no
-        `models.find(m => m.id === X)` this app can do. `efforts`, however,
-        is not a guess: `agy --help` (1.1.25) documents a top-level
-        `--effort` flag as "Reasoning effort for the current CLI session
-        (low|medium|high)" — a closed three-value enum, read verbatim off the
-        binary's own help text — and `agy changelog` confirms both `--effort`
-        and `--model` are honoured in headless `-p`/stream-json runs as of
-        1.1.10. So the three levels below are real, and `_argv` below
-        forwards both flags when the panel sets them; `model_settings`
-        (agent_providers/__init__.py) then refuses any OTHER effort value
-        before a session is even created, which is the correct behaviour for
-        a runtime whose CLI would refuse it too.
+          agy models                               every model, one
+                                                   `id<TAB>label` per line
+          agy -p /effort --output-format json      the thinking efforts of the
+                                                   model `agy` runs when none
+                                                   is named
 
-        If a future `agy` version documents a real model-listing interface,
-        it belongs here, read the same bounded and read-only way `probe()`
-        reads `--version` — with `_agy_env()`'s allowlist, never an inherited
-        environment.
+        A MODEL'S EFFORT IS PART OF ITS ID here (`…-low`, `…-high` are two
+        entries of the list), and `agy` refuses `--model` together with an
+        `--effort` that differs from it. So every listed model has an EMPTY
+        `efforts`: choosing it leaves nothing to set, and `model_settings`
+        refuses the pair before a session exists. `--effort` by itself is
+        valid: it moves the default model to that level. The runtime-wide
+        `efforts` is therefore the default model's own list, which is what the
+        panel offers while no model is chosen, and no entry is marked
+        `is_default`, which would hide that list behind an entry that has
+        none.
+
+        The second read happens only after the first has shown that somebody
+        is signed in: signed out, `agy -p` prints a sign-in link and waits. A
+        failure of it leaves `efforts` empty, the effort control disabled and
+        the model list usable.
         """
-        return {
-            "models": [{
-                "id": "default",
-                "label": "Antigravity default",
-                "description": ("agy's own default model and configuration. "
-                                "This runtime has no documented model-listing "
-                                "interface, so PointillViz cannot offer a more "
-                                "specific choice — see AntigravityCLIRuntime"
-                                ".models()'s docstring."),
-                "efforts": ["low", "medium", "high"],
-                "default_effort": None,
-                "is_default": True,
-            }],
-            "efforts": ["low", "medium", "high"],
-        }
+        exe = find_cli()
+        if not exe:
+            raise RuntimeError("The Antigravity CLI (`agy`) was not found.")
+        code, out, err = await cls._run_bounded([exe, "models"], MODELS_TIMEOUT_S)
+        entries = _model_lines(out) if code == 0 else []
+        if not entries:
+            if _SIGNED_OUT.search(err or ""):
+                raise RuntimeError("Sign in to Antigravity to list its models.")
+            raise RuntimeError("`agy models` listed no model.")
+        models = [{"id": mid, "label": label, "description": "",
+                   "efforts": [], "default_effort": None, "is_default": False}
+                  for mid, label in entries]
+        efforts = []
+        try:
+            code, out, _ = await cls._run_bounded(
+                [exe, "-p", "/effort", "--output-format", "json"],
+                MODELS_TIMEOUT_S)
+            data = (json.loads(out).get("command") or {}).get("data") if code == 0 else None
+            if isinstance(data, dict) and data.get("adjustable"):
+                efforts = [e for e in (data.get("available") or [])
+                           if isinstance(e, str) and e in providers.EFFORTS]
+        except (OSError, ValueError, AttributeError, asyncio.TimeoutError):
+            efforts = []
+        return {"models": models, "efforts": efforts}
+
+    @classmethod
+    async def _run_bounded(cls, argv, timeout):
+        """`(returncode, stdout, stderr)` of one short `agy` command.
+
+        Started in its own session and killed as a group when it outlives
+        `timeout`, so a command that waits for a sign-in cannot outlive the
+        read that started it. Raises `asyncio.TimeoutError` then.
+        """
+        proc = await asyncio.create_subprocess_exec(
+            *argv, env=cls._agy_env(), stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            start_new_session=True)
+        try:
+            out, err = await asyncio.wait_for(proc.communicate(), timeout)
+        except (asyncio.TimeoutError, asyncio.CancelledError):
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError, OSError):
+                pass
+            try:
+                await asyncio.wait_for(proc.wait(), 5)
+            except Exception:                                   # noqa: BLE001
+                pass
+            raise
+        return (proc.returncode, out.decode("utf-8", "replace"),
+                err.decode("utf-8", "replace"))
 
     # ---- lifecycle ---------------------------------------------------------
 
     def __init__(self, port, config, request_tool_use, transport_factory=None):
         self._port = port
         self._config = config
-        #: ACCEPTED AND NEVER CALLED. The constructor signature is the
-        #: registry's, not a claim: this provider's documented interface has no
-        #: message on which a tool call can be paused, so there is nothing for
-        #: the gate to answer. Policy is enforced instead at the MCP boundary
-        #: by `agent_mcp_stdio`, where an ASK becomes a refusal. Kept as an
-        #: attribute so the day a handshake exists there is one place to
-        #: wire it.
+        #: The session's gate. This runtime never calls it from the stream:
+        #: it hands it to `_UdsLoopbackServer`, where `agy`'s pre-tool hook
+        #: asks it about every tool call before the call runs.
         self._request_tool_use = request_tool_use
         self._transport_factory = transport_factory
         self._t = None
         self._version = ""
         self._conversation_id = None
+        #: True once `connect()` has reopened `config.resume_id`.
+        self.resumed = False
+        #: A turn was sent and its `result` has not arrived. Read by
+        #: `should_discard_after_interrupt`.
+        self._in_turn = False
         self._interrupted = False
         self._interrupted_at = 0.0
         #: The interrupt grace ran out without a `result`. Makes the session
@@ -1223,42 +1596,46 @@ class AntigravityCLIRuntime:
         self._loopback = None
 
     def describe(self) -> str:
-        """One line for the record, including what has not been proven.
+        """One line for the record: the CLI's version and how it is wired.
 
         The session emits this as a `policy` status, which the panel renders as
-        a visible note. It says so here rather than in a comment because a
-        reader of the notebook months from now needs to know that this
-        provider's workspace wiring has never been confirmed against a real
-        `agy`.
+        a visible note, so a reader of the notebook months from now can see
+        which version answered and which model was asked for. A process that
+        reopened the notebook's conversation says its version alone: the rest
+        is already in the record, from the process that began it.
         """
         parts = [self._version or "agy"]
-        parts.extend(self._notes)
+        if not self.resumed:
+            parts.extend(self._notes)
         return " · ".join(p for p in parts if p)
 
     def diagnostics(self):
         return {} if self._t is None else self._t.diagnostics()
 
     def should_discard_after_interrupt(self) -> bool:
-        """Is a tool step open right now?
+        """Is a turn in flight right now?
 
-        Asked by `agent.Session.interrupt` BEFORE it drains the turn. The
-        documented protocol offers no command-scoped cancellation, and the
-        vendor's CHANGELOG records a released bug where a stopped tree's
-        descendants kept running while the CLI reported them killed. So while a
-        tool step is open, Stop throws the whole runtime away rather than
-        trusting a report. During prose it does not: there is no command to
-        strand, and the user keeps their conversation.
+        Asked by `agent.Session.interrupt` BEFORE it stops the turn. The
+        protocol has no cancel message, so a turn is stopped with a signal to
+        the process group, and `agy` then reports the turn as interrupted and
+        takes no further one: a message written to it afterwards is never
+        answered. The process a Stop reached is therefore spent, whether it
+        was writing prose or running a command, and the session throws it
+        away; the next message starts a new one that reopens the conversation
+        (`--conversation`).
+
+        Between turns nothing is signalled, so there is nothing to discard.
 
         A grace that EXPIRED is the same answer for a stronger reason: the CLI
-        was asked to stop and said nothing at all, so nothing it says later is
-        worth keeping a conversation for.
+        was asked to stop and said nothing at all.
         """
-        return bool(self._active_tools) or self._grace_expired
+        return self._in_turn or self._grace_expired
 
     # ---- the run-scoped workspace -----------------------------------------
 
     def _write_workspace(self):
-        """PointillViz's own agent and MCP config, inside the run directory.
+        """PointillViz's own agent, its hook and its MCP config, inside the
+        run directory.
 
         NOTHING under `~/.gemini` is read or written. The user's global
         Antigravity configuration — their MCP servers, agents, rules, plugins
@@ -1267,12 +1644,11 @@ class AntigravityCLIRuntime:
         files nobody expects to be read here. `inheritCustomizations: false`
         says the same thing to the CLI.
 
-        OFFICIAL: `<workspace>/.agents/agents/<name>/agent.md` and
-        `<workspace>/.agents/mcp_config.json` are the documented workspace
-        paths. UNVERIFIED: that agy 1.1.25 discovers either of them, and
-        whether folder trust gates that discovery. Failing to write them is
-        fatal here — a session that silently ran without its tools would look
-        like a model that refuses to work.
+        `agy` reads `<workspace>/.agents/agents/<name>/agent.md` and
+        `<workspace>/.agents/mcp_config.json` because the run directory is its
+        working directory, and the hook file because the agent names it.
+        Failing to write them is fatal here — a session that silently ran
+        without its tools would look like a model that refuses to work.
         """
         run_dir = self._port.run_dir
         agents_dir = os.path.join(run_dir, ".agents", "agents", AGENT_NAME)
@@ -1281,47 +1657,54 @@ class AntigravityCLIRuntime:
             with open(os.path.join(agents_dir, "agent.md"), "w",
                       encoding="utf-8") as fh:
                 fh.write(self._agent_md())
+            with open(os.path.join(agents_dir, HOOKS_FILE), "w",
+                      encoding="utf-8") as fh:
+                json.dump(self._hooks_config(), fh, indent=2)
             with open(os.path.join(run_dir, ".agents", "mcp_config.json"), "w",
                       encoding="utf-8") as fh:
                 json.dump(self._mcp_config(), fh, indent=2)
         except OSError as exc:
             raise AntigravityProtocolError(
                 f"could not write the run-scoped Antigravity workspace: {exc}")
-        self._notes.append("workspace agent + MCP config written (discovery "
-                           "unverified against a real agy)")
-        self._notes.append(LOOPBACK_NOTE)
+        self._notes = [LOOPBACK_NOTE]
         if self._config.model or self._config.effort:
-            # HONEST, NOT SILENT. `--model`/`--effort` ARE documented flags
-            # (see `models()`'s and `_argv`'s docstrings) and ARE forwarded —
-            # but whether `agy` actually applies them the way this app
-            # expects is UNVERIFIED, exactly like everything else this
-            # provider's workspace wiring claims. Said here rather than left
-            # implicit, in the one place a reader of the record will actually
-            # look: the `policy` status line every session emits from
-            # `describe()`.
-            chosen = ", ".join(x for x in (
+            # Into the record, in the one place a reader of it will look: the
+            # `policy` status line every session emits from `describe()`.
+            self._notes.append(", ".join(x for x in (
                 f"model={self._config.model}" if self._config.model else "",
                 f"effort={self._config.effort}" if self._config.effort else "",
-            ) if x)
-            self._notes.append(
-                f"{chosen} forwarded to agy as documented flags "
-                "(never confirmed against a live turn)")
+            ) if x))
 
     def _agent_md(self) -> str:
         """The custom agent: YAML frontmatter, then the system prompt.
 
-        OFFICIAL: the markdown body compiles into the agent's system prompt,
-        delimited by an H1.
+        The markdown body becomes the agent's system prompt, delimited by an
+        H1. The frontmatter is what makes the agent usable and what makes it
+        ask:
+
+          tools                    `agy`'s own tools the agent may call (see
+                                   `AGENT_TOOLS`). PointillViz's tools come
+                                   from the MCP configuration, not from here.
+          commandExecutionPolicy   `off`: a shell command is neither run in
+                                   `agy`'s terminal sandbox nor passed by its
+                                   own reviewer. It runs when the hook says so
+                                   and not otherwise.
+          hooks                    the file holding the pre-tool hook.
+          inheritCustomizations    `false`: none of the user's own skills,
+                                   rules, plugins, subagents, hooks or MCP
+                                   servers are part of this session.
         """
+        tools = "".join(f"  - {name}\n" for name in AGENT_TOOLS)
         return (
             "---\n"
             f"name: {AGENT_NAME}\n"
             "description: PointillViz in-application analysis assistant.\n"
             "subagent: false\n"
-            # Do not absorb the user's own skills, rules, plugins, subagents or
-            # MCP servers. UNVERIFIED whether this also suppresses the
-            # workspace-local MCP config written beside it.
             "inheritCustomizations: false\n"
+            "tools:\n" + tools +
+            "commandExecutionPolicy: off\n"
+            "hooks:\n"
+            f"  - {HOOKS_FILE}\n"
             "---\n"
             "\n"
             "# PointillViz\n"
@@ -1329,6 +1712,28 @@ class AntigravityCLIRuntime:
             + self._config.system_prompt.strip() + "\n"
             + PROMPT_APPENDIX
         )
+
+    def _hooks_config(self) -> dict:
+        """The pre-tool hook: every tool call is put to PointillViz first.
+
+        One hook, matching every tool (`*`). Its command is this app's own
+        script, started with this server's interpreter in isolated mode, and
+        told two things: the session's socket path and how long to wait on
+        it. Neither is a secret, so the file can sit where the agent can read
+        it. `agy` runs the command through a shell, so each part is quoted.
+
+        `timeout` is `agy`'s limit on the hook: past it, the hook is killed
+        and the call refused. See `HOOK_TIMEOUT_S`.
+        """
+        command = shlex.join([
+            sys.executable, "-I", HOOK_SCRIPT,
+            self._loopback.socket_path if self._loopback is not None else "",
+            str(HOOK_SOCKET_WAIT_S)])
+        return {AGENT_NAME: {"PreToolUse": [{
+            "matcher": "*",
+            "hooks": [{"type": "command", "command": command,
+                       "timeout": HOOK_TIMEOUT_S}],
+        }]}}
 
     def _mcp_config(self) -> dict:
         """How `agy` is to start our tool server, and with what.
@@ -1348,10 +1753,19 @@ class AntigravityCLIRuntime:
 
         Codex receives its MCP server INLINE over a protocol request, so its
         secrets cross a pipe and never a filesystem. Antigravity has no
-        equivalent — no `--mcp-config` flag, no documented environment
-        indirection — so the config file is the only channel FOR ANYTHING,
-        including a socket path, and a path needs no such protection to begin
-        with.
+        equivalent — no `--mcp-config` flag, no environment indirection — so
+        the config file is the only channel FOR ANYTHING, including a socket
+        path, and a path needs no such protection to begin with.
+
+        Two settings are about how `agy` uses the server:
+
+          timeoutSeconds   -1, no limit on one call. `agy`'s default would end
+                           a tool run, or an approval somebody is still
+                           reading, after three minutes.
+          tools/eager      each tool is registered with the model under its
+                           own name and schema. Without it the model has to
+                           look a tool's schema up in a file under the user's
+                           Antigravity folder before every first call.
         """
         return {
             "mcpServers": {
@@ -1360,8 +1774,42 @@ class AntigravityCLIRuntime:
                     "args": ["-m", "backend.agent_mcp_stdio"],
                     "cwd": self._port.run_dir,
                     "env": self._mcp_env(),
+                    "timeoutSeconds": -1,
+                    "tools": {name: {"eager": True} for name in ENABLED_TOOLS},
                 }
             }
+        }
+
+    @staticmethod
+    def _session_settings() -> dict:
+        """`agy`'s permission settings for this one process (`--settings`).
+
+        They override the user's own for the life of the process and are
+        written nowhere, so a person's terminal sessions keep whatever they
+        chose.
+
+          agentMode ""                 the default mode. The mode in which a
+                                       second model reviews each call on the
+                                       user's behalf would put a decision this
+                                       app owes the user in somebody else's
+                                       hands, and make it differ run to run.
+          toolPermission               `request-review`: `agy` approves
+                                       nothing by itself. A call runs because
+                                       the hook approved it.
+          enableTerminalSandbox false  commands run as the person, as they do
+                                       on the other runtimes, once the gate
+                                       has passed them.
+          permissions.allow            PointillViz's own tools, one rule each.
+                                       `agy` asks for an MCP permission that
+                                       nobody is there to grant; the rule
+                                       grants it, and the hook still decides.
+        """
+        return {
+            "agentMode": "",
+            "toolPermission": "request-review",
+            "enableTerminalSandbox": False,
+            "permissions": {"allow": [MCP_PERMISSION.format(name)
+                                      for name in ENABLED_TOOLS]},
         }
 
     def _mcp_env(self) -> dict:
@@ -1417,42 +1865,36 @@ class AntigravityCLIRuntime:
         return {name: os.environ[name] for name in AGY_ENV_ALLOWLIST
                 if name in os.environ}
 
-    def _argv(self, exe):
-        """The documented multi-turn print-mode invocation.
+    def _argv(self, exe, resume=None):
+        """The multi-turn invocation, from the binary's own `--help`:
 
-        OFFICIAL, all from the installed binary's own `--help`:
           --input-format        stream-json reads one NDJSON message per line
                                 from stdin and runs a turn for each
           --output-format       stream-json; required by the input format
-          --add-dir             add a directory to the workspace (repeatable)
           --agent               agent for the current CLI session
+          --settings            settings for this process only, as JSON
+          --conversation        reopen a conversation by its id
+          --add-dir             add a directory to the workspace (repeatable)
 
-        NO `-p`. `--print` is documented as "run a single prompt
-        non-interactively and print the response" — a SINGLE prompt. The
-        multi-turn form is `--input-format stream-json` on its own, which is
-        what "runs a turn for each" describes. Passing both asks for one turn
-        and many turns at once, and which of the two wins is not documented.
+        NO `-p`. `--print` runs "a single prompt non-interactively"; the
+        multi-turn form is `--input-format stream-json` on its own.
 
-        `--model` AND `--effort`, WHEN SET. Both are OFFICIAL, from the same
-        `--help`: "Model for the current CLI session" and "Reasoning effort
-        for the current CLI session (low|medium|high)" — and `agy changelog`
-        confirms both are honoured in headless `-p`/stream-json runs as of
-        1.1.10. See `models()`'s docstring for the full evidence trail.
-        `self._config.effort` cannot be anything but `low`/`medium`/`high` by
-        the time it reaches here — `agent_providers.model_settings` already
-        refused anything else, against exactly the three-value catalog
-        `models()` returns — and `self._config.model` was already checked as
-        a SHAPE (no leading '-', no whitespace, no shell metacharacter) by the
-        same function, and is passed as a literal argv element, never through
-        a shell, so there is no injection surface even for an id this runtime
-        does not recognise.
+        `--model` AND `--effort`, WHEN SET. `agent_providers.model_settings`
+        has already held the pair to the catalog `models()` returns, and
+        checked the model as a SHAPE (no leading '-', no whitespace, no shell
+        metacharacter); each is passed as a literal argv element, never
+        through a shell.
 
         NEVER `--dangerously-skip-permissions`.
         """
         argv = [exe,
                 "--input-format", "stream-json",
                 "--output-format", "stream-json",
-                "--agent", AGENT_NAME]
+                "--agent", AGENT_NAME,
+                "--settings", json.dumps(self._session_settings(),
+                                         separators=(",", ":"))]
+        if resume:
+            argv += ["--conversation", resume]
         if self._config.model:
             argv += ["--model", self._config.model]
         if self._config.effort:
@@ -1461,69 +1903,184 @@ class AntigravityCLIRuntime:
             argv += ["--add-dir", path]
         return argv
 
+    def _resume_id(self):
+        """`config.resume_id` as `agy` spells a conversation id, or None.
+
+        Raises when one is given that is not that shape: the session then
+        starts a new conversation instead of handing `agy` an argument it did
+        not write.
+        """
+        resume = self._config.resume_id
+        if not resume:
+            return None
+        if not _CONVERSATION_ID.fullmatch(str(resume)):
+            raise AntigravityProtocolError("not an Antigravity conversation id")
+        return str(resume)
+
     async def connect(self):
+        """Start `agy` for this session and wait until it has announced it.
+
+        With `config.resume_id`, `agy` is asked to reopen that conversation
+        (`--conversation`). It names the conversation it actually opened in
+        `init`: the same id means it was reopened, and `resumed` says so. An id
+        `agy` does not hold gets a new conversation under a new id, which is
+        raised here as a failure, so the session starts one of its own and
+        sends the notebook's record with it.
+        """
         exe = find_cli()
         if exe is None and self._transport_factory is None:
             raise AntigravityProtocolError("the Antigravity CLI was not found")
+        resume = self._resume_id()
         # THE LOOPBACK LISTENS BEFORE `agy` EXISTS, on purpose: its socket
-        # path has to be inside `_write_workspace()`'s `mcp_config.json`, and
-        # that file has to be on disk before `agy` is spawned to read it.
+        # path has to be inside the files `_write_workspace()` writes, and
+        # those have to be on disk before `agy` is spawned to read them.
         # Every connection is refused until `bind_identity` runs below — an
         # unbound root is not a special case in `verify_peer`, it is just
         # another lookup that fails closed.
-        self._loopback = _UdsLoopbackServer(self._port)
+        self._loopback = _UdsLoopbackServer(self._port,
+                                            gate=self._request_tool_use)
         await self._loopback.start()
         try:
             self._write_workspace()
             self._t = (self._transport_factory() if self._transport_factory
-                      else NdjsonTransport(self._argv(exe), cwd=self._port.run_dir,
+                      else NdjsonTransport(self._argv(exe, resume),
+                                          cwd=self._port.run_dir,
                                           env=self._agy_env()))
             await self._t.start()
+            # Bound to the ACTUAL spawned process, read straight back with the
+            # same platform call `verify_peer` will use to re-check it on every
+            # connection — not assumed, not derived from the argv this file
+            # built. A transport with no real `pid` (a test double) simply
+            # leaves the loopback unbound, which is the same fail-closed state
+            # as before this line ran.
+            root_pid = getattr(self._t, "pid", None)
+            if root_pid is not None:
+                info = proc_instance(root_pid)
+                if info is not None:
+                    self._loopback.bind_identity(root_pid, info.start_key)
+            if self._transport_factory is None:
+                self._version = await self._read_version(exe)
+            await self._await_init()
+            if resume and self._conversation_id != resume:
+                raise AntigravityProtocolError(
+                    "Antigravity no longer holds this notebook's conversation")
+            self.resumed = bool(resume)
         except BaseException:
             # `agent.Session.start()` has no cleanup path of its own for a
             # `connect()` that raises partway — true for every provider here,
-            # not something this file can change — so a listening socket
-            # left behind by a failed connect would otherwise leak silently
-            # until the run directory itself is cleaned up. Closed here,
-            # inside the one method that opened it, then the original
-            # failure is re-raised unchanged.
-            loopback, self._loopback = self._loopback, None
+            # not something this file can change — so a process or a listening
+            # socket left behind by a failed connect would otherwise leak
+            # silently. Closed here, inside the one method that opened them,
+            # then the original failure is re-raised unchanged.
             try:
-                await loopback.close()
+                await self.close()
             except Exception:                                   # noqa: BLE001
                 pass
             raise
-        # Bound to the ACTUAL spawned process, read straight back with the
-        # same platform call `verify_peer` will use to re-check it on every
-        # connection — not assumed, not derived from the argv this file
-        # built. A transport with no real `pid` (a test double) simply
-        # leaves the loopback unbound, which is the same fail-closed state
-        # as before this line ran.
-        root_pid = getattr(self._t, "pid", None)
-        if root_pid is not None:
-            info = proc_instance(root_pid)
-            if info is not None:
-                self._loopback.bind_identity(root_pid, info.start_key)
+
+    @classmethod
+    async def _read_version(cls, exe) -> str:
+        """`agy <version>` for the record, or "" when it cannot be read."""
+        try:
+            code, out, err = await cls._run_bounded([exe, "--version"],
+                                                    PROBE_TIMEOUT_S)
+        except (OSError, asyncio.TimeoutError):
+            return ""
+        lines = (out or err or "").strip().splitlines()
+        first = lines[0].strip()[:40] if lines and code == 0 else ""
+        return f"agy {first}" if first else ""
+
+    async def _await_init(self):
+        """Read `agy`'s first message, `init`, or raise saying why none came.
+
+        `init` arrives before any prompt is sent and carries the conversation
+        id. A CLI that is signed out prints a sign-in link and waits; one
+        given a model it does not have exits. Neither sends `init`, and
+        neither may leave a session that looks ready and then never answers.
+
+        The wait is polled, because the signed-out case is a process that
+        stays alive: what it printed is looked at twice a second so the
+        session is refused when the reason appears, not when the clock ends.
+        """
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + CONNECT_TIMEOUT_S
+        iterator = self._t.messages().__aiter__()
+        pending = asyncio.ensure_future(iterator.__anext__())
+        try:
+            while True:
+                left = deadline - loop.time()
+                if left <= 0:
+                    raise self._start_failure()
+                done, _ = await asyncio.wait({pending}, timeout=min(left, 0.5))
+                if not done:
+                    if self._stderr_says(_SIGNED_OUT):
+                        raise self._start_failure()
+                    continue
+                try:
+                    msg = pending.result()
+                except StopAsyncIteration:
+                    raise self._start_failure()
+                event = str(msg.get("event") or "")
+                if event == "init":
+                    init = msg.get("init") if isinstance(msg.get("init"), dict) else {}
+                    cid = msg.get("conversation_id") or init.get("conversation_id")
+                    if isinstance(cid, str) and cid:
+                        self._conversation_id = cid
+                    return
+                if event == "result":
+                    # A verdict before a session: `agy` refused to start one.
+                    raise self._start_failure()
+                pending = asyncio.ensure_future(iterator.__anext__())
+        finally:
+            pending.cancel()
+
+    def _stderr_says(self, pattern) -> bool:
+        """Does anything `agy` printed on stderr match `pattern`?
+
+        The lines are tested and never quoted: what a vendor's CLI prints may
+        hold a path, an account detail or a link, and none of it belongs in a
+        message this app shows or records.
+        """
+        tail = getattr(self._t, "stderr_tail", None)
+        if not callable(tail):
+            return False
+        try:
+            return any(pattern.search(line) for line in tail())
+        except Exception:                                       # noqa: BLE001
+            return False
+
+    def _start_failure(self) -> AntigravityProtocolError:
+        """Why no session started, as one of three fixed sentences."""
+        if self._stderr_says(_SIGNED_OUT):
+            return AntigravityProtocolError(
+                "Antigravity is not signed in. Use the Sign in button on its "
+                "card, or run `agy` in a terminal, then try again.")
+        if self._stderr_says(_BAD_MODEL):
+            return AntigravityProtocolError(
+                "Antigravity refused this model or thinking effort. Choose a "
+                "model from its list by itself (a model's effort is part of "
+                "its name here), or the runtime default with an effort.")
+        return AntigravityProtocolError(
+            "The Antigravity CLI did not start a session.")
+
+    def conversation_id(self):
+        """`agy`'s own id for the conversation this process holds."""
+        return self._conversation_id
 
     async def send(self, prompt: str, image_path: str = None):
         """One user turn.
 
-        OFFICIAL: only `user` events are accepted on stdin, with `content` as a
-        string or a list of text blocks. `control_request`/`control_response`
-        are refused by the CLI with exit code 2, which is why this app's
-        approval decisions never travel this way.
+        Only `user` events are accepted on stdin, with `content` as text.
+        `control_request`/`control_response` end the session, which is why
+        this app's approval decisions never travel this way (see the module
+        docstring's Approvals).
 
-        `image_path`, when given, is ACCEPTED AND IGNORED — never sent. This
-        matches the signature `ClaudeSDKRuntime.send`/`CodexAppServerRuntime
-        .send` carry, so `agent.py::Session.send`'s uniform
-        `self._runtime.send(prompt, image_path=image_path)` call does not
-        need a per-provider branch. It is reached at all only when
-        `SUPPORTS_IMAGE_INPUT` is True, which for this runtime it never is
-        (see that flag) — so in practice this parameter is always `None`
-        here. It is not wired up because it cannot honestly be: any
-        image-delivery shape chosen here would be pure invention rather than
-        something read off a documented interface or a live process, unlike
-        every other claim this file makes.
+        `image_path`, when given, is a PNG already validated and written
+        under this session's own run directory (see
+        `backend.screenshot_validate` and `agent.Session.save_screenshot`).
+        The event cannot carry it, so the message names the file and the
+        model opens it with its own file-reading tool, which shows it the
+        picture. The path is given relative to the run directory.
         """
         self._interrupted = False
         self._grace_expired = False
@@ -1532,8 +2089,19 @@ class AntigravityCLIRuntime:
         self._tool_steps = {}
         self._step_usage = {}
         self._active_tools = set()
+        if image_path is not None:
+            try:
+                shown = os.path.relpath(image_path, self._port.run_dir)
+            except ValueError:
+                shown = image_path
+            if shown.startswith(os.pardir):
+                shown = image_path
+            prompt = (f"[The screenshot attached to this message is the file "
+                      f"{shown} in the run directory. Open it with your "
+                      f"file-reading tool to see it.]\n\n{prompt}")
         await self._t.send_obj({"event": "user",
                                 "message": {"content": prompt}})
+        self._in_turn = True
 
     async def interrupt(self):
         """Stop the turn. There is no protocol message for this.
@@ -1566,6 +2134,7 @@ class AntigravityCLIRuntime:
                 await loopback.close()
             except Exception:                                   # noqa: BLE001
                 pass
+        self._in_turn = False
         if self._t is None:
             return
         transport, self._t = self._t, None
@@ -1579,73 +2148,56 @@ class AntigravityCLIRuntime:
         return isinstance(exc, (ConnectionError, AntigravityProtocolError,
                                 BrokenPipeError))
 
-    # ---- detail, without raw parameters ------------------------------------
+    # ---- names and detail ---------------------------------------------------
 
     @staticmethod
     def _detail(name: str, tool_info: dict) -> str:
-        """One drawer line — never a raw payload, never a foreign command.
+        """One drawer line for a tool call — never a raw payload.
 
         `tool_info.output` is NEVER read: it is the tool's whole result, it can
         be a file, a page or somebody's data, and events.jsonl is permanent.
 
-        `tool_info.parameters` is treated by WHOSE TOOL IT IS:
+        `tool_info.parameters` is treated by WHAT THE CALL IS, after
+        `policy_call` has named it:
 
           OUR OWN `mcp__pointillviz__*`  values are shown. These schemas are
                                          defined in `agent_tools`, they carry
                                          dataset names, plugin names and panel
                                          kinds, and the drawer exists to say
                                          which of them ran on what.
-          ANYTHING ELSE                  KEY NAMES ONLY. A native `run_command`
-                                         carries the literal shell line, which
-                                         may hold a path, a URL, an inline
-                                         credential or a fragment of the user's
-                                         data. That is exactly the class of
-                                         value this record must not accumulate,
-                                         so the drawer says which parameters
-                                         existed and not what was in them.
-
-        This is deliberately STRICTER than the Claude and Codex adapters, which
-        show a command line through `agent_policy.describe_call`.
+          A TOOL THE POLICY KNOWS        the one argument that says what it
+                                         did: the command line, the path, the
+                                         address. `agent_policy.describe_call`
+                                         picks it, as it does for the approval
+                                         bar and on Claude and Codex, so the
+                                         three records read alike.
+          ANYTHING ELSE                  KEY NAMES ONLY. A tool this app has
+                                         not been taught may carry anything in
+                                         its arguments, so the drawer says
+                                         which parameters existed and not what
+                                         was in them.
         """
         params = (tool_info or {}).get("parameters")
-        if not isinstance(params, dict) or not params:
+        params = params if isinstance(params, dict) else {}
+        tool, args = policy_call(name, params)
+        if tool.startswith("mcp__" + MCP_SERVER_NAME + "__"):
+            shown = []
+            for key in sorted(args):
+                value = args[key]
+                if isinstance(value, (str, int, float)) and not isinstance(value, bool):
+                    shown.append(f"{key}={str(value).replace(chr(10), ' ')}")
+            return ", ".join(shown)[:DETAIL_CHARS]
+        if tool in _POLICY_TOOLS:
+            return describe_call(tool, {k: v for k, v in args.items() if v})[:DETAIL_CHARS]
+        if not args:
             return ""
-        ours = str(name or "").startswith("mcp__" + MCP_SERVER_NAME + "__")
-        if not ours:
-            names = ", ".join(sorted(str(k) for k in params)[:8])
-            return f"({names})"[:DETAIL_CHARS]
-        shown = []
-        for key in sorted(params):
-            value = params[key]
-            if isinstance(value, (str, int, float)) and not isinstance(value, bool):
-                shown.append(f"{key}={str(value).replace(chr(10), ' ')}")
-        return ", ".join(shown)[:DETAIL_CHARS]
+        names = ", ".join(sorted(str(k) for k in args)[:8])
+        return f"({names})"[:DETAIL_CHARS]
 
     @staticmethod
-    def _qualify(name: str) -> str:
-        """A tool name as `agent_policy` spells it.
-
-        The policy auto-allows this app's own tools by the
-        `mcp__pointillviz__` PREFIX, so a name that does not carry it is a name
-        the policy will treat as somebody else's. UNVERIFIED: how agy 1.1.25
-        actually names an MCP tool in `tool_info.name`. Three spellings are
-        recognised — already-qualified, `server/tool`, `server__tool` — and a
-        bare tool name of ours is qualified. Anything else is passed THROUGH
-        UNCHANGED rather than force-fitted, because inventing our prefix for a
-        tool that is not ours would auto-allow a stranger.
-        """
-        name = str(name or "")
-        if name.startswith("mcp__"):
-            return name
-        for sep in ("/", "__"):
-            if sep in name:
-                server, _, tool = name.partition(sep)
-                if server == MCP_SERVER_NAME and tool in ENABLED_TOOLS:
-                    return QUALIFIED.format(tool)
-                return name
-        if name in ENABLED_TOOLS:
-            return QUALIFIED.format(name)
-        return name
+    def _qualify(name: str, params=None) -> str:
+        """A tool name as `agent_policy` spells it. See `policy_call`."""
+        return policy_call(name, params)[0]
 
     # ---- usage --------------------------------------------------------------
 
@@ -1666,7 +2218,7 @@ class AntigravityCLIRuntime:
 
         TWO SOURCES, IN ORDER, and no guessing between semantics:
 
-        1. `step_update.usage`, which is OFFICIALLY per step. Summed over the
+        1. `step_update.usage`, which is per step. Summed over the
            steps of this turn and correlated by `step_index`, so an ACTIVE
            followed by a DONE — or a repeated ACTIVE — counts once.
         2. `result.usage`, which the documentation describes as the
@@ -1758,11 +2310,13 @@ class AntigravityCLIRuntime:
         index = step.get("step_index")
         if index is None:
             # Without an index there is no stable identity, and emitting would
-            # risk a duplicate drawer row for one call. UNVERIFIED whether agy
-            # ever omits it.
+            # risk a duplicate drawer row for one call.
             return []
         info = step.get("tool_info") if isinstance(step.get("tool_info"), dict) else {}
-        name = self._qualify(info.get("name") or step.get("tool_name") or "")
+        # `agy`'s own name for the call, and the policy's: the record carries
+        # the second, and the detail is worked out from the first.
+        raw = str(info.get("name") or step.get("tool_name") or "")
+        name = self._qualify(raw, info.get("parameters")) if raw else ""
         state = str(step.get("state") or "").upper()
         if state == "ACTIVE":
             self._active_tools.add(index)
@@ -1777,16 +2331,56 @@ class AntigravityCLIRuntime:
         # same thing twice. Same rule on Claude and Codex.
         if name == QUALIFIED.format(SUPPRESSED_TOOL) or name == SUPPRESSED_TOOL:
             return []
-        return [("tool", {"name": name, "detail": self._detail(name, info)})]
+        return [("tool", {"name": name, "detail": self._detail(raw, info)})]
+
+    def _result_notes(self, result: dict, failed: bool):
+        """What a `result` says beyond "done": why it failed, what was refused.
+
+        `error` is `agy`'s own sentence for a turn that failed: no quota, a
+        model that did not answer. It is shown, masked the way its stderr is
+        and cut short, because a failed turn with no reason is a turn nobody
+        can act on.
+
+        `denied_actions` lists calls `agy`'s OWN permission mode refused. The
+        hook approves or denies every call this session knows about, so an
+        entry here is a call that never reached it, and the note says so
+        rather than leaving a model that reports it "could not" do something.
+        """
+        notes = []
+        error = result.get("error")
+        if failed and isinstance(error, str) and error.strip():
+            text = redact_stderr_line(" ".join(error.split()))[:DETAIL_CHARS]
+            notes.append(("error", {"text": f"Antigravity: {text}"}))
+        denied = result.get("denied_actions")
+        if isinstance(denied, list) and denied:
+            names = []
+            for entry in denied:
+                label = entry.get("display_name") or entry.get("action") \
+                    if isinstance(entry, dict) else None
+                if isinstance(label, str) and label and label not in names:
+                    names.append(label[:60])
+            notes.append(("status", {"state": "policy", "text": (
+                "Antigravity's own permission mode refused "
+                + (", ".join(names[:8]) or "a tool call")
+                + " before PointillViz was asked about it.")}))
+        return notes
 
     async def stream(self):
         """NDJSON messages as `(kind, fields)` until this turn ends.
 
-        EXACTLY ONE `done` leaves this generator per turn: it is produced by
-        `result` and by nothing else, and the generator returns immediately
-        afterwards. If the process ends without a `result` — an unexpected EOF
-        — one `done` with `error: True` is produced instead, because a session
-        whose pump simply stops is a session stuck at `running`.
+        AT MOST ONE `done` leaves this generator per turn: it is produced by
+        `result`, and the generator returns immediately afterwards. Two turns
+        end without a `result`:
+
+          A STOPPED turn whose process said nothing more gets its `done` here,
+          marked interrupted, because a session whose pump simply stops is a
+          session stuck at `running`.
+
+          A turn whose PROCESS ENDED by itself gets none. That is raised as a
+          `ConnectionError`, which `is_fatal` classifies: the session drops
+          this runtime, says the process stopped, and starts a new one with
+          the next message, which reopens the conversation. A `done` would
+          leave the session holding a process that can take no further turn.
         """
         done_sent = False
         async for msg in self._messages_bounded():
@@ -1831,15 +2425,23 @@ class AntigravityCLIRuntime:
                     yield pair
                 self._conversation_id = (result.get("conversation_id")
                                          or self._conversation_id)
+                self._in_turn = False
+                self._active_tools = set()
                 status = str(result.get("status") or "").upper()
                 # STOPPED IS NOT FAILED. `_interrupted` is set only by this
                 # runtime's own `interrupt()`, which the session reaches only
-                # when the user pressed Stop.
-                interrupted = self._interrupted or status in ("INTERRUPTED",
-                                                              "CANCELED")
+                # when the user pressed Stop. `agy` reports the turn it was
+                # signalled out of as an ERROR whose reason is `interrupted`,
+                # and that is read as what it is.
+                interrupted = (self._interrupted
+                               or status in ("INTERRUPTED", "CANCELED")
+                               or str(result.get("finished_reason") or "").lower()
+                               == "interrupted")
+                failed = (not interrupted) and status not in ("SUCCESS", "")
+                for pair in self._result_notes(result, failed):
+                    yield pair
                 done = {
-                    "error": (False if interrupted
-                              else status not in ("SUCCESS", "")),
+                    "error": failed,
                     "interrupted": bool(interrupted),
                 }
                 turns = result.get("num_turns")
@@ -1861,8 +2463,8 @@ class AntigravityCLIRuntime:
             # than arriving as something nobody can render or replay.
 
         if not done_sent:
-            # EOF, or the interrupt grace ran out, without a `result`. One
-            # `done`, still exactly one.
+            # EOF, or the interrupt grace ran out, without a `result`.
+            self._in_turn = False
             if self._grace_expired:
                 # The CLI was asked to stop and did not answer within the
                 # grace. Nothing more will be believed from it, and a wedged
@@ -1873,8 +2475,9 @@ class AntigravityCLIRuntime:
                 await self.close()
             for pair in self._flush():
                 yield pair
-            yield "done", {"error": not self._interrupted,
-                           "interrupted": bool(self._interrupted)}
+            if not self._interrupted:
+                raise ConnectionError("the Antigravity CLI stopped mid-turn")
+            yield "done", {"error": False, "interrupted": True}
 
     async def _messages_bounded(self):
         """The transport's messages, with a DEADLINE once Stop was pressed.
@@ -1938,11 +2541,13 @@ class AntigravityCLIRuntime:
 PROMPT_APPENDIX = """
 ## Addressing these tools
 
-PointillViz's tools reach you through an MCP server named `pointillviz`:
-`list_datasets`, `describe_dataset`, `describe_sections`, `get_view_context`,
-`list_plugins`, `run_plugin`, `list_analyses`, `read_analysis`,
-`publish_panel`.
+PointillViz's tools reach you through an MCP server named `pointillviz`, and
+each is registered with you under its own name with the prefix
+`mcp_pointillviz_`: `list_datasets` above is `mcp_pointillviz_list_datasets`,
+`run_plugin` is `mcp_pointillviz_run_plugin`, and so on for every tool this
+prompt names.
 
-Write any analysis script into the run directory and run it there. Read a
-figure back to check it came out before you publish it.
+Write any analysis script into the run directory named above and run it from
+there. A shell command does not start in that directory, so begin it with
+`cd` to it. Read a figure back to check it came out before you publish it.
 """

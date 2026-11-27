@@ -69,7 +69,8 @@ ENV_UDS_SOCKET = "POINTILLVIZ_UDS_SOCKET"
 #: A bound on the SERVER's answer, mirroring the request-side bound the
 #: server itself enforces (`UDS_MAX_MESSAGE_BYTES` in `antigravity_cli.py`).
 #: An unbounded read here would let a wedged or hostile peer at the OTHER
-#: end of a loopback socket hang this process reading forever.
+#: end of a loopback socket hang this process reading forever. A tool run's
+#: result is the one answer it does not apply to: see `UdsLoopbackPort._call`.
 UDS_MAX_RESPONSE_BYTES = 1024 * 1024
 
 #: A publish must not hang a tool call behind a wedged server.
@@ -84,6 +85,24 @@ PLUGIN_HTTP_GRACE_S = 120
 #: when the session is stopped or closed (`Session.cancel_plugin_runs`). A
 #: client that gave up sooner would report a failure for a run still going.
 PLUGIN_RUN_WAIT_S = None
+
+
+def _viewer_result(out, tool: str) -> dict:
+    """The server's answer to one viewer action, as `Session.apply_viewer_action`
+    gives it in process: `applied`, `error`, and `detail` when the browser
+    reported one.
+
+    `detail` is what several tools answer FROM: capture_view finds its picture
+    by `detail.ref`, and the camera, section, paint and selection tools take
+    their counts from it. A port that dropped it would leave capture_view with
+    no picture to return.
+    """
+    if not isinstance(out, dict):
+        raise RuntimeError(f"{tool} returned no result.")
+    result = {"applied": bool(out.get("applied")), "error": out.get("error")}
+    if isinstance(out.get("detail"), dict) and out["detail"]:
+        result["detail"] = out["detail"]
+    return result
 
 
 class LoopbackPort:
@@ -222,9 +241,7 @@ class LoopbackPort:
             {"session_id": self._session, "tool": tool, "args": args or {},
              "can_ask": True, "request_id": str(uuid.uuid4())},
             330 + PLUGIN_HTTP_GRACE_S, f"{tool} was not applied")
-        if not isinstance(out, dict):
-            raise RuntimeError(f"{tool} returned no result.")
-        return {"applied": bool(out.get("applied")), "error": out.get("error")}
+        return _viewer_result(out, tool)
 
 
 class UdsLoopbackPort:
@@ -239,20 +256,28 @@ class UdsLoopbackPort:
     `publish_from_tool` functions `LoopbackPort` reaches over HTTP — this
     class carries no credential because it is never given one to carry.
 
-    Carries only `run_plugin` and `publish_panel` — the two actions the
-    server side accepts over this channel; every other tool stays exactly
-    where it already was; see `agent_tools.build_tools`.
+    Carries `run_plugin`, `publish_panel` and the viewer actions — what a
+    tool needs the server for; every other tool stays exactly where it
+    already was; see `agent_tools.build_tools`.
     """
 
     def __init__(self, run_dir, socket_path):
         self.run_dir = run_dir
         self._socket_path = socket_path
 
-    def _call(self, action: str, body: dict, timeout: float, what: str):
+    def _call(self, action: str, body: dict, timeout: float, what: str,
+              max_bytes=UDS_MAX_RESPONSE_BYTES):
         """One request, one response, one connection — then closed. Every
         failure becomes RuntimeError, exactly as `LoopbackPort._post` does,
         so `publish_panel`/`run_plugin` cannot tell the two transports apart
         by their error shape.
+
+        `max_bytes` bounds the answer; `None` reads all of it. A panel id and
+        a viewer action's outcome are a few hundred bytes, so they keep the
+        bound. A tool run's result is as large as the tool made it (a value
+        per cell is megabytes on an ordinary dataset), so `start_plugin`
+        passes `None`, which is what `LoopbackPort` does by reading the whole
+        HTTP body.
         """
         import socket as socket_mod
         payload = dict(body)
@@ -274,7 +299,7 @@ class UdsLoopbackPort:
                     break
                 chunks.append(chunk)
                 total += len(chunk)
-                if total > UDS_MAX_RESPONSE_BYTES:
+                if max_bytes is not None and total > max_bytes:
                     raise RuntimeError(f"{what} — the server's answer was too large.")
                 if b"\n" in chunk:
                     break
@@ -316,7 +341,7 @@ class UdsLoopbackPort:
                         "params": params, "subset": subset,
                         "section_filter": section_filter,
                         "atlas_composition": atlas_composition}},
-            PLUGIN_RUN_WAIT_S, f"{plugin_id} was not run")
+            PLUGIN_RUN_WAIT_S, f"{plugin_id} was not run", max_bytes=None)
         if not isinstance(result, dict):
             raise RuntimeError(f"{plugin_id} returned no result.")
         return result
@@ -337,23 +362,21 @@ class UdsLoopbackPort:
         return str(panel_id)
 
     async def apply_viewer_action(self, tool: str, args: dict) -> dict:
-        """Antigravity's whole side of this feature — `can_ask=False`,
-        always. `agy`'s headless print mode has no protocol message for
-        pausing a tool call on an interactive decision — the same limit
-        documented on `AntigravityCliRuntime` for the ORDINARY permission
-        gate — so a session with Autopilot set to Ask is refused HERE,
-        cleanly, rather than blocking a socket call for five minutes on an
-        answer this transport has no way to solicit. Off is still refused
-        and Allow still runs: only the ASK behavior differs from Codex's.
+        """Antigravity's whole side of this feature: ask the SERVER to
+        gate-and-apply one viewer-control change, and wait for its answer.
+
+        As with `LoopbackPort.apply_viewer_action`, the ask happens on the
+        server: with Autopilot set to Ask it raises the approval bar and this
+        call waits for the person. So the timeout covers the same two stages,
+        the approval (`PERMISSION_TIMEOUT_S`) and the browser applying the
+        change (`Session.VIEWER_ACTION_TIMEOUT_S`), plus `PLUGIN_HTTP_GRACE_S`
+        for the round trip.
         """
         result = self._call(
             "viewer_action",
-            {"tool": tool, "args": args or {}, "can_ask": False,
-             "request_id": str(uuid.uuid4())},
-            PLUGIN_HTTP_GRACE_S, f"{tool} was not applied")
-        if not isinstance(result, dict):
-            raise RuntimeError(f"{tool} returned no result.")
-        return {"applied": bool(result.get("applied")), "error": result.get("error")}
+            {"tool": tool, "args": args or {}, "request_id": str(uuid.uuid4())},
+            330 + PLUGIN_HTTP_GRACE_S, f"{tool} was not applied")
+        return _viewer_result(result, tool)
 
 
 class DisconnectedPort:

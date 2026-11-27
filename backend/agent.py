@@ -1149,13 +1149,13 @@ class Session:
           Off    refused outright, no prompt, no browser round trip.
           Ask    suspended for a live person, exactly like `ask_permission`
                  (same event, same approval bar, same five-minute clock) —
-                 UNLESS `can_ask` is False, which is how a transport that
-                 genuinely cannot show one (Antigravity's headless CLI has no
-                 way to pause mid-turn for an answer, see
-                 `agent_providers.antigravity_cli`'s own docstring) says so
-                 up front instead of hanging until the clock runs out. Never
-                 silently promoted to Allow — a transport that cannot ask is
-                 refused, not granted.
+                 UNLESS `can_ask` is False, which is how a caller that
+                 genuinely cannot wait for one says so up front instead of
+                 hanging until the clock runs out. Never silently promoted
+                 to Allow — a caller that cannot ask is refused, not
+                 granted. Every runtime's route asks: the out-of-process tool
+                 servers of Codex and Antigravity wait on this server for
+                 the answer.
           Allow  proceeds straight to execution.
 
         "Proceeds" means the SECOND question: the live browser tab must
@@ -1195,10 +1195,9 @@ class Session:
         if decision == agent_policy.ASK:
             if not can_ask:
                 return {"applied": False, "error": (
-                    "Autopilot is set to Ask, but this provider has no "
+                    "Autopilot is set to Ask, but this caller has no "
                     "way to show an interactive approval prompt for it. Ask "
-                    "the user to switch Autopilot to Allow, or run this "
-                    "from Claude Code or ChatGPT Codex instead.")}
+                    "the user to switch Autopilot to Allow.")}
             allowed, message = await self.ask_permission(tool, args)
             if not allowed:
                 return {"applied": False, "error": message or "The user declined."}
@@ -2357,13 +2356,12 @@ def apply_viewer_action_from_tool(session_id: str, token: str, tool: str,
                                   can_ask: bool = True) -> dict:
     """The viewer-action loopback route's whole backend. From an HTTP thread.
 
-    Used only by Codex's `LoopbackPort` — Antigravity's `UdsLoopbackPort`
-    calls `Session.apply_viewer_action` the same way but over its own UDS
-    dispatch in `antigravity_cli._UdsLoopbackServer`, not through this HTTP
-    entry point, since it carries no bearer token to present here (see that
-    class's own docstring). Both paths converge on the same
-    `Session.apply_viewer_action`, which is what keeps the Off/Ask/Allow
-    decision itself in ONE place regardless of transport.
+    Reached two ways: by Codex's `LoopbackPort` over the HTTP route, which
+    presents the session's bearer, and by Antigravity's `UdsLoopbackPort`
+    through `antigravity_cli._UdsLoopbackServer`, which verifies the caller
+    and supplies the bearer itself (see that class's own docstring). Both
+    converge on the same `Session.apply_viewer_action`, which is what keeps
+    the Off/Ask/Allow decision itself in ONE place regardless of transport.
 
     Deduplicated by `request_id` exactly like `publish_from_tool`: a retried
     HTTP call (a flaky loopback connection, not a flaky user) must rejoin the

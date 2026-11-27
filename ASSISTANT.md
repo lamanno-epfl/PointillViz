@@ -9,8 +9,7 @@ notebook you can read, cite and export.
 Antigravity are all supported and you pick between them in the panel. They
 see the same PointillViz tools, publish the same kinds of panel, write the
 same event record and replay the same way. Where they differ, the difference
-is theirs and is named in this file rather than smoothed over. Antigravity is
-not verified end to end — see *Known limits* below.
+is theirs and is named in this file rather than smoothed over.
 
 It uses **your own account with whichever CLI you already have**, not an API
 key. You sign in once, with the button on the panel's card or in a terminal,
@@ -18,7 +17,7 @@ and after that you never need to again.
 
 **PointillViz never asks for, receives or stores a password, an API key or an
 OAuth token.** Every sign-in belongs to the vendor's own CLI and lives in that
-CLI's own configuration — `~/.claude/` or `~/.codex/`. All this app does is
+CLI's own configuration — `~/.claude/`, `~/.codex/` or `~/.gemini/`. All this app does is
 ask each CLI, read-only, whether somebody is signed in and by what KIND of
 credential, and show that. Nothing is inferred from the shape or contents of a
 token, and no credential file is ever read.
@@ -63,9 +62,10 @@ page in your browser, and the card goes away once the runtime reports you signed
 in. The card only ever shows that command's sign-in link. It has no field and
 writes nothing to the command, so a sign-in that ends in "paste this code" (often
 the case on a remote machine) belongs in a terminal, and the card gives you the
-command for it. Antigravity has no way to report a sign-in, so its card does not
-block the panel, and it goes when you press **I'm signed in** or a question is
-answered.
+command for it. Antigravity's sign-in is read from `agy models`, which asks
+Google's servers. When that check cannot be completed (no network, say) its
+card does not block the panel, and it goes when you press **I'm signed in** or a
+question is answered.
 
 **2. Start the server,** the usual way: `pixi run serve`.
 
@@ -127,6 +127,7 @@ asks the installed runtime what it has:
 |---|---|
 | Claude Code | `ClaudeSDKClient.get_server_info()` — the model catalog the CLI already sends at session initialization. Read in a throwaway temp dir with no tools, no MCP servers and no session persistence, and **no user turn**, so it costs nothing and writes nothing |
 | ChatGPT Codex | `model/list` on `codex app-server`, paginated, `includeHidden: false`. No thread is started, so it too runs no inference |
+| Google Antigravity | `agy models`, one `id<TAB>label` per line, and `agy -p /effort --output-format json` for the efforts of the model `agy` runs when none is named. Neither starts a conversation |
 
 Each entry carries its id, the runtime's own display name and description, and
 **the effort levels that model supports** — which is not one global list.
@@ -135,6 +136,13 @@ top out at `max`. So the effort control is rebuilt from the selected model
 rather than offered as a fixed set, and a model that exposes no effort setting
 at all disables the control and says so instead of offering levels that would
 be refused.
+
+**On Antigravity a model's effort is part of its id.** `agy` lists
+`…-low`, `…-medium` and `…-high` as separate models and refuses a model
+together with a different effort. So each listed model has no effort of its own
+to choose, and the pair is refused before a session exists. *Runtime default*
+does take an effort: `--effort` alone moves `agy`'s default model to that
+level, and the levels offered there are that model's own.
 
 Two places where the obvious implementation says something untrue, and does
 not:
@@ -425,9 +433,11 @@ types. `Session.send` checks the connected runtime's own flag before ever
 passing `image_path`; when a provider's flag is false, the screenshot stays
 reachable only through `get_view_context`'s `screenshot.ref`, plus a
 one-clause prompt note that a screenshot was attached but this runtime
-cannot see it. The flag is true for Claude (`claude_sdk.py`) and Codex
-(`codex_app_server.py`), and `False` for Antigravity, whose image input has
-not been verified.
+cannot see it. The flag is true on all three. Claude (`claude_sdk.py`) and
+Codex (`codex_app_server.py`) receive the picture inside the message.
+Antigravity (`antigravity_cli.py`) takes text only in a message, so its `send`
+names the screenshot's file in the run directory and the model opens it with
+its own file-reading tool, which shows it the picture.
 
 Two clarifications:
 
@@ -569,11 +579,13 @@ How the model gets the conversation back, in order:
    `runs/<id>/conversation.json`. Claude Code is started with
    `resume=<CLI session id>` (checked first with the SDK's
    `get_session_messages` under the notebook's run directory, the CLI's working
-   directory); Codex reopens its thread with `thread/resume`. The model has the
-   whole conversation back, tool calls and their output included, and the
+   directory); Codex reopens its thread with `thread/resume`; Antigravity is
+   started with `--conversation <id>` and names the conversation it opened in
+   its first message, which is checked against the one asked for. The model has
+   the whole conversation back, tool calls and their output included, and the
    notebook says *Continued. … reopened this notebook's conversation*.
-2. **Carried.** When the runtime cannot reopen it (no id was kept, its store no
-   longer holds the conversation, or the runtime keeps none, as on Antigravity)
+2. **Carried.** When the runtime cannot reopen it (no id was kept, or its store
+   no longer holds the conversation)
    a new conversation is started and the notebook's record is sent ahead of the
    next message, once: each question, what the assistant said, the panels it
    published (title, caption, and the text of markdown and metrics panels) and
@@ -844,15 +856,36 @@ but it does mean `Ask` is not "every command asks". The Codex thread is started
 conservative end of both axes: the sandbox covers very little, so requests
 arrive at PointillViz's gate rather than being settled quietly one layer down.
 
+**Antigravity reaches the same gate through a pre-tool hook.** `agy` has no
+message on which a tool call could be paused from outside, but it runs a hook
+command before every tool call — its own tools and an MCP server's alike — and
+obeys the answer. The session's agent is given one hook
+(`backend/agent_providers/antigravity_hook.py`), which carries the call over the
+session's Unix-domain socket to `Session.request_tool_use`: the policy first,
+then, when the policy says so, the approval bar. An allowed call is answered
+`auto_approve`; a declined one, or one nobody answers, is answered `deny` with
+the reason, which the model reads. `agy`'s own tools are decided under the
+policy's names (`run_command` as `Bash`, `write_file` as `Write`, `search_web`
+as `WebSearch`), so the same rules apply: a write inside the run directory runs,
+a write outside it asks, the web asks. Two things differ from the caveat above.
+`agy` classifies nothing itself, so on `Ask` every command waits, `echo`
+included. And the hook fails closed: if it crashes, answers anything else or
+outlives its time limit, `agy` refuses the call. `agy`'s own permission mode is
+set, for that one process (`--settings`), to approve nothing by itself, and its
+terminal sandbox is off: a command the gate passed runs as you, as it does on
+Claude Code.
+
 Anything else — writing outside the run directory, any tool not on the allow
 list — always asks.
 
-**Allow and Deny both work, on both runtimes, and both leave a record.** A
+**Allow and Deny both work, on every runtime, and both leave a record.** A
 denial is not a failure: the command does not run, nothing is created, the
 model is told and reports it, and the entry closes normally with the refusal
-stamped in its drawer.
+stamped in its drawer. (On Codex an allowed command still runs inside Codex's
+own sandbox first: see the known limits for a machine where that sandbox cannot
+start.)
 
-**`run_plugin` is auto-allowed, on both runtimes, by the same prefix rule.**
+**`run_plugin` is auto-allowed, on every runtime, by the same prefix rule.**
 `agent_policy` allows every `mcp__pointillviz__` call without asking, and
 `run_plugin` is one of them — so a model can start an installed community tool
 as a subprocess, with that tool's own manifest limits, without an approval bar.
@@ -916,15 +949,14 @@ applied/failed answer before the tool call returns. A closed tab or a busy
 one times out honestly; nothing here reports success on the strength of an
 event nobody has rendered yet.
 
-**Antigravity's Ask gap, stated plainly.** `agy`'s headless print mode has no
-protocol message for pausing a tool call mid-turn on an interactive decision
-— the same limit already documented for the ordinary Bash approval gate.
-Off and Allow both work identically to the other two providers; **Ask is
-refused outright** rather than either hanging for five minutes on an answer
-this transport cannot solicit, or — the one thing that must never happen —
-silently running as if it had been Allowed.
+**On Codex and Antigravity the ask happens on the server.** Their tools run in
+a tool server of their own process, which cannot raise a prompt. It sends the
+viewer action back to the server (over HTTP for Codex, over the session's
+Unix-domain socket for Antigravity), the server raises the approval bar, and
+the call waits for the answer, with no time limit on the tool call itself. Off,
+Ask and Allow therefore behave the same on all three.
 
-**The three states, on Claude Code and ChatGPT Codex.** Off leaves the camera
+**The three states, on every runtime.** Off leaves the camera
 untouched (with the refused call still visible in the method drawer, not
 silently dropped); Ask raises the approval bar and leaves the camera untouched
 until it is answered, then moves it to exactly the requested values; Allow
@@ -1162,13 +1194,15 @@ and an EMPTY reasoning item produces nothing — a "Thinking" line about nothing
 would be a claim that the model reasoned and said nothing, which is a different
 and false statement. The reasoning items Codex sends can carry an empty summary
 and empty content — the channel exists, nothing comes down it — so in practice
-that drawer is often quiet on the Codex path.
+that drawer is often quiet on the Codex path. Antigravity delivers no reasoning
+text at all, only a count of thinking tokens, which is shown with the turn's
+other counts; its drawer has no Thinking line.
 
 ---
 
 ## Stop
 
-Stop interrupts the turn on both runtimes, and both close the entry as
+Stop interrupts the turn on every runtime, and each closes the entry as
 **stopped** rather than as a success. What differs is what it takes to stop the
 command the model launched.
 
@@ -1190,6 +1224,12 @@ The runtime tracks command items between their started and completed edges, and
 the session asks before it drains the turn — a command that finished on its own
 a moment before Stop is not a reason to throw anything away. **A Stop during
 prose or reasoning keeps the runtime and the conversation.**
+
+**Antigravity has no cancel message, so a Stop is a signal to its process
+group.** `agy` reports the turn as interrupted and takes no further one, so
+PointillViz discards that process after every Stop, during prose as well as
+during a command. The next message starts a new one that reopens the
+conversation (`--conversation`), and the notebook says so.
 
 When the runtime IS discarded, the notebook is untouched — same session, run
 directory, panels, events and publish token — and a visible note says the
@@ -1262,11 +1302,15 @@ Six things follow, and they are not configurable:
    this route.** There is no documented way to hand `agy`'s MCP child an HTTP
    bearer, and a token written into `.agents/mcp_config.json` would sit in a
    file the agent can read. Instead it gets a session-scoped Unix-domain
-   socket, restricted to exactly `run_plugin` and `publish_panel`, that
-   dispatches into the SAME `run_plugin_from_tool`/`publish_from_tool`
+   socket, restricted to four actions: `run_plugin`, `publish_panel`, a
+   viewer action, and the question `agy`'s pre-tool hook asks before every
+   tool call (see Permissions). The first three dispatch into the SAME
+   `run_plugin_from_tool`/`publish_from_tool`/`apply_viewer_action_from_tool`
    functions the HTTP route calls — no second policy path, no second
    validation path, and `atlas_composition` is re-validated there exactly as
-   it is on the HTTP route. The caller is checked before a byte of its request
+   it is on the HTTP route. The fourth is answered by the session's own gate
+   and executes nothing: `agy` acts only on what its own hook prints, so an
+   answer is worth nothing to any other process that asks. The caller is checked before a byte of its request
    is read: OS user via `SO_PEERCRED`/`LOCAL_PEERCRED` (a real syscall, not a
    `ps` comparison), and process ancestry up to the specific `agy` this
    session started, by kernel-reported start time, not by trusting an
@@ -1409,32 +1453,30 @@ added tomorrow does not arrive by itself; it holds every tool of the registry.
 
 ## Known limits of this proof of concept
 
-- **Antigravity is not verified end to end.** Everything about it in this
-  file — the NDJSON translation, the loopback channel — follows `agy`'s
-  documented interface (`--help` and `changelog` of `agy` 1.1.25) and has not
-  been tried against a real signed-in `agy` session. Comments marked
-  UNVERIFIED in `antigravity_cli.py` mark a shape the adapter expects but that
-  has not been seen from the binary; nothing there or here is evidence that
-  Antigravity works end to end.
-- **Antigravity's approval gate is a reduction, not a translation.** Print
-  mode has no interactive prompt, so `request_tool_use` is accepted by the
-  runtime and never invoked — the policy is enforced entirely at the MCP
-  boundary instead. An ALLOW verdict runs, a DENY verdict is refused, and an
-  ASK verdict — which on Claude and Codex pauses for a real approval — is
-  REFUSED outright on Antigravity, with the CLI told an approval was required
-  and none was possible. It is never turned into a silent ALLOW. This is a
-  real capability gap against the other two runtimes, not a hidden equivalent
-  of interactive approval, and it stays a gap until a headless approval
-  channel exists.
-- **Antigravity's model/effort selection is not confirmed end to end either,
-  though it is not a guess.** `--model` and `--effort` are real, documented
-  flags (`agy --help`), and `agy changelog` states both are honoured in
-  headless `-p`/stream-json runs from 1.1.10 on, so
-  `AntigravityCLIRuntime._argv` forwards them. Whether `agy` actually applies
-  them the way this app expects is unverified without an authenticated turn.
-  The three offered effort levels (`low`/`medium`/`high`) are read verbatim
-  off `--help`'s own enum, not invented; there is no real per-model catalog
-  behind them — see `AntigravityCLIRuntime.models()`'s docstring.
+- **A Stop costs Antigravity its process.** Its protocol has no cancel
+  message, so every Stop discards the `agy` process and the next message
+  reopens the conversation in a new one (see **Stop**). Nothing of the notebook
+  is lost; the restart takes a few seconds.
+- **Antigravity shows no reasoning text**, only a count of thinking tokens,
+  and its models carry their effort in their id (see **Choosing a model and a
+  thinking effort**).
+- **Antigravity's sign-in check needs the network.** It is `agy models`,
+  which asks Google's servers. Without an answer the runtime stays selectable
+  and its card says the state is unknown.
+- **Antigravity's commands run outside any sandbox of `agy`'s**, as Claude
+  Code's do: what stands in front of a command is the Mode pill and the
+  approval bar. Every tool call of `agy`'s is put to that gate by a hook, and a
+  hook that cannot answer is a refused call.
+- **Where Codex's own sandbox cannot start, an allowed command still fails
+  once.** Codex runs a command it was allowed to run inside its sandbox, and on
+  a machine that forbids the user namespaces that sandbox needs (many
+  containers) the command fails before it starts. The model then asks to run
+  it outside the sandbox, which is asked about again. On `Auto` this costs one
+  failed call per session; on `Ask` each such command is asked about twice.
+- **Codex's built-in web search is not asked about and leaves no drawer
+  line.** It is a tool of the model's host, not of this machine, and Codex's
+  protocol raises no approval for it. `WebFetch` and `WebSearch` on Claude
+  Code, and `agy`'s web tools on Antigravity, do go through the approval bar.
 - **Canvas control covers camera, tab, paint, sections and selection — not
   panel dock/float state.** `set_viewer_camera` (pan/zoom/rotate/fit),
   `focus_on`, `set_viewer_tab` (activate a tab through the same
@@ -1486,9 +1528,9 @@ added tomorrow does not arrive by itself; it holds every tool of the registry.
   `rest` beside it is read at the drawn sample.
 - **Image input only where it is verified.** `SUPPORTS_IMAGE_INPUT` is
   `False` on a runtime until its image input has been verified end to end; a
-  provider whose flag is `False` (Antigravity) still sees a screenshot's
-  reference (via `get_view_context`) but not its pixels. See *Screenshots*
-  above.
+  provider whose flag is `False` still sees a screenshot's reference (via
+  `get_view_context`) but not its pixels. All three runtimes have it `True`.
+  See *Screenshots* above.
 - **A CLI process that dies is restarted by the next message**, which
   continues the conversation: reopened from the runtime's own store, or carried
   into a new one as the notebook's record (see **Notebooks: going back, and

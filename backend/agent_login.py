@@ -23,7 +23,8 @@ WHAT THE PAGE IS TOLD: {state, url, signed_in}.
 
     state      idle | waiting | finished | failed | timed_out
     signed_in  True or False from the runtime's own read-only probe, or None
-               when the runtime cannot say (Antigravity has no status command)
+               when the runtime could not say (Antigravity's check asks its
+               vendor's servers, and goes unanswered without a network)
 
 REMOTE MACHINES. With the server on another computer, no browser opens where the
 command runs, and the page's redirect to `localhost` usually lands on the wrong

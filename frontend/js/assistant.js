@@ -467,11 +467,12 @@ const ASSISTANT = {
   // to paste goes into a terminal and never through this app, which is what the
   // terminal command under the button is for.
   //
-  // A runtime that can be asked (Claude Code, Codex) stays behind the gate until
-  // it answers yes, and then the card goes by itself. A runtime that cannot be
-  // asked (Antigravity, `unknown`) works whatever this card says, so the card
-  // sits above the notebook without blocking anything, and goes when the person
-  // says they are signed in or a question is answered.
+  // A runtime that answers whether somebody is signed in stays behind the gate
+  // until it answers yes, and then the card goes by itself. One whose check went
+  // unanswered (`unknown`: Antigravity's asks its vendor's servers) works
+  // whatever this card says, so the card sits above the notebook without
+  // blocking anything, and goes when the person says they are signed in or a
+  // question is answered.
 
   _canSignIn(p) { return !!(p && p.auth && p.auth.sign_in); },
 

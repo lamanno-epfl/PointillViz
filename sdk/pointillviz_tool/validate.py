@@ -127,9 +127,10 @@ def validate(path: str, *, env: str = None, device: str = "cpu", extra_paths=(),
     the default without one). `device` is the device the runs use ("cpu"
     unless an author is checking a GPU path, whatever the tool's `gpu`
     says). `extra_paths` go on the runs' PYTHONPATH after the SDK: the app
-    root, for a tool that imports `backend.*`. `run_id` names every run this validation starts, so
-    `launch.cancel(run_id)` stops it; a cancelled run ends the validation.
-    `log` receives pixi's progress while an environment is built.
+    root, for a tool that imports `backend.*`. `run_id` names every run
+    this validation starts, so `launch.cancel(run_id)` stops it; a
+    cancelled run ends the validation. `log` receives pixi's progress
+    while an environment is built.
     """
     if env not in (None, "own", "app"):
         raise ValueError(f"env must be 'own' or 'app', not {env!r}.")
@@ -509,8 +510,8 @@ def _defaults_drift(manifest: dict, plugin_dir: str) -> list:
     A tool that keeps its own defaults dict — so `run()` stays callable
     straight from a notebook — has two sources for one fact, and nothing else
     in the system ever compares them: a manifest `k` of 15 against a module
-    `k` of 20 passes every required gate, and any test that reads the default
-    from one side or the other but never from both. The user always
+    `k` of 20 passes every required gate, and every test that reads the
+    default from only one of the two. The user always
     gets the manifest's value, so the two halves compute different numbers
     from a request that looks identical.
 

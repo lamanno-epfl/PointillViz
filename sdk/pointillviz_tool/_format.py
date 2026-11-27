@@ -10,10 +10,9 @@ section under `sections/<id>/`, and the cell order a reader sees is the order
 a *composition* lays those shards out in.
 
 These readers are the part of PointillViz's own (`backend/diffexp.py`,
-`backend/atlas.py`, `backend/convert.py`) that the `ds` handle needs, moved
+`backend/atlas.py`, `backend/convert.py`) that the `ds` handle needs, kept
 here so that a tool's environment needs only numpy. The app keeps its copies
-for its own features, and an app test holds the two to identical genes,
-totals and categories.
+for its own features; the two read identical genes, totals and categories.
 
 Two things differ from the app on purpose:
 
@@ -536,8 +535,8 @@ def _size_factors(totals: np.ndarray) -> np.ndarray:
 # `_read_gene` returns nothing for those cells — exactly what it returns for a
 # measured zero. The difference is recorded beside the matrix, as each
 # section's `unmeasured_genes` in meta.json; GenePanels turns it into per-cell
-# masks. The app's copy is backend/diffexp.py's GenePanels, held to this one
-# by the app's tests.
+# masks. The app's copy is backend/diffexp.py's GenePanels, which gives the
+# same masks.
 # ---------------------------------------------------------------------------
 class GenePanels:
     """Which cells' sections did not measure which gene, for one gene index.

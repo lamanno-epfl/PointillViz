@@ -276,7 +276,9 @@ class Dataset:
         {kind, origin, target_sum?, log_base?}, `kind` one of "counts",
         "cp10k" (CP10K or CPM: `target_sum`), "log1p_cp10k", "log1p_counts"
         (`log_base` "e" or 2) and "scaled". `origin` is "import" when the
-        app's own CP10K / log1p made the values, else "file"."""
+        app's own CP10K / log1p made the values, else "file". Without a
+        record in meta.json, `kind` follows the dataset's gene transform,
+        else "counts"."""
         return values_of(self.meta)
 
     def top_detected_genes(self, n: int) -> list:

@@ -29,9 +29,9 @@ Cell indices are written in the order given (ascending, as CSC writes them); a
 gap that is negative or 255 or more is escaped, so ANY order round-trips. A u16
 value of 255 or more is escaped, so every u16 value round-trips. The same layout
 is what the browser's pathway store keeps in memory (frontend/js/pathwayGenes.js),
-and frontend/js/genecodec.js decodes it in the browser. sdk/pointillviz_tool/
-_genecodec.py is an identical copy of this module (the tool SDK runs without
-the backend).
+and frontend/js/genecodec.js decodes it in the browser. This module exists
+twice, byte for byte: PointillViz's backend/genecodec.py and the SDK's
+_genecodec.py (the tool SDK runs without the backend).
 
 Decoding gives exactly the arrays of the cell indices and values that were
 encoded: uint32 indices in their order, values in their stored dtype (uint16 or

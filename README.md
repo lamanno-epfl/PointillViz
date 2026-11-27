@@ -24,7 +24,7 @@
 ## Every cell, every molecule, every modality
 
 <p align="center">
-  <a href="https://docs.pointillviz.com/images/"><img src="docs/media/readme/images.webp" width="400" alt="Images: the H&amp;E image of a mouse colon section, then each cell drawn over it in its cell-type colour"></a>
+  <a href="https://docs.pointillviz.com/images/"><img src="docs/media/readme/images.webp" width="400" alt="Images: the cells of a mouse colon section, each outlined and filled in its cell-type colour over the section's stains"></a>
   <a href="https://docs.pointillviz.com/transcripts/"><img src="docs/media/readme/molecules.webp" width="400" alt="Molecules: the transcripts of three genes as green, pink and cyan spots in a mouse tissue array, zooming out from a few crypts"></a>
   <a href="https://docs.pointillviz.com/multimodal/"><img src="docs/media/readme/multiomics.webp" width="400" alt="Multi-omics: one gene in a split view of a mouse brain section, RNA on one side and H3K27me3 on the other, the divider sweeping across"></a>
   <a href="https://docs.pointillviz.com/2d-data/"><img src="docs/media/readme/landscape.webp" width="400" alt="Expression Landscape: each cell of a mouse colon section rises as a column by one gene's expression"></a>

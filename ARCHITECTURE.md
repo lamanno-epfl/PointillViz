@@ -1372,8 +1372,8 @@ path production runs. A tool that hangs, leaks or segfaults costs one request,
 and Cancel ends the run's whole process group.
 
 There is no time or memory limit. A tool runs as long as it needs, and the
-person can cancel it; managing time and memory is the author's job (schema 3
-refuses `timeout_s` and `memory_mb`).
+person can cancel it; managing time and memory is the author's job (a manifest
+with `timeout_s` or `memory_mb` is refused).
 
 ### The gates are a compatibility contract, not a security boundary
 

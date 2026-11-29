@@ -3,7 +3,7 @@
 
    A community tool is a manifest, a Python or R entry point, usually a pixi
    environment, and optional assets. The viewer generates the form, renders
-   native results, and hosts schema 2 custom views in opaque-origin sandboxed
+   native results, and hosts a tool's custom views in opaque-origin sandboxed
    iframes. Tool scripts never execute in the parent document. There are no
    tool-specific host integrations.
 

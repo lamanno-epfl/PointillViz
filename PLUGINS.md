@@ -26,8 +26,10 @@ scripts/sync_sdk.sh ../pointillviz-registry
 it on its `PYTHONPATH`, so a tool never depends on the SDK in its own
 environment. The modules `backend/plugin_api.py`, `plugin_manifest.py`,
 `plugin_bundle.py`, `plugin_validate.py`, `plugin_runner.py` and the rest
-re-export the SDK's objects, so code and tools that import from them get the
+re-export the SDK's objects, so app code that imports from them gets the
 SDK's own: `backend.plugin_api.PluginError` *is* `pointillviz_tool.PluginError`.
+A tool imports `pointillviz_tool` itself: the app's own modules are not on its
+path.
 
 ## Where tools live
 

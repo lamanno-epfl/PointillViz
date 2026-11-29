@@ -767,7 +767,7 @@ def _swap_in(root, incoming, manifest, origin, mode, rec, log) -> dict:
         _stage(rec, "gates")
         log("Running the gates on the CPU.")
         report = gates.validate(dest, env="own" if installed == "own" else "app",
-                                device="cpu", extra_paths=_extra_paths(manifest), log=log)
+                                device="cpu", log=log)
         if not report.get("ok"):
             exc = PluginError("validation_failed", _why_refused(manifest, report))
             # The gates travel with the refusal: "it failed validation" is not
@@ -911,13 +911,9 @@ def validate_plugin(pid: str) -> dict:
     environment and the SDK can all have changed since.
     """
     path = _plugin_dir(pid)
-    try:
-        manifest = tool_manifest.load(path)
-    except (ManifestError, OSError):
-        manifest = None             # the manifest gate says what is wrong
     with _INSTALL_LOCK:
         return gates.validate(path, env="own" if _sidecar(path)["mode"] == "own" else "app",
-                              device="cpu", extra_paths=_extra_paths(manifest))
+                              device="cpu")
 
 
 def _check_request(source, mode) -> None:
@@ -974,11 +970,6 @@ def _unpack(data: bytes, dest: str, requested=None) -> dict:
                           f"The store's bundle for {requested} holds a different tool, "
                           f"{manifest['id']!r}. Nothing was installed.")
     return manifest
-
-
-def _extra_paths(manifest) -> tuple:
-    """The app root, for tools of manifest schema 1 and 2, which import `backend.*`."""
-    return (ROOT,) if manifest is not None and manifest["schema"] < 3 else ()
 
 
 def _why_refused(manifest: dict, report: dict) -> str:
@@ -1084,8 +1075,7 @@ def run_plugin(dataset_dir: str, pid: str, params: dict,
     return launch.run(launcher, plugin_dir, manifest, dataset_dir, params,
                       subset=subset, section_filter=section_filter,
                       atlas_composition=atlas_composition, sweep=sweep_req,
-                      device=DEVICES[device], run_id=run_id,
-                      extra_paths=_extra_paths(manifest))
+                      device=DEVICES[device], run_id=run_id)
 
 
 #: Corners one selection outline may have. A lasso drawn by hand has a few

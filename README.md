@@ -85,3 +85,7 @@ When using PointillViz, please cite:
 > Gargoori Motlagh A. *et al.*, bioRxiv. Preprint coming soon.
 
 <sub>Ligand–receptor pairs come from [LIANA+](https://github.com/scverse/liana) and OmniPath, the bivariate statistic follows [SpatialDM](https://doi.org/10.1038/s41467-023-39608-w), and the viewer draws with [deck.gl](https://deck.gl).</sub>
+
+## License
+
+PointillViz is made available for use only by non-profit academic, education and research institutions under the license terms found [here](LICENSE.txt). By using or downloading PointillViz, you are implicitly agreeing to the terms of the license. If you are not a member of a non-profit academic, education or research institution you may not install, download or use the software. Please contact [laip@lji.org](mailto:laip@lji.org) regarding obtaining a license.

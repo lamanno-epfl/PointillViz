@@ -88,4 +88,4 @@ When using PointillViz, please cite:
 
 ## License
 
-PointillViz is made available for use only by non-profit academic, education and research institutions under the license terms found [here](LICENSE.txt). By using or downloading PointillViz, you are implicitly agreeing to the terms of the license. If you are not a member of a non-profit academic, education or research institution you may not install, download or use the software. Please contact [laip@lji.org](mailto:laip@lji.org) regarding obtaining a license.
+PointillViz is made available for use only by non-profit academic, education and research institutions under the license terms found [here](LICENSE.txt). By using or downloading PointillViz, you are implicitly agreeing to the terms of the license. If you are not a member of a non-profit academic, education or research institution you may not install, download or use the software. Please contact [alireza.gargoorimotlagh@epfl.ch](mailto:alireza.gargoorimotlagh@epfl.ch) regarding obtaining a license.

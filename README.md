@@ -14,7 +14,7 @@
   <a href="https://pointillviz.com"><b>Website</b></a> &nbsp;·&nbsp;
   <a href="https://docs.pointillviz.com"><b>Documentation</b></a> &nbsp;·&nbsp;
   <a href="https://store.pointillviz.com"><b>Tool&nbsp;Store</b></a> &nbsp;·&nbsp;
-  <b>Paper</b>&nbsp;<sub>(coming&nbsp;soon)</sub>
+  <a href="https://www.biorxiv.org/content/10.64898/2026.12.02.770895v1"><b>Paper</b></a>
 </p>
 
 <p align="center">
@@ -82,7 +82,7 @@ Windows, `wget` instead of `curl`, the AI assistant and running without pixi: se
 When using PointillViz, please cite:
 
 > **PointillViz: an extensible workbench for dynamic exploration and AI-enhanced analysis of spatial omics data**<br>
-> Gargoori Motlagh A. *et al.*, bioRxiv. Preprint coming soon.
+> Gargoori Motlagh A. *et al.*, bioRxiv (2026). [doi:10.64898/2026.12.02.770895](https://www.biorxiv.org/content/10.64898/2026.12.02.770895v1)
 
 <sub>Ligand–receptor pairs come from [LIANA+](https://github.com/scverse/liana) and OmniPath, the bivariate statistic follows [SpatialDM](https://doi.org/10.1038/s41467-023-39608-w), and the viewer draws with [deck.gl](https://deck.gl).</sub>
 

@@ -606,15 +606,21 @@ def _label_centroids(path):
 
 
 def _comparable(values):
-    """Ids as something two columns can be matched on: whole numbers when they all are,
-    else text. An index of 5.0 and an id of '5' are the same cell."""
+    """Keep exact IDs. A numeric 5.0 still matches the text '5'."""
     import pandas as pd
-    s = pd.Series(np.asarray(values, dtype=object))
-    v = pd.to_numeric(s, errors="coerce").to_numpy(np.float64)
-    ok = np.isfinite(v)
-    if ok.all() and np.all(v == np.rint(v)):
-        return v.astype(np.int64)
-    return s.astype(str).to_numpy(dtype=object)
+
+    missing = object()  # Unique to this side of the join, so null IDs never match.
+
+    def key(v):
+        if isinstance(v, str):
+            return v
+        if pd.isna(v):
+            return missing
+        if isinstance(v, (float, np.floating)) and v.is_integer():
+            v = int(v)
+        return str(v)
+
+    return np.fromiter(map(key, values), dtype=object, count=len(values))
 
 
 def _rows_of(element_ids, row_ids):

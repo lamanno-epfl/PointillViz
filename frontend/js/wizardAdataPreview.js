@@ -134,7 +134,7 @@ const WIZ_ADATA_PREVIEW = {
     if (!payload || payload.available === false) {
       const reason = payload && payload.reason;
       const text = reason === "source_missing"
-        ? "The source file is no longer available on the server — upload it again to preview it."
+        ? "The source file is no longer available on the server — import it again to preview it."
         : reason === "open_failed" ? "The source file could not be read." : "No preview is available for this entry.";
       return this._render(token, this._msg(text), false);
     }

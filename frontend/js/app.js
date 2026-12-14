@@ -938,7 +938,7 @@ function renderNow() {
     empty.style.display = "";
     empty.textContent = PV.items.length
       ? "⊕   No specimens match these filters."
-      : "⊕   No specimens yet. Press Upload, or open one of the Example Datasets.";
+      : "⊕   No specimens yet. Press Import, or open one of the Example Datasets.";
     syncSpecimenPanel(null);
     return;
   }

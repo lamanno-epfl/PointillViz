@@ -51,7 +51,7 @@ import time
 
 import numpy as np
 
-from backend import zarrlite
+from backend import fileroot, zarrlite
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE_DIR = os.path.join(os.path.dirname(_HERE), "uploads", "spatialdata")
@@ -454,10 +454,12 @@ def materialize(path, table=None, coordinate_system=None, cache_dir=None, d=None
     with _locks_guard:
         lock = _locks.setdefault(out, threading.Lock())
     with lock:
+        tmp = out + ".tmp"
+        if fileroot.root() is not None and any(os.path.islink(p) for p in (base, out, tmp)):
+            raise StoreError("The cached table must not be a symbolic link.")
         if os.path.isfile(out):
             return out
         os.makedirs(base, exist_ok=True)
-        tmp = out + ".tmp"
         t = table_of(d)
         node = zarrlite.open(p)[t["group"]][tname]
         try:

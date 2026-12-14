@@ -28,6 +28,10 @@
       "Choose files opens your computer's own file dialog. Choose one or more .h5ad files: they are read where they are, so nothing is copied and their size has no limit.\n"
       + "Choose a .zarr store opens the folder dialog, for a SpatialData store, which is a folder on disk. A store is imported on its own.\n"
       + "With several files you group them into datasets next: one tissue is one dataset, and a tissue can have several sections."],
+    uploadInPage: ["choosing files",
+      "Choose files opens a browser of the server's folders. Open folders, select one or more .h5ad files, then Open: they are read where they are, so nothing is copied and their size has no limit. The arrow at the start of the path goes up a folder.\n"
+      + "Choose a .zarr store does the same for a SpatialData store, which is a folder on disk. A store is imported on its own.\n"
+      + "With several files you group them into datasets next: one tissue is one dataset, and a tissue can have several sections."],
     path: ["server paths",
       "Absolute paths on this machine, one per line: .h5ad files, or one SpatialData .zarr store on its own."],
     folder: ["importing several sections as an atlas",
@@ -41,7 +45,7 @@
     view: "tray",      // "tray" | "multi" | "atlas"
     field: null,
     reading: null,     // { name, k, t0, timer } while something is being read
-    browse: { available: true, reason: "" },   // can this page get the file dialog
+    browse: { native: true, reason: "" },   // the computer's file dialog, else the in-page browser
     dialog: false,     // the file dialog is open
     folderN: 0,        // .h5ad files in the folder on show
     genes: null,       // { union, common } of a multi-file load
@@ -319,7 +323,7 @@
   }
 
   function renderHelp() {
-    const [about, text] = HELP[S.way];
+    const [about, text] = HELP[S.way === "upload" && !S.browse.native ? "uploadInPage" : S.way];
     $("bn1-tray-help").innerHTML = PARAM_HELP.html(about, text);
   }
 
@@ -355,7 +359,7 @@
       setWay(b.dataset.way, { focus: true });
     });
     seg.addEventListener("keydown", (e) => {
-      const order = S.browse.available ? ["upload", "path", "folder"] : ["path", "folder"];
+      const order = ["upload", "path", "folder"];
       const d = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
       if (!d || S.reading || S.dialog) return;
       e.preventDefault();
@@ -373,26 +377,17 @@
     });
   }
 
-  // Browse needs the file dialog; without it the tray opens on Path.
-  function defaultWay() { return S.browse.available ? "upload" : "path"; }
+  function defaultWay() { return "upload"; }
 
   function lockWays(on) {
     document.querySelectorAll(".bn1-ways .bn-seg-opt").forEach((b) => {
-      const off = on || (b.dataset.way === "upload" && !S.browse.available);
-      if (off) b.setAttribute("aria-disabled", "true"); else b.removeAttribute("aria-disabled");
+      if (on) b.setAttribute("aria-disabled", "true"); else b.removeAttribute("aria-disabled");
     });
   }
 
-  // From wizard.js, once the server has said whether it can show the file dialog.
   function browse(a) {
-    S.browse = { available: !!(a && a.available), reason: (a && a.reason) || "" };
-    const b = document.querySelector('.bn1-ways .bn-seg-opt[data-way="upload"]');
-    if (b) {
-      if (S.browse.available) b.removeAttribute("title");
-      else b.title = `${S.browse.reason} Type the file's path instead.`.trim();
-    }
-    lockWays(!!(S.reading || S.dialog));
-    if (!S.browse.available && S.way === "upload" && !S.reading) setWay("path");
+    S.browse = { native: !!(a && a.available), reason: (a && a.reason) || "" };
+    if (S.way === "upload") renderHelp();
   }
 
   // The two Choose buttons: their words at rest, and while their dialog is open.
@@ -480,14 +475,14 @@
     // Name the file when the message names one; several are counted instead.
     const file = lines.length > 1 && paths.length > 1 ? `${lines.length} files` : baseName(paths[paths.length - 1] || "");
     const rules = [
-      [/^Dropped files/i, "Use Choose files", "A web page is given a dropped file's contents, never where the file is on disk, and PointillViz reads files where they are. Choose files opens your computer's file dialog instead."],
+      [/^Dropped files/i, "Use Choose files", "A web page is given a dropped file's contents, never where the file is on disk, and PointillViz reads files where they are. Choose files lets you pick the file where it is instead."],
       [/no screen|no Tk|opens only on (this|the) computer|answers only PointillViz/i, "No file dialog here", "This server cannot show your computer's file dialog, for example when it runs on another computer. Type the file's path instead."],
       [/file dialog could not/i, "The file dialog did not open", ""],
       [/on its own/i, "One store at a time", "A SpatialData store is imported on its own. Give one path at a time."],
       [/not a SpatialData store|not an \.h5ad/i, "Not an .h5ad or .zarr", "Give an .h5ad file or a SpatialData .zarr store."],
       [/file signature not found|Unable to synchronously open/i, "Not a valid .h5ad", "The file reached the server, but it is not an HDF5 file an .h5ad could be."],
       [/Not a directory/i, "Not a folder", "The server cannot find this folder."],
-      [/outside the allowed/i, "Outside the allowed folders", ""],
+      [/the only folder this PointillViz opens/i, "Outside the allowed folder", "This PointillViz opens files only inside one folder, named in the message. Choose a file in it."],
       [/No files matching/i, "No .h5ad here", "This folder holds no .h5ad file. Open a folder that does."],
       [/Every file failed/i, "No file could be read", ""],
       [/too large/i, "Too large", ""],
@@ -725,9 +720,7 @@
       if (S.reading || S.dialog) return;
       setView("tray");
       setWay(defaultWay());
-      showMsg(S.browse.available
-        ? "Dropped files cannot be read where they are. Choose them with Choose files."
-        : "Dropped files cannot be read where they are. Type the file's path instead.");
+      showMsg("Dropped files cannot be read where they are. Choose them with Choose files.");
     });
   }
 

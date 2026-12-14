@@ -18,6 +18,7 @@ Routes:
     POST /api/file_dialog                    → {kind: h5ad|table|store} → {id}: the dialog is open (backend/filedialog.py)
     GET  /api/file_dialog/result?id=…&wait=s → {state: open|done|cancelled|failed|gone, paths?, error?}
     POST /api/file_dialog/cancel             → {id?} → the open dialog is closed
+    GET  /api/browse?path=…&kind=…           → one server folder for the in-page file browser (backend/fileroot.py)
     POST /api/introspect                     → {h5ad_path (or a SpatialData store's path)} → schema
     POST /api/introspect_table               → {path, cell_extent?} → transcripts table columns
     POST /api/introspect_image               → {path, cell_extent?, units?} → an image file's size, channels, scale hint
@@ -692,6 +693,7 @@ def _kill_attach_processes() -> None:
 # viewer-only install nothing): static files, path routes, request bodies.
 # DELETE and rename never follow an alias.
 from backend import datasetrename                                    # noqa: E402
+from backend import fileroot                                         # noqa: E402
 
 _DATASET_USERS: dict[str, int] = {}          # name -> requests working on it now
 _DATASET_BUSY_COND = threading.Condition(_DATASET_BUSY_LOCK)
@@ -1563,6 +1565,8 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
             return self._handle_atlas_job()
         if path == "/api/atlas/browse":
             return self._handle_atlas_browse()
+        if path == "/api/browse":
+            return self._handle_browse()
         if path == "/api/file_dialog":
             return self._handle_file_dialog_status()
         if path == "/api/file_dialog/result":
@@ -1865,6 +1869,8 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
             return self.send_error(404)
         except _DatasetBusy as exc:
             return self._json(_busy_error(exc.held), 409)
+        except fileroot.OutsideRoot as exc:
+            return self._json({"error": str(exc), "code": "outside_root"}, 403)
         except Exception as exc:
             tb = traceback.format_exc()
             sys.stderr.write(tb)
@@ -1951,12 +1957,19 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
     def _file_dialog_allowed(self) -> bool:
         return self._agent_route_allowed() and self._from_this_computer()
 
-    def _handle_file_dialog_status(self):
-        """GET /api/file_dialog → {available, reason}. True when the dialog can
-        open for this page: this server has Tk and a screen, and the page is
-        PointillViz on this computer."""
+    def _file_dialog_refusal(self) -> str:
+        """Return an empty string when the native dialog is available."""
         from backend import filedialog
+        if fileroot.root() is not None:
+            # The dialog cannot be held inside the root; the in-page browser can.
+            return f"Files are chosen inside {fileroot.root()} only, in PointillViz's own browser."
         ok, reason = filedialog.available()
+        return "" if ok else reason
+
+    def _handle_file_dialog_status(self):
+        """Report whether this page can use the native file dialog."""
+        reason = self._file_dialog_refusal()
+        ok = not reason
         if ok and not self._file_dialog_allowed():
             ok, reason = False, "The file dialog opens only on the computer that runs PointillViz."
         return self._json({"available": ok, "reason": reason})
@@ -1974,8 +1987,8 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
         kind = body.get("kind")
         if kind not in filedialog.KINDS:
             return self._json({"error": f"kind must be one of: {', '.join(sorted(filedialog.KINDS))}."}, 400)
-        ok, reason = filedialog.available()
-        if not ok:
+        reason = self._file_dialog_refusal()
+        if reason:
             return self._json({"error": reason, "code": "no_file_dialog"}, 503)
         try:
             did = filedialog.start(kind, bool(body.get("multiple")), cwd=ROOT)
@@ -2018,14 +2031,19 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
         if body is None:
             return self._json({"error": "malformed JSON body"}, 400)
         raw = body.get("h5ad_path")
+        if raw:
+            fileroot.check(os.path.abspath(str(raw)))
         if raw and os.path.isdir(os.path.abspath(str(raw))):
             # A folder: a SpatialData store, whose table the wizard then reads through
             # the .h5ad this reply names (backend/spatialstore.py).
             from backend import spatialstore
             try:
-                return self._json(spatialstore.introspect_store(
+                result = spatialstore.introspect_store(
                     os.path.abspath(str(raw)), table=body.get("table") or None,
-                    coordinate_system=body.get("coordinate_system") or None))
+                    coordinate_system=body.get("coordinate_system") or None)
+                store = result["spatialdata"]
+                self.server.preview_tables.remember(store["path"], store["h5ad_path"])
+                return self._json(result)
             except spatialstore.StoreError as exc:
                 return self._json({"error": str(exc)}, 400)
         h5ad_path = self._resolve_h5ad_path(body)
@@ -2047,7 +2065,7 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
         body = self._read_json()
         if body is None:
             return self._json({"error": "malformed JSON body"}, 400)
-        h5ad_path = self._resolve_h5ad_path(body)
+        h5ad_path = self._resolve_h5ad_path(body, preview=True)
         pairs = body.get("pairs") or []
         import anndata as ad
 
@@ -2125,14 +2143,14 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
         if paths:
             if not isinstance(paths, list):
                 return self._json({"error": "h5ad_paths must be a list"}, 400)
-            paths = [os.path.abspath(str(p)) for p in paths]
+            paths = [self.server.preview_tables.check(os.path.abspath(str(p))) for p in paths]
             for p in paths:
                 if not os.path.isfile(p):
                     raise FileNotFoundError(p)
             res = resolve_hierarchy_files(paths, columns, leaf=leaf, shared=shared, tree=True)
         else:
             import anndata as ad
-            a = ad.read_h5ad(self._resolve_h5ad_path(body), backed="r")
+            a = ad.read_h5ad(self._resolve_h5ad_path(body, preview=True), backed="r")
             try:
                 res = resolve_hierarchy(a.obs, columns, leaf=leaf, shared=shared, tree=True)
             finally:
@@ -2156,6 +2174,12 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
         var_sets = []
         for p in paths:
             abs_p = os.path.abspath(p)
+            try:
+                fileroot.check(abs_p)
+            except fileroot.OutsideRoot as exc:
+                results.append({"path": abs_p, "error": str(exc)})
+                var_sets.append(None)
+                continue
             if not os.path.isfile(abs_p):
                 results.append({"path": abs_p, "error": "Not a file"})
                 var_sets.append(None)
@@ -2217,11 +2241,11 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
     def _resolve_table_path(self, body: dict) -> str:
         """Absolute path of a side table named by `path`.
 
-        Same policy as _resolve_h5ad_path: an existing file, no root
-        restriction.
+        Same policy as _resolve_h5ad_path: an existing file, inside the root
+        folder when one is set (fileroot.check).
         """
         if body.get("path"):
-            p = os.path.abspath(str(body["path"]))
+            p = fileroot.check(os.path.abspath(str(body["path"])))
             # A folder of Parquet parts is one table: how a SpatialData store keeps points.
             if not (os.path.isfile(p) or (p.lower().endswith(".parquet") and os.path.isdir(p))):
                 raise FileNotFoundError(f"not a file: {p}")
@@ -2231,11 +2255,10 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
     @staticmethod
     def _resolve_raster_path(raw) -> str:
         """Absolute path of an image or a label mask named by the wizard. An
-        existing file, or a folder (an OME-Zarr): the policy of _resolve_table_path,
-        with no root restriction, because the .h5ad beside it has none either."""
+        existing file, or a folder (an OME-Zarr): the policy of _resolve_table_path."""
         if not raw or not isinstance(raw, str):
             raise FileNotFoundError("Provide 'path'")
-        p = os.path.abspath(raw)
+        p = fileroot.check(os.path.abspath(raw))
         if not os.path.exists(p):
             raise FileNotFoundError(f"no such file or folder: {p}")
         return p
@@ -2256,6 +2279,8 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
             return self._json(inspect_image(self._resolve_raster_path(body.get("path")),
                                             cell_extent=ext if isinstance(ext, dict) else None,
                                             units=body.get("units")))
+        except fileroot.OutsideRoot:
+            raise                        # do_POST's refusal: 403, outside_root
         except (FileNotFoundError, ImageFileError) as exc:
             return self._json({"error": str(exc)}, 400)
         except Exception as exc:
@@ -2279,7 +2304,7 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
             path = self._resolve_raster_path(body.get("path"))
             data = None
             if body.get("h5ad_path"):
-                data = read_link_data(self._resolve_h5ad_path(body), body.get("spatial_key"))
+                data = read_link_data(self._resolve_h5ad_path(body, preview=True), body.get("spatial_key"))
             return self._json(inspect_path(
                 path, label_image=body.get("label_image") or None, link=body.get("link") or None,
                 scale=body.get("scale"), offset=body.get("offset"), data=data,
@@ -2299,6 +2324,10 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
         store_h5ad = None
         if isinstance(schema, dict) and schema.get("spatialdata"):
             from backend import spatialstore
+            sd_path = (schema["spatialdata"] or {}).get("path") \
+                if isinstance(schema["spatialdata"], dict) else None
+            if sd_path:
+                fileroot.check(os.path.abspath(str(sd_path)))
             try:
                 schema, store_h5ad = spatialstore.expand_schema(schema)
             except spatialstore.StoreError as exc:
@@ -2347,7 +2376,7 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
             sections = []
             for s in multi:
                 p = (s["path"] if isinstance(s, dict) else s)
-                abs_p = os.path.abspath(p)
+                abs_p = fileroot.check(os.path.abspath(p))
                 if not os.path.isfile(abs_p):
                     raise FileNotFoundError(abs_p)
                 sec = {"path": abs_p, "section_id": s.get("section_id") if isinstance(s, dict) else None}
@@ -2370,63 +2399,39 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
     def _resolve_atlas_dir(raw: str) -> str:
         """The absolute, existing directory `raw` names (`~` expanded,
         symlinks resolved), or raise. Any folder this computer's user can
-        read: the server answers only its owner."""
+        read (the server answers only its owner), inside the root folder when
+        one is set (fileroot.check)."""
         if not raw or not isinstance(raw, str):
             raise ValueError("source_dir is required")
-        real = os.path.realpath(os.path.expanduser(raw))
+        real = fileroot.check(os.path.realpath(os.path.expanduser(raw)))
         if not os.path.isdir(real):
             raise FileNotFoundError(f"Not a directory: {raw}")
         return real
 
-    @staticmethod
-    def _atlas_sources_in(d: str) -> int:
-        """How many sections a folder holds for an atlas: its .h5ad files and
-        its SpatialData stores, counted by name (`.zarr`), without opening them."""
-        try:
-            return len([f for f in os.listdir(d)
-                        if f.endswith(".h5ad") or (f.endswith(".zarr")
-                                                   and os.path.isdir(os.path.join(d, f)))])
-        except OSError:
-            return 0
-
     def _handle_atlas_browse(self):
-        """GET /api/atlas/browse?path=… → immediate subdirectories, and the
-        .h5ad files and SpatialData stores of the folder itself.
+        """List folders and atlas sources with section counts."""
+        return self._browse_reply("atlas")
 
-        Lets the wizard offer a directory picker for a path the BROWSER cannot
-        see (the files live on the server). Never recurses. A store is a folder
-        but is listed with the files: it is one section, chosen, not entered.
-        `n_h5ad` counts sections (files and stores) — of the folder, and of
-        each subdirectory.
-        """
+    def _handle_browse(self):
+        """List one server folder for the selected import type."""
         from urllib.parse import parse_qs, urlparse
-        from backend import spatialstore
 
-        q = parse_qs(urlparse(self.path).query)
-        raw = (q.get("path") or ["~"])[0]
+        kind = (parse_qs(urlparse(self.path).query).get("kind") or ["h5ad"])[0]
+        if kind not in ("h5ad", "store", "table"):
+            return self._json({"error": "kind must be one of: h5ad, store, table"}, 400)
+        return self._browse_reply(kind)
+
+    def _browse_reply(self, kind: str):
+        from urllib.parse import parse_qs, urlparse
+
+        raw = (parse_qs(urlparse(self.path).query).get("path") or [""])[0]
         try:
-            d = self._resolve_atlas_dir(raw)
-        except Exception as exc:
+            return self._json(fileroot.listing(raw, kind))
+        except fileroot.OutsideRoot as exc:
+            return self._json({"error": str(exc), "code": "outside_root",
+                               "root": fileroot.root()}, 403)
+        except (ValueError, OSError) as exc:
             return self._json({"error": str(exc)}, 400)
-        entries, files = [], []
-        try:
-            for nm in sorted(os.listdir(d)):
-                full = os.path.join(d, nm)
-                if nm.endswith(".h5ad") and os.path.isfile(full):
-                    files.append({"name": nm, "path": full, "kind": "h5ad"})
-                    continue
-                if not os.path.isdir(full) or nm.startswith("."):
-                    continue
-                if nm.endswith(".zarr") or spatialstore.is_store(full):
-                    if spatialstore.is_store(full):
-                        files.append({"name": nm, "path": full, "kind": "store"})
-                    continue
-                entries.append({"name": nm, "path": full,
-                                "n_h5ad": self._atlas_sources_in(full)})
-        except OSError as exc:
-            return self._json({"error": str(exc)}, 400)
-        return self._json({"path": d, "parent": os.path.dirname(d),
-                           "n_h5ad": len(files), "dirs": entries, "files": files})
 
     def _resolve_atlas_source(self, raw: str) -> str:
         """One .h5ad file or SpatialData store inside an allowed root, or raise
@@ -2479,6 +2484,9 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
                 else:
                     report = atlas.scan_directory(d, body.get("pattern") or "*.h5ad",
                                                   table=table, coordinate_system=cs)
+            for f in report["files"]:
+                if f.get("store"):
+                    self.server.preview_tables.remember(f["store"]["path"], f["path"])
         except (ValueError, OSError, spatialstore.StoreError) as exc:
             return self._json({"error": str(exc)}, 400)
         return self._json({"status": "ok", "report": _safe(report)})
@@ -2504,7 +2512,7 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
                                           and isinstance(split.get("value"), str)):
                 return self._json({"error": f"{f.get('path')}: split is {{obs, value}}"}, 400)
             try:
-                self._resolve_atlas_dir(os.path.dirname(f["path"]))
+                self._resolve_atlas_dir(os.path.dirname(fileroot.check(f["path"])))
             except Exception as exc:
                 return self._json({"error": f"{f.get('path')}: {exc}"}, 400)
             files.append({"path": f["path"], **({"split": split} if split else {})})
@@ -2522,8 +2530,11 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
         schema = body.get("schema") or body
         if not schema.get("name"):
             return self._json({"error": "schema.name is required"}, 400)
+        if fileroot.root() is not None and "_scan" in schema:
+            return self._json({"error": "Supply an atlas source instead of a cached scan."}, 400)
         if schema.get("source_dir"):
             try:
+                fileroot.check_pattern(schema.get("pattern", "*.h5ad"))
                 schema["source_dir"] = self._resolve_atlas_dir(schema["source_dir"])
             except Exception as exc:
                 return self._json({"error": str(exc)}, 400)
@@ -2550,7 +2561,7 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
                         raise ValueError("store is {path, table, coordinate_system}")
                     st["path"] = self._resolve_atlas_source(st.get("path"))
                 else:
-                    self._resolve_atlas_dir(os.path.dirname(f["path"]))
+                    self._resolve_atlas_dir(os.path.dirname(fileroot.check(f["path"])))
             except Exception as exc:
                 return self._json({"error": f"{f.get('path')}: {exc}"}, 400)
 
@@ -2951,7 +2962,7 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
         if category not in adata_model.WIZARD_PREVIEW_CATEGORIES:
             return self._json({"error": f"preview not available for category {category!r}"}, 400)
         try:
-            h5ad_path = self._resolve_h5ad_path(body)
+            h5ad_path = self._resolve_h5ad_path(body, preview=True)
         except FileNotFoundError:
             return self._json({"available": False, "reason": "source_missing"})
         except ValueError as exc:
@@ -5410,9 +5421,10 @@ class AtlasHandler(http.server.SimpleHTTPRequestHandler):
 
     # ---- helpers -----------------------------------------------------------
 
-    def _resolve_h5ad_path(self, body: dict) -> str:
+    def _resolve_h5ad_path(self, body: dict, *, preview=False) -> str:
         if "h5ad_path" in body and body["h5ad_path"]:
-            p = os.path.abspath(body["h5ad_path"])
+            check = self.server.preview_tables.check if preview else fileroot.check
+            p = check(os.path.abspath(body["h5ad_path"]))
             if not os.path.isfile(p):
                 raise FileNotFoundError(p)
             return p
@@ -6214,6 +6226,7 @@ class _Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
     owner_uid = None
 
     def server_activate(self):
+        self.preview_tables = fileroot.PreviewTables()
         super().server_activate()
         from backend import connection_owner
         self.owner_uid = connection_owner.listener_owner(self.server_address)
@@ -6230,6 +6243,11 @@ class _Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
 def main():
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8090
+
+    root = fileroot.root()
+    if root is not None and not os.path.isdir(root):
+        print(f"PointillViz: {fileroot.ENV} is not a folder: {os.environ.get(fileroot.ENV)}")
+        sys.exit(2)
 
     # PointillViz is a local app: it listens on loopback only, always. It
     # serves the user's datasets, installs and runs community tools, and its
@@ -6279,6 +6297,8 @@ def main():
         print(f"PointillViz: serving http://localhost:{port}")
         print(f"  frontend: {FRONTEND_DIR}")
         print(f"  datasets: {DATASETS_DIR}")
+        if root is not None:
+            print(f"  files:    opened only inside {root} ({fileroot.ENV})")
         print("Ctrl+C to stop")
         try:
             httpd.serve_forever()

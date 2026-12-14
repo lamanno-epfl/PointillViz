@@ -266,7 +266,7 @@ function _wizUnsMetadataHtml(intro, ctx, opts) {
     if (values.size > 1) {
       const parts = Array.from(values.entries()).map(([v, labels]) =>
         `\`"${escapeHtml(v)}"\` (${labels.map(l => escapeHtml(l)).join(", ")})`);
-      conflictHtml = `<p class="wiz-opt-warn">The uploaded files disagree on \`.uns["${escapeHtml(highlightKey)}"]\`: ${parts.join(" vs. ")}. Review each file's \`.uns\` metadata below before converting.</p>`;
+      conflictHtml = `<p class="wiz-opt-warn">The imported files disagree on \`.uns["${escapeHtml(highlightKey)}"]\`: ${parts.join(" vs. ")}. Review each file's \`.uns\` metadata below before converting.</p>`;
     }
   }
   const tablesHtml = files.map(f => {
@@ -442,13 +442,13 @@ const FIELD_REGISTRY = [
       if (manual || !rec || String(rec.value) !== String(current)) return null;
       const fn = ((WIZARD.upload && WIZARD.upload.filename) || "").replace(/\.(h5ad|zarr)$/i, "");
       if (!fn) return null;
-      return { summary: [`This name was automatically suggested based on your uploaded filename: "${fn}".`] };
+      return { summary: [`This name was automatically suggested based on the imported file's name: "${fn}".`] };
     },
     candidates() {
       const fn = ((WIZARD.upload && WIZARD.upload.filename) || "dataset").replace(/\.(h5ad|zarr)$/i, "");
       const current = this.getCurrent();
       return [{ value: fn, label: fn, selected: current === fn, recommended: true,
-        availableBecause: "The uploaded file name." }];
+        availableBecause: "The imported file's name." }];
     },
     applyCandidate(c) { _wizApplyText("map-title", c.value); },
   },
@@ -461,7 +461,7 @@ const FIELD_REGISTRY = [
     watch: ["map-organism", "map-tissue", "map-modality"],
     look: false,          // they are written here, not read from the file
     purpose: "Write what describes your data: its organism, tissue and modality. All three start empty, and any of them can stay empty.",
-    purposeMore: "Write them the way a colleague would search for them, for example `Mus musculus` or `mouse`, `embryo` or `brain`, `Xenium` or `Spatial transcriptomics`.\nIf you uploaded several files, the values describe all of them together.",
+    purposeMore: "Write them the way a colleague would search for them, for example `Mus musculus` or `mouse`, `embryo` or `brain`, `Xenium` or `Spatial transcriptomics`.\nIf you import several files, the values describe all of them together.",
     usage: "They appear together as one line under the Title on your Home specimen card (organism · tissue · modality), the Modality also in the dataset table, and the Home search finds a dataset by any of the three.\nThey are stored with the dataset and do not change the data or any analysis.",
     getCurrent() { return JSON.stringify(["map-organism", "map-tissue", "map-modality"].map(_wizTextValue)); },
     // Nothing fills them, whatever the file's .uns says: nothing to explain.
@@ -709,7 +709,7 @@ const FIELD_REGISTRY = [
       ...WIZ_CATEGORICAL_RULE,
     ];
     if (nSections > 1) {
-      return { summary: "Each uploaded file becomes one section, so no Section column is needed. PointillViz did not select one.", technical };
+      return { summary: "Each imported file becomes one section, so no Section column is needed. PointillViz did not select one.", technical };
     }
     if (!n) {
       return {
@@ -773,7 +773,7 @@ const FIELD_REGISTRY = [
   watch: ["map-celltype"],
 
   purpose: "Choose the `.obs` column that best describes the biological identity of the cells, with names such as `cell_type`, `celltype` or `predicted_cell_type`.",
-  purposeMore: "Prefer labels with few missing values that mean the same in every uploaded file.\nIf no column fits, select **None**.",
+  purposeMore: "Prefer labels with few missing values that mean the same in every imported file.\nIf no column fits, select **None**.",
 
   ifUnsure: "Review the category names, frequencies, missing values, and availability across files below.",
 

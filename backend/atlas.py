@@ -87,7 +87,7 @@ from typing import Any, Optional
 
 import numpy as np
 
-from backend import genecodec
+from backend import fileroot, genecodec
 from backend.expression import KINDS, detect_dataset, transform_record
 from backend.convert import (
     _DTYPE_SIZE,
@@ -566,9 +566,12 @@ def _stores_in(source_dir: str) -> list[str]:
     from backend import spatialstore
 
     out = []
+    limit = fileroot.root()
     for name in sorted(os.listdir(source_dir)):
         p = os.path.join(source_dir, name)
-        if not name.startswith(".") and os.path.isdir(p) and spatialstore.is_store(p):
+        if name.startswith(".") or not fileroot.allowed(p, limit):
+            continue
+        if os.path.isdir(p) and spatialstore.is_store(p):
             out.append(os.path.abspath(p))
     return out
 
@@ -652,7 +655,11 @@ def scan_directory(source_dir: str, pattern: str = "*.h5ad",
     if progress is None:
         progress = lambda pct, msg: None
 
-    files = sorted(glob.glob(os.path.join(source_dir, pattern)))
+    fileroot.check(source_dir)
+    fileroot.check_pattern(pattern)
+    limit = fileroot.root()
+    folder = glob.escape(source_dir) if limit is not None else source_dir
+    files = sorted(p for p in glob.glob(os.path.join(folder, pattern)) if fileroot.allowed(p, limit))
     stores = _stores_in(source_dir)
     if not files and not stores:
         raise ValueError(f"No files matching {pattern!r} and no SpatialData stores "
@@ -692,7 +699,7 @@ def scan_source(path: str, split_obs=None, table=None, coordinate_system=None,
         progress = lambda pct, msg: None
     from backend import spatialstore
 
-    p = os.path.abspath(str(path)).rstrip("/")
+    p = fileroot.check(os.path.abspath(str(path)).rstrip("/"))
     if os.path.isdir(p):
         if not spatialstore.is_store(p):
             raise ValueError(f"{os.path.basename(p)}: not a SpatialData store")
@@ -1719,6 +1726,10 @@ def _build_atlas(schema: dict, out_root: str, progress, max_workers: int,
                                 coordinate_system=schema.get("coordinate_system"))
 
     files = [dict(f) for f in (schema.get("files") or report["files"])]
+    # A store supplies its own table. Check the source, including cached reports.
+    if fileroot.root() is not None:
+        for f in files:
+            fileroot.check((f.get("store") or f)["path"])
     # What each section is READ from. A store's table is read through its .h5ad
     # copy, made here (never a path the caller sent); a file split into
     # sections whose matrix is stored by columns gets one row-major copy, so

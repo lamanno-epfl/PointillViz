@@ -33,6 +33,17 @@ Open `http://localhost:8090` in any modern browser (Chrome/Firefox/Edge).
 > that row's **Local Address** column. A forward can only be added once
 > something is actually listening.
 
+To restrict imports to one folder, set `POINTILLVIZ_ROOT` when starting PointillViz.
+
+```bash
+POINTILLVIZ_ROOT=/project pixi run serve
+```
+
+The in-page file browsers start in that folder and **Up** stops there.
+Typed paths must stay inside it. Atlas scans skip links that lead outside.
+Without `POINTILLVIZ_ROOT`, the in-page browsers start in the home folder
+and you can import any file the server account can read.
+
 ### The home page
 
 Every dataset appears in the **Showcase**: a ring of specimen cards with the
@@ -51,7 +62,7 @@ the filter chips (2D / 3D / non-spatial / Atlas) apply to all three.
 
 ### Example Datasets
 
-**Example Datasets**, beside Upload, opens six ready-made datasets in four
+**Example Datasets**, beside Import, opens six ready-made datasets in four
 groups: 2D, 3D, Multi-section (Atlas) and Multimodal. Each card shows the
 species, tissue, technology, number of cells and features, the layers it has,
 and the size of its archive.
@@ -66,20 +77,23 @@ card shows why and offers **Retry**.
 
 ## 2. Add a dataset
 
-The home page starts empty. Press **Upload** at the top of the page, or open one
+The home page starts empty. Press **Import** at the top of the page, or open one
 of the **Example Datasets**.
 
-### Step 1 — Upload
+### Step 1 — Import
 
 **Browse** is the first way in: **Choose files** opens your computer's own file dialog.
 Choose one or more `.h5ad` files and they are read where they are, so nothing is copied
 and their size has no limit. **Choose a .zarr store** opens the folder dialog for a
 SpatialData store, which is a folder on disk: see [A SpatialData store](#a-spatialdata-store).
-The dialog opens on the computer that runs PointillViz, so Browse is off when PointillViz
-runs on another computer; the tray then opens on **Path**. The switch above the tray has
-two more ways: **Path** takes files already on disk by their paths, one per line, and also
-a SpatialData `.zarr` store; **Multiple sections (Atlas view)** imports a whole directory, or one file that holds several sections, as an atlas. Several
-files open a grouping view, where a dataset can take several sections; **Continue** goes
+If the native dialog is unavailable or `POINTILLVIZ_ROOT` is set, both buttons
+open the in-page browser. Navigate to a folder, select files and press **Open**.
+The up arrow takes you to the parent folder.
+
+The switch above the tray offers two more options. **Path** accepts one file path per line or
+a SpatialData `.zarr` store. **Multiple sections (Atlas view)** imports a directory or a single
+file containing several sections as an atlas. Selecting several files opens a grouping view,
+where a dataset can take several sections. **Continue** goes
 on to the mapping.
 
 ### Step 2 — Map fields

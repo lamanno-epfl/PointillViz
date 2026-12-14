@@ -110,8 +110,8 @@
           <input type="text" id="home-search" placeholder="Search dataset" aria-label="Search datasets by name, code or modality" autocomplete="off" spellcheck="false">
           <kbd aria-hidden="true">/</kbd>
         </div>
-        <button type="button" id="btn-add" class="hero-cta-btn" title="Add a dataset">
-          <span class="material-symbols-outlined" aria-hidden="true">upload</span><span>Upload</span>
+        <button type="button" id="btn-add" class="hero-cta-btn" title="Import a dataset">
+          <span class="material-symbols-outlined" aria-hidden="true">input</span><span>Import</span>
         </button>
         <button type="button" id="hero-cta-examples" class="hero-cta-btn ghost" title="Example datasets, ready in one click" aria-label="Example Datasets">
           <span class="material-symbols-outlined" aria-hidden="true">dataset</span><span>Example Datasets</span>
@@ -223,7 +223,7 @@
         </table>
       </div>
       <div id="datasets-empty" class="empty" style="display:none">
-        ⊕ &nbsp; No specimens yet. Press <b>Upload</b>, or open one of the <b>Example Datasets</b>.
+        ⊕ &nbsp; No specimens yet. Press <b>Import</b>, or open one of the <b>Example Datasets</b>.
       </div>
       </div><!-- /.showcase-left -->
 
@@ -301,7 +301,7 @@
     <!-- setWizardStep (wizard.js) sets .active and aria-current on the current step
          and .done on the ones before it; wizardDesign.css draws the rest. -->
     <div class="wizard-stepper" role="list" aria-label="Import steps">
-      <span class="wstep-chip active" data-step="upload" role="listitem" aria-current="step"><span class="wstep-mark" aria-hidden="true"></span><span class="wstep-name">Upload</span></span>
+      <span class="wstep-chip active" data-step="upload" role="listitem" aria-current="step"><span class="wstep-mark" aria-hidden="true"></span><span class="wstep-name">Import</span></span>
       <span class="wstep-chip" data-step="map" role="listitem"><span class="wstep-mark" aria-hidden="true"></span><span class="wstep-name">Map</span></span>
       <span class="wstep-chip" data-step="convert" role="listitem"><span class="wstep-mark" aria-hidden="true"></span><span class="wstep-name">Convert</span></span>
     </div>
@@ -382,6 +382,7 @@
                 <summary>Multiple sections (Atlas view)</summary>
                 <div class="bn1-face bn1-face--folder">
                   <div class="bn1-addr">
+                    <button type="button" class="bn1-up" id="bn1-up" aria-label="Up one folder" title="Up one folder" disabled><span class="material-symbols-outlined" aria-hidden="true">arrow_upward</span></button>
                     <input type="text" id="atlas-dir" class="bn-input bn-input--mono" spellcheck="false" autocomplete="off" aria-label="Folder path" placeholder="/mnt/…/spatial/colon">
                     <nav class="bn1-crumbs" id="bn1-crumbs" aria-label="Folder"></nav>
                   </div>
@@ -1903,7 +1904,7 @@
           <span class="step-num">1</span>
           <div>
             <h4>Add a dataset</h4>
-            <p>Press <b>Upload</b> and choose an AnnData file in your computer's file dialog: it is read where it is, with nothing copied. You can also paste an absolute server path. The wizard walks you through three steps: <i>Upload → Map fields → Convert</i>. Pick which <code>.obs</code> column is the cell type, which <code>.obsm</code> matrix is the spatial coordinate, which other <code>.obsm</code> matrices to bring in as channels, etc. Conversion writes a compact on-disk binary so the viewer can stream cells over HTTP Range requests.</p>
+            <p>Press <b>Import</b> and choose an AnnData file in your computer's file dialog, or in PointillViz's browser of the server's folders when that dialog cannot open: it is read where it is, with nothing copied. You can also paste an absolute server path. The wizard walks you through three steps: <i>Import → Map fields → Convert</i>. Pick which <code>.obs</code> column is the cell type, which <code>.obsm</code> matrix is the spatial coordinate, which other <code>.obsm</code> matrices to bring in as channels, etc. Conversion writes a compact on-disk binary so the viewer can stream cells over HTTP Range requests.</p>
           </div>
         </li>
         <li>
@@ -1993,6 +1994,23 @@
         <button type="button" id="close-app-yes" class="btn btn-danger">Yes, close</button>
       </div>
       <p id="close-app-status" class="status" aria-live="polite"></p>
+    </div>
+  </div>
+</div>
+<div id="server-browser-modal" class="modal sb-modal" style="display:none" role="dialog" aria-modal="true" aria-labelledby="sb-title">
+  <div class="modal-backdrop"></div>
+  <div class="modal-dialog sb-dialog">
+    <header><span id="sb-title">Choose .h5ad files</span><button type="button" class="btn-mini" id="sb-x" aria-label="Cancel">×</button></header>
+    <div class="sb-addr">
+      <button type="button" class="bn-btn sb-up" id="sb-up" aria-label="Up one folder" title="Up one folder"><span class="material-symbols-outlined" aria-hidden="true">arrow_upward</span></button>
+      <input type="text" id="sb-path" class="bn-input bn-input--mono" spellcheck="false" autocomplete="off" aria-label="Folder path">
+    </div>
+    <div id="sb-list" class="sb-list" aria-label="Folders and files"></div>
+    <p id="sb-status" class="sb-status" role="alert" hidden></p>
+    <div class="sb-foot">
+      <span class="sb-count" id="sb-count"></span>
+      <button type="button" id="sb-cancel" class="bn-btn bn-btn--ghost">Cancel</button>
+      <button type="button" id="sb-open" class="bn-btn bn-btn--ink" disabled>Open</button>
     </div>
   </div>
 </div>
@@ -2170,6 +2188,7 @@
 <script src="/static/js/atmosphere.js"></script>
 <script src="/static/js/adataPreviewRender.js"></script>
 <script src="/static/js/wizardOverview.js"></script>
+<script src="/static/js/serverBrowser.js"></script>
 <script src="/static/js/wizard.js"></script>
 <script src="/static/js/wizardFiles.js"></script>
 <script src="/static/js/wizardFieldRegistry.js"></script>

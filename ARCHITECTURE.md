@@ -3,7 +3,7 @@
 ## High-level
 
 ```
-   .h5ad on disk ┐  chosen in the file dialog (/api/file_dialog) or given by path
+   .h5ad on disk ┐  chosen in the file dialog (/api/file_dialog), the in-page browser (/api/browse) or by path
        │         │
        ▼         │
    introspect.py ┘── /api/introspect (POST), /api/datasets (GET)
@@ -330,7 +330,7 @@ outside the sections read), the order `agent_kit.dataset(name)` and
   very sections the test takes (the scope's sections of the group with counted
   cells).
 * **Import** — `frontend/js/atlasImport.js` adds a directory picker to the
-  wizard's upload step: browse server-side directories, scan (metadata only),
+  wizard's import step: browse server-side directories, scan (metadata only),
   review what harmonized, then run the import as a
   background job with progress. The picker lists a folder's `.h5ad` files and
   stores beside its subfolders; one chosen is scanned on its own and split into
@@ -357,14 +357,18 @@ outside the sections read), the order `agent_kit.dataset(name)` and
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| GET  | `/api/atlas/browse?path=` | list server-side subdirectories with their section counts, and the folder's `.h5ad` files and SpatialData stores |
+| GET  | `/api/atlas/browse?path=` | List subfolders, section counts, `.h5ad` files and SpatialData stores. The Up button uses `parent`, which is null at the top. |
 | POST | `/api/atlas/scan` | `{source_dir, pattern?}` or `{source_file, split_obs?}`, each with `{table?, coordinate_system?}` for stores → harmonization report |
 | POST | `/api/atlas/build` | `{schema, workers?}` → `{job_id}` |
 | POST | `/api/atlas/preview_points` | `{schema, keys}` → `{points: {key: points preview}, sections: [points preview or null]}`: a few points of each section, for the Convert step's picture |
 | GET  | `/api/atlas/job?id=` | `{status, pct, msg, log, result, error}` |
 
-Import reads a **server-side path**, never a browser upload: any folder the
-user can read, resolved through `os.path.realpath`.
+The import browsers start at `POINTILLVIZ_ROOT` when set. The server checks
+resolved paths against that folder, including files and stores discovered
+during atlas scans and builds. Atlas patterns then match filenames in the
+selected directory. Only previews and validation can reuse a cached table
+from a store the server has opened within the root (`backend/fileroot.py`).
+Without a root, the server accepts any path its account can read.
 
 CLI equivalents:
 
@@ -729,7 +733,8 @@ their own space, and without the key every layer stays in the file's coordinates
 |--------|----------------------------------|---------|
 | GET    | `/`                              | Serve frontend/index.html |
 | GET    | `/api/datasets`                  | List converted datasets (manifest.json) |
-| GET    | `/api/file_dialog`               | `{available, reason}`: whether this page can get the computer's file dialog (Tk and a screen on the server; the page is PointillViz on this computer) |
+| GET    | `/api/file_dialog`               | Returns `{available, reason}`. The native picker requires a local page, Tk, a display and no configured root. Otherwise the wizard uses `frontend/js/serverBrowser.js`. |
+| GET    | `/api/browse?path=&kind=`        | Returns `{path, parent, root, dirs, files}` for `h5ad`, `store` or `table`. Omit `path` to start at the configured root or the home folder. |
 | POST   | `/api/file_dialog`               | Body: `{kind: "h5ad" \| "table" \| "store", multiple?}` → `{id}` at once; shows the system's file dialog in its own process (`backend/filedialog.py`), or its folder dialog for `store` (a SpatialData `.zarr` store is a folder). A dialog still open is closed first |
 | GET    | `/api/file_dialog/result?id=&wait=` | `{state: open \| done \| cancelled \| failed \| gone, paths?, error?}`; while the dialog is open, waits up to `wait` seconds (at most 25) for it to close. The wizard reads the paths as typed paths |
 | POST   | `/api/file_dialog/cancel`        | Body: `{id?}` → `{closed}`: closes the open dialog, whose result then reads cancelled |

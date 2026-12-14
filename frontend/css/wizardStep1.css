@@ -94,14 +94,23 @@
 /* ---- Folder: an address bar, a list, and a ring for every section in the folder ---- */
 .bn1-face--folder { display: flex; flex-direction: column; min-height: 0; }
 .bn1-addr { position: relative; flex: none; height: 48px; border-bottom: 1px solid var(--bn-line); }
+.bn1-up {
+  position: absolute; left: 8px; top: 8px; width: 32px; height: 32px; padding: 0;
+  display: grid; place-items: center; background: none; border: 0; border-radius: var(--bn-r-ctl);
+  color: var(--bn-ink-2); cursor: pointer;
+  transition: background-color var(--transition), color var(--transition);
+}
+.bn1-up:hover:not(:disabled) { background: var(--bn-raised-hover); color: var(--bn-ink); }
+.bn1-up:disabled { color: var(--bn-line-control); cursor: default; }
+.bn1-up .material-symbols-outlined { font-size: 18px; line-height: 1; font-variation-settings: "wght" 350, "opsz" 20; }
 #view-wizard #atlas-dir.bn-input {
-  position: absolute; left: 8px; top: 8px; width: calc(100% - 52px); height: 32px; padding-inline: 8px;
+  position: absolute; left: 44px; top: 8px; width: calc(100% - 88px); height: 32px; padding-inline: 8px;
   background: transparent; color: transparent; caret-color: var(--bn-ink);
 }
 #view-wizard #atlas-dir.bn-input:hover { background: var(--bn-raised); }
 #view-wizard #atlas-dir.bn-input:focus { background: var(--bn-raised); color: var(--bn-ink); }
 .bn1-crumbs {
-  position: absolute; left: 12px; right: 48px; top: 0; bottom: 0;
+  position: absolute; left: 48px; right: 48px; top: 0; bottom: 0;
   display: flex; align-items: center; min-width: 0; overflow: hidden; white-space: nowrap;
   pointer-events: none;
 }
@@ -145,6 +154,26 @@ button.bn1-dir { width: calc(100% + 16px); }
 .bn1-folder-body.is-leaf .bn1-folder-side { border-left: 0; padding: 24px clamp(16px, 8%, 72px) 20px; }
 .bn1-folder-foot { flex: none; display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding-top: 12px; }
 .bn1-face--folder .bn1-msg-slot { flex: none; justify-content: flex-start; padding: 8px 12px; border-top: 1px solid var(--bn-line); }
+
+/* Server file picker */
+.sb-dialog { width: min(720px, 94vw); height: min(640px, 86vh); background: var(--bn-tile); border-color: var(--bn-line); }
+.sb-addr { flex: none; display: flex; align-items: center; gap: 6px; padding: 8px; border-bottom: 1px solid var(--bn-line); }
+.sb-up.bn-btn { flex: none; width: 32px; padding: 0; }
+.sb-up.bn-btn .material-symbols-outlined { font-size: 18px; }
+#sb-path.bn-input { flex: 1 1 auto; min-width: 0; height: 32px; }
+.sb-list {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 8px 16px;
+  scrollbar-width: thin; scrollbar-color: var(--bn-line-strong) transparent; transition: opacity var(--transition);
+}
+.sb-list.is-listing { opacity: 0.55; }
+.sb-none { align-content: center; gap: 6px; font-size: var(--bn-fs-label); }
+.sb-status { flex: none; margin: 0; padding: 8px 16px; border-top: 1px solid var(--bn-line); color: var(--bn-err); font-size: var(--bn-fs-label); }
+.sb-status[hidden] { display: none; }
+.sb-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--bn-line); }
+.sb-count {
+  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--font-mono); font-size: var(--bn-fs-data); color: var(--bn-ink-2);
+}
 
 /* ---- Reading ---- */
 .bn1-reading {

@@ -129,11 +129,9 @@ function wizInterpretationValidity(desc) {
 
 // Step 1's look (wizardStep1.js), absent in the tests that load this file alone.
 const stepTray = () => (typeof BENCH_TRAY !== "undefined" ? BENCH_TRAY : null);
+const inPageBrowser = () => (typeof SERVER_BROWSER !== "undefined" ? SERVER_BROWSER : null);
 
-// The computer's own file dialog, shown by the server (backend/filedialog.py). A
-// browser gives a page a chosen file's contents but never where it is on disk, and
-// the import reads files where they are: the dialog answers with absolute paths,
-// which then go the way typed paths go. Nothing is copied, whatever the size.
+// Both pickers return absolute server paths or an empty list on cancel.
 const FILE_DIALOG = {
   _avail: null,        // the promise of GET /api/file_dialog: {available, reason}
   _id: null,           // the dialog open now, else null
@@ -146,27 +144,44 @@ const FILE_DIALOG = {
     return this._avail;
   },
 
-  get open() { return this._id !== null; },
+  get open() { return this._id !== null || !!inPageBrowser()?.isOpen; },
 
-  // Resolves with the chosen paths, [] when the dialog was cancelled.
   async choose(kind, multiple) {
-    const { id } = await apiJSON("/api/file_dialog", { kind, multiple: !!multiple });
-    this._id = id;
+    if (!(await this.availability()).available) return this._inPage(kind, multiple);
+    let id;
     try {
-      for (;;) {
-        // The server answers as soon as the dialog closes, or after 20 s with "open".
-        const r = await apiGET(`/api/file_dialog/result?id=${id}&wait=20`);
-        if (r.state === "open") continue;
-        if (r.state === "done") return r.paths || [];
-        if (r.state === "failed") throw new Error(`The file dialog could not open: ${r.error}`);
-        return [];
-      }
+      ({ id } = await apiJSON("/api/file_dialog", { kind, multiple: !!multiple }));
+    } catch (e) {
+      if (e.code !== "no_file_dialog") throw e;
+      return this._fallBack(kind, multiple, e.payload && e.payload.error);
+    }
+    this._id = id;
+    let r;
+    try {
+      // The server answers as soon as the dialog closes, or after 20 s with "open".
+      do r = await apiGET(`/api/file_dialog/result?id=${id}&wait=20`); while (r.state === "open");
     } finally {
       if (this._id === id) this._id = null;
     }
+    if (r.state === "done") return r.paths || [];
+    if (r.state === "failed") return this._fallBack(kind, multiple, r.error);
+    return [];
+  },
+
+  _inPage(kind, multiple) {
+    const b = inPageBrowser();
+    return b ? b.choose(kind, multiple) : Promise.resolve([]);
+  },
+
+  // Keep using the server picker after a native dialog failure.
+  _fallBack(kind, multiple, reason) {
+    this._avail = Promise.resolve({ available: false, reason: reason || "" });
+    this._avail.then(applyFileDialogAvailability);
+    return this._inPage(kind, multiple);
   },
 
   cancel() {
+    inPageBrowser()?.cancel();
     if (this._id === null) return;
     apiJSON("/api/file_dialog/cancel", { id: this._id }).catch(() => {});
   },
@@ -222,9 +237,6 @@ const WIZARD = {
     $("#multi-section-block").style.display = "none";
   },
 
-  // Step 1's Choose files (kind "h5ad", one or more files) and Choose a .zarr store
-  // (kind "store", one folder): the computer's own dialog, then the chosen paths go
-  // the way typed paths go, shown on the tray's first way.
   async chooseFiles(kind = "h5ad") {
     if (FILE_DIALOG.open) return;
     const status = $("#upload-status");
@@ -2619,15 +2631,14 @@ function useTranscriptsPath(path) {
   return inspectTranscripts({ path }, label, beginTxRequest(`Inspecting ${label}…`));
 }
 
-// Choose…: the computer's file dialog, then the chosen table is inspected by its
-// path, which the path box shows. While the dialog is open the attached table
-// stays; an Inspect or Remove meanwhile wins over the dialog's late answer.
+// Ignore late selections after Inspect or Remove.
 async function chooseTranscriptsFile() {
   if (FILE_DIALOG.open) return;
   const token = _txToken;
   const before = $("#tx-status").textContent, beforeCls = $("#tx-status").className;
   txDialog(true);
-  setTxStatus("Choose the table in the file dialog.");
+  const native = (await FILE_DIALOG.availability()).available;
+  setTxStatus(native ? "Choose the table in the file dialog." : "Choose the table.");
   let paths;
   try {
     paths = await FILE_DIALOG.choose("table", false);
@@ -2654,13 +2665,7 @@ function txDialog(on) {
   if (cancel) cancel.hidden = !on;
 }
 
-// Hides the Choose… buttons on a server that cannot show the dialog to this page.
 function applyFileDialogAvailability(a) {
-  const choose = $("#tx-choose");
-  if (choose) {
-    choose.hidden = !a.available;
-    if (!a.available) choose.title = a.reason || "";
-  }
   stepTray()?.browse(a);
 }
 

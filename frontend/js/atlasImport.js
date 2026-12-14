@@ -42,11 +42,12 @@ const ATLAS_IMPORT = {
       input.scrollLeft = 0;
     });
     const block = document.getElementById("atlas-import-block");
-    // Populate the directory browser the first time the section is opened.
+    // An empty path requests the server's start folder.
     block?.addEventListener("toggle", () => {
-      if (block.open && !this._browsed) { this._browsed = true; this.browse("~"); }
+      if (block.open && !this._browsed) { this._browsed = true; this.browse(""); }
     });
     document.getElementById("atlas-browse")?.addEventListener("keydown", (e) => this._listKeys(e));
+    document.getElementById("bn1-up")?.addEventListener("click", () => { if (this._parent) this.browse(this._parent); });
     if (typeof ResizeObserver === "function") {
       const crumbs = document.getElementById("bn1-crumbs");
       if (crumbs) new ResizeObserver(() => this._fitCrumbs()).observe(crumbs);
@@ -93,7 +94,15 @@ const ATLAS_IMPORT = {
     this._status("");
     this._here = data.path;
     this._hereN = data.n_h5ad;
+    this._parent = data.parent || null;
+    this._root = data.root || null;
     this._picked = null;
+    const up = document.getElementById("bn1-up");
+    if (up) {
+      up.disabled = !this._parent;
+      up.title = this._parent ? "Up one folder"
+        : this._root ? `${this._root} is the top folder PointillViz opens files from` : "The top of the disk";
+    }
     const input = document.getElementById("atlas-dir");
     input.value = data.path;
     const hadFocus = host.contains(document.activeElement);
@@ -166,19 +175,21 @@ const ATLAS_IMPORT = {
     if (e.key === "ArrowDown" && rows.length) { e.preventDefault(); rows[Math.min(rows.length - 1, at + 1)].focus(); }
     else if (e.key === "ArrowUp" && at > 0) { e.preventDefault(); rows[at - 1].focus(); }
     else if (e.key === "ArrowRight" && at >= 0) { e.preventDefault(); rows[at].click(); }
-    else if ((e.key === "ArrowLeft" || e.key === "Backspace") && this._here) {
+    else if ((e.key === "ArrowLeft" || e.key === "Backspace") && this._parent) {
       e.preventDefault();
-      this.browse(this._here.replace(/\/[^/]*$/, "") || "/");
+      this.browse(this._parent);
     }
   },
 
-  // The path as a breadcrumb, from the top of the disk.
+  // Start breadcrumbs at the configured root.
   _paintCrumbs(path) {
     const host = document.getElementById("bn1-crumbs");
     if (!host) return;
-    const parts = path.split("/").filter(Boolean);
-    const crumbs = [];
-    let acc = "";
+    const base = (this._root || "").replace(/\/+$/, "");
+    const under = !!this._root && (path === this._root || path.startsWith(base + "/"));
+    const parts = (under ? path.slice(base.length) : path).split("/").filter(Boolean);
+    const crumbs = under ? [{ label: this._root, path: this._root, last: !parts.length }] : [];
+    let acc = under ? base : "";
     parts.forEach((p, i) => {
       acc += "/" + p;
       const label = crumbs.length ? p : acc;

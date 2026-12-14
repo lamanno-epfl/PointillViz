@@ -19,6 +19,9 @@ What it reads:
   * format 3: ``zarr.json``; the codecs ``bytes``, ``transpose``, ``gzip``, ``zstd``,
     ``blosc``, ``crc32c``, ``vlen-utf8``, ``vlen-bytes`` and ``sharding_indexed``; both
     chunk key encodings; regular chunk grids;
+  * record types, the way AnnData stores a record array (scanpy's rank_genes_groups,
+    say): format 3's ``struct`` and its older name ``structured``, with fields given as
+    objects or as pairs, and format 2's list of fields;
   * a missing chunk is the fill value, in both formats.
 
 Refused, in one sentence: anything else, such as a codec nobody here can decode.
@@ -143,10 +146,65 @@ def _v3_dtype(spec):
         return np.dtype(f"<U{int(cfg['length_bytes']) // 4}"), False
     if name == "null_terminated_bytes":
         return np.dtype(f"S{int(cfg['length_bytes'])}"), False
+    if name in ("struct", "structured"):
+        return _record_dtype(cfg.get("fields")), False
     raise ZarrError(f"data type {name!r} is not supported")
 
 
-def _fill(value, dtype, v2=False):
+def _record_dtype(fields):
+    """A format 3 record type as numpy's packed one. Each field is an object
+    {"name", "data_type"} ("struct") or a pair [name, data_type] ("structured")."""
+    if not isinstance(fields, list) or not fields:
+        raise ZarrError("a record data type without fields")
+    out = []
+    for f in fields:
+        if isinstance(f, dict) and "name" in f and "data_type" in f:
+            name, spec = f["name"], f["data_type"]
+        elif isinstance(f, list) and len(f) == 2:
+            name, spec = f
+        else:
+            raise ZarrError(f"record field {f!r} is not understood")
+        dt, vlen = _v3_dtype(spec)
+        if vlen:
+            raise ZarrError(f"record field {name!r} has a variable length, which a record cannot")
+        out.append((str(name), dt))
+    return np.dtype(out)
+
+
+def _v2_dtype(spec):
+    """A format 2 dtype: numpy's own string, or a record type as a list of
+    [name, type] or [name, type, shape], where a type is either again."""
+    if isinstance(spec, str):
+        return np.dtype(spec)
+    if not isinstance(spec, list) or not spec:
+        raise ZarrError(f"data type {spec!r} is not understood")
+    try:
+        dt = np.dtype([(str(f[0]), _v2_dtype(f[1])) + ((tuple(f[2]),) if len(f) > 2 else ()) for f in spec])
+    except (TypeError, ValueError, IndexError) as e:
+        raise ZarrError(f"record type {spec!r} is not understood ({e})")
+    if dt.hasobject:
+        raise ZarrError("a record with an object field is not read")
+    return dt
+
+
+def _record_fill(value, dtype, v2, order):
+    """A record's fill value: an object by field name ("struct"), or the base64 of one
+    packed record ("structured" and format 2), in the byte order it was stored in.
+    Anything else, such as null, fills with zeros."""
+    rec = np.zeros((), dtype)
+    if isinstance(value, dict):
+        for name in dtype.names:
+            if name in value:
+                rec[name] = _fill(value[name], dtype.fields[name][0], v2, order)
+    elif isinstance(value, str):
+        stored = dtype if v2 else dtype.newbyteorder(order)
+        rec[()] = np.frombuffer(base64.standard_b64decode(value), stored, count=1)[0]
+    return rec[()]
+
+
+def _fill(value, dtype, v2=False, order="<"):
+    if dtype.names is not None:
+        return _record_fill(value, dtype, v2, order)
     if dtype.kind == "O":
         return value if value is not None else ""
     if value is None:
@@ -197,9 +255,7 @@ class _V2Layout:
         self.path = path
         self.shape = tuple(int(v) for v in meta["shape"])
         self.chunks = tuple(int(v) for v in meta["chunks"])
-        if not isinstance(meta["dtype"], str):
-            raise ZarrError(f"{os.path.basename(path)}: structured arrays are not supported")
-        self.dtype = np.dtype(meta["dtype"])
+        self.dtype = _v2_dtype(meta["dtype"])
         self.order = meta.get("order") or "C"
         self.sep = meta.get("dimension_separator") or "."
         self.fill = _fill(meta.get("fill_value"), self.dtype, v2=True)
@@ -240,8 +296,8 @@ class _V3Layout:
         self.key_name = enc.get("name", "default")
         self.sep = (enc.get("configuration") or {}).get("separator", "/" if self.key_name == "default" else ".")
         self.dtype, self.vlen = _v3_dtype(meta["data_type"])
-        self.fill = _fill(meta.get("fill_value"), self.dtype)
         self.codecs = list(meta.get("codecs") or [])
+        self.fill = _fill(meta.get("fill_value"), self.dtype, order=_byte_order(self.codecs))
         self.compressor_cfg = None
         for c in self.codecs:
             if c.get("name") in ("zstd", "blosc", "gzip"):
@@ -339,6 +395,17 @@ class _V3Layout:
         while len(self._shard_index) > 64:
             self._shard_index.popitem(last=False)
         return index
+
+
+def _byte_order(codecs):
+    """The byte order of the bytes codec, inside a shard if need be; little without one."""
+    for c in codecs:
+        cfg = c.get("configuration") or {}
+        if c.get("name") == "bytes":
+            return ">" if cfg.get("endian") == "big" else "<"
+        if c.get("name") == "sharding_indexed":
+            return _byte_order(cfg.get("codecs") or [])
+    return "<"
 
 
 def _transposed(shape, codecs):

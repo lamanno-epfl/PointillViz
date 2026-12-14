@@ -1201,6 +1201,16 @@ const WIZ_BENCH = (function () {
     if (refused && refused.store === WIZARD.store) {
       lines.push(`<div class="bn-msg bn-msg--err" role="alert">${icon("error")}<span class="bn-msg-text">That choice could not be read</span>${PARAM_HELP.html("This store", refused.text)}</div>`);
     }
+    // Entries of a store table's .uns that could not be read: the import goes on without them.
+    const skipped = (WIZARD.store && WIZARD.store.left_out) || [];
+    if (skipped.length) {
+      const one = skipped.length === 1;
+      const names = skipped.map((s) => String(s.entry).replace(/^uns\//, ""));
+      const text = `.uns ${one ? "entry" : "entries"} skipped: ${names.length <= 2 ? names.join(", ") : names.length}`;
+      const help = `${one ? "This entry" : "These entries"} of the table's .uns could not be read, so the import goes on without ${one ? "it" : "them"}.\n\n`
+        + skipped.map((s) => `${s.entry}: ${s.reason}`).join("\n");
+      lines.push(`<div class="bn-msg bn-msg--warn" role="status">${icon("warning")}<span class="bn-msg-text">${esc(text)}</span>${PARAM_HELP.html("Skipped .uns entries", help)}</div>`);
+    }
     if (report && !report.hidden && report.textContent.trim()) {
       const conflict = report.querySelector(".has-conflict");
       const who = report.querySelector(".color-report-head strong");

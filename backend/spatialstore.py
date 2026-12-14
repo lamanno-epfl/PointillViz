@@ -22,6 +22,9 @@ Design:
     encoding AnnData has is carried over without being interpreted, nothing has to be
     held in memory at once, and every route that reads an .h5ad works unchanged. The
     copy is a cache: it is rebuilt on demand and removed after a conversion.
+  * uns is copied as far as it can be read. The app reads only a few known entries of
+    it, so an entry it cannot read is left out and named (left_out()), and the import
+    goes on; anything else in the table that cannot be read still stops it.
   * Coordinates. An element maps to a coordinate system through its own transform, so
     "where a layer goes" is a 2x3 affine read from the store, not a guess. Cells follow
     the element their table annotates: obsm['spatial'] is in that element's frame, and
@@ -46,6 +49,7 @@ import math
 import os
 import re
 import shutil
+import sys
 import threading
 import time
 
@@ -55,6 +59,7 @@ from backend import fileroot, zarrlite
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE_DIR = os.path.join(os.path.dirname(_HERE), "uploads", "spatialdata")
+_LEFT_OUT = "pointillviz-left-out"   # an attribute of the copy: what its uns could not give
 _GROUPS = ("images", "labels", "points", "shapes", "tables", "table")
 _MAX_TILES_ACROSS = 200         # a shape frame stays under about 40,000 tiles
 _TILE_SIZE = 2048               # polygonpack's
@@ -327,9 +332,27 @@ def _copy_attrs(attrs, node):
                 node.attrs[k] = np.asarray(v)
 
 
+def _h5_record(dt):
+    """A record type as an .h5ad holds one, the way AnnData writes it: text fields as
+    variable-length strings, because h5py refuses numpy's fixed-length text."""
+    import h5py
+    fields = []
+    for n in dt.names:
+        f = dt.fields[n][0]
+        if f.names is not None:
+            f = _h5_record(f)
+        elif f.kind in "OU":
+            f = h5py.string_dtype()
+        elif f.kind in "iufc":
+            f = f.newbyteorder("=")
+        fields.append((n, f))
+    return np.dtype(fields)
+
+
 def _copy_array(a, group, name):
     import h5py
     dt = a.dtype
+    rec = dt.names is not None
     if dt.kind in "OU":
         vals = a[...]
         if not a.shape:
@@ -340,9 +363,12 @@ def _copy_array(a, group, name):
             out[:] = [v if isinstance(v, str) else str(v) for v in flat]
             ds = group.create_dataset(name, data=out.reshape(a.shape), dtype=h5py.string_dtype())
     elif not a.shape:
-        ds = group.create_dataset(name, data=a[...], dtype=dt)
+        if rec:
+            ds = group.create_dataset(name, data=np.asarray(a[...]).astype(_h5_record(dt)))
+        else:
+            ds = group.create_dataset(name, data=a[...], dtype=dt)
     else:
-        native = dt.newbyteorder("=") if dt.kind in "iuf" else dt
+        native = _h5_record(dt) if rec else dt.newbyteorder("=") if dt.kind in "iuf" else dt
         big = a.size * dt.itemsize > (1 << 20)
         ds = group.create_dataset(name, shape=a.shape, dtype=native,
                                   **({"chunks": True, "compression": "lzf"} if big else {}))
@@ -350,7 +376,8 @@ def _copy_array(a, group, name):
         unit = max(1, int(a.chunks[0]) if a.chunks else 1)
         rows = max(unit, (64 << 20) // max(row_bytes, 1) // unit * unit)
         for i in range(0, a.shape[0], rows):
-            ds[i:i + rows] = a[i:i + rows]
+            block = a[i:i + rows]
+            ds[i:i + rows] = block.astype(native) if rec else block
     _copy_attrs(a.attrs, ds)
 
 
@@ -364,6 +391,41 @@ def _copy_node(node, parent, name):
             _copy_node(node[k], g, k)
     else:
         _copy_array(node, parent, name)
+
+
+def _copy_uns(group, key, parent, skipped, where=""):
+    """Copy group[key], the table's uns or a part of it, as far as it can be read.
+
+    PointillViz reads only a few known entries of uns, so one it cannot read is left
+    out of the copy, with its path and the reason added to `skipped`, and the import
+    goes on; everything outside uns still has to be read whole. A dict is copied entry
+    by entry. Any other element (an array, a data frame, a sparse matrix) is copied
+    whole or not at all, since AnnData cannot read one with a part missing."""
+    path = f"{where}/{key}" if where else key
+    try:
+        node = group[key]
+        if isinstance(node, zarrlite.Group) and node.attrs.get("encoding-type", "dict") == "dict":
+            g = parent.create_group(key)
+            _copy_attrs(node.attrs, g)
+            for k in node.keys():
+                _copy_uns(node, k, g, skipped, path)
+        else:
+            _copy_node(node, parent, key)
+    except Exception as e:
+        if key in parent:
+            del parent[key]
+        skipped.append({"entry": path, "reason": f"{type(e).__name__}: {e}"})
+
+
+def left_out(h5ad_path):
+    """What the copy at `h5ad_path` left out of the table's uns: [{"entry", "reason"}]."""
+    import h5py
+    try:
+        with h5py.File(h5ad_path, "r") as f:
+            raw = f.attrs.get(_LEFT_OUT)
+        return json.loads(raw) if raw else []
+    except (OSError, ValueError):
+        return []
 
 
 def _read_obs(h5):
@@ -462,12 +524,18 @@ def materialize(path, table=None, coordinate_system=None, cache_dir=None, d=None
         os.makedirs(base, exist_ok=True)
         t = table_of(d)
         node = zarrlite.open(p)[t["group"]][tname]
+        skipped = []
         try:
             with h5py.File(tmp, "w") as h5:
                 _copy_attrs(node.attrs, h5)
                 for k in node.keys():
-                    _copy_node(node[k], h5, k)
+                    if k == "uns":
+                        _copy_uns(node, k, h5, skipped)
+                    else:
+                        _copy_node(node[k], h5, k)
                 _place_cells(h5, d)
+                if skipped:
+                    h5.attrs[_LEFT_OUT] = json.dumps(skipped)
             os.replace(tmp, out)
         except Exception as e:
             if os.path.exists(tmp):
@@ -476,6 +544,9 @@ def materialize(path, table=None, coordinate_system=None, cache_dir=None, d=None
                 raise
             raise StoreError(f"{d['name']}: its table {tname!r} could not be read "
                              f"({type(e).__name__}: {e})")
+        for s in skipped:
+            sys.stderr.write(f"[spatialdata] {d['name']}: {s['entry']} could not be read "
+                             f"and was left out ({s['reason']})\n")
     return out
 
 
@@ -900,7 +971,8 @@ def summary(d, h5ad_path):
             "version": d["version"], "h5ad_path": h5ad_path,
             "tables": [x["name"] for x in d["tables"]], "table": d["table"],
             "coordinate_systems": d["coordinate_systems"], "coordinate_system": cs,
-            "region": t["region"], "instance_key": t["instance_key"], "points": points}
+            "region": t["region"], "instance_key": t["instance_key"], "points": points,
+            "left_out": left_out(h5ad_path)}
 
 
 def introspect_store(path, table=None, coordinate_system=None, cache_dir=None) -> dict:

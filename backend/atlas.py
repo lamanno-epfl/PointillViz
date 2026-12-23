@@ -166,8 +166,41 @@ def _index_key(g) -> str:
     return _dec(g.attrs.get("_index", "_index"))
 
 
+def _index_object(g):
+    """The object holding a dataframe's index.
+
+    AnnData writes an index as a plain string DATASET, but a file whose index
+    was a pandas Categorical or a nullable (masked) string column carries it as
+    a GROUP instead — "categories"/"codes" for the first, "values"/"mask" for
+    the second. Both are valid .h5ad; `g[key][:]` raises TypeError on them.
+
+    `h5py` is imported lazily throughout this module, so a group is recognised
+    by duck typing rather than isinstance.
+    """
+    return g[_index_key(g)]
+
+
+def _index_len(g) -> int:
+    """How many rows a dataframe's index names, in any of those encodings."""
+    obj = _index_object(g)
+    if not hasattr(obj, "keys"):
+        return int(obj.shape[0])
+    for sub in ("codes", "values"):
+        if sub in obj:
+            return int(obj[sub].shape[0])
+    raise ValueError(f"unrecognised index encoding: {sorted(obj.keys())}")
+
+
 def _read_str_index(g) -> list[str]:
-    return [_dec(v) for v in g[_index_key(g)][:]]
+    obj = _index_object(g)
+    if not hasattr(obj, "keys"):
+        return [_dec(v) for v in obj[:]]
+    if "categories" in obj and "codes" in obj:
+        cats = [_dec(v) for v in obj["categories"][:]]
+        return [cats[c] if c >= 0 else "" for c in obj["codes"][:]]
+    if "values" in obj:
+        return [_dec(v) for v in obj["values"][:]]
+    raise ValueError(f"unrecognised index encoding: {sorted(obj.keys())}")
 
 
 def _obs_column_kind(obs, name) -> tuple[str, Optional[list[str]], Optional[np.ndarray]]:
@@ -306,7 +339,7 @@ def scan_file(path: str) -> dict:
                            "file": os.path.basename(path)}
     with h5py.File(path, "r") as f:
         obs = f["obs"]
-        out["n_cells"] = int(obs[_index_key(obs)].shape[0])
+        out["n_cells"] = _index_len(obs)
         out["genes"] = _read_str_index(f["var"])
 
         cols: dict[str, dict] = {}
@@ -1346,7 +1379,7 @@ def _build_section_inner(job: dict) -> dict:
         new_leaf = None
         if fix:
             rows, new_leaf = _hierarchy_fix(obs, rows, fix, sid)
-        n = int(rows.size) if rows is not None else int(obs[_index_key(obs)].shape[0])
+        n = int(rows.size) if rows is not None else _index_len(obs)
         pick = (lambda a: a[rows]) if rows is not None else (lambda a: a)
 
         # Deterministic permutation: seeded by the section id, so re-importing
